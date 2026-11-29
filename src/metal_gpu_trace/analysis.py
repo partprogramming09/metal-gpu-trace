@@ -157,9 +157,17 @@ def tool_perf_matrix(runs, reference=None, skip_s=0):
     summaries = {name: steady_summary(name, skip_s) for name in names}
     result = {"reference": reference, "runs": analysis_compare.matrix(summaries, reference),
               "too_short": [n for n, s in summaries.items() if (s.get("gpu") or {}).get("frames", 0) < 100]}
+    warnings = []
     if len({analysis_compare.measurement(s) for s in summaries.values()}) > 1:
         result["measure"] = ("these runs come from Windows and Metal: GPU ms per frame and encoders do not measure the "
                              "same thing there, so only FPS compares")
+        warnings.append("the runs come from Windows and Metal: " + result["measure"].split(": ", 1)[1])
+    tiers = sorted({s["tier"] for s in summaries.values() if isinstance(s.get("tier"), str)})
+    if len(tiers) > 1:
+        warnings.append(f"the runs were made at different tiers ({', '.join(tiers)}): a light recording has no Metal memory "
+                        "or counters, so compare memory only between recordings of the same tier")
+    if warnings:
+        result["warnings"] = warnings
     for key, found in (("unpresented", unpresented(**summaries)), ("noisy_environment", noisy(**summaries))):
         if found:
             result[key] = found

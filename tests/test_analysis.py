@@ -1890,3 +1890,31 @@ def test_numeric_edges_ignore_non_finite_values_and_bool():
     assert experiments.effect_size_pct([100.0, nan], [150.0, inf]) == 50.0
     assert experiments.effect_size_pct([nan], [1.0]) is None and experiments.effect_size_pct([1.0], [inf]) is None
     assert experiments.drift_detected([100.0, nan, 95.0, 90.0], True) is True
+
+
+def test_perf_matrix_warns_about_mixed_tiers_and_platforms(tmp_path):
+    """perf_matrix puts a warning in `warnings` when its runs differ in tier or platform, and has none when they match."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def put(name, tier=None, platform=None):
+            body = {"gpu": {"frames": 500, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 4.0}},
+                    "encoders": {"per_frame": {"p50": 2}}}
+            if tier:
+                body["tier"] = tier
+            if platform:
+                body["device"] = {"platform": platform}
+            (tmp_path / f"{name}.json").write_text(json.dumps(body))
+        for name in "abc":
+            put(name, "standard")
+        assert "warnings" not in analysis.tool_perf_matrix(["a", "b", "c"])
+        put("c", "light")
+        got = analysis.tool_perf_matrix(["a", "b", "c"])
+        assert len(got["warnings"]) == 1 and "tier" in got["warnings"][0] and "light" in got["warnings"][0], got
+        put("c", "standard", "Windows")
+        got = analysis.tool_perf_matrix(["a", "b", "c"])
+        assert len(got["warnings"]) == 1 and "Windows" in got["warnings"][0] and "measure" in got, got
+        put("c", "light", "Windows")
+        assert len(analysis.tool_perf_matrix(["a", "b", "c"])["warnings"]) == 2
+    finally:
+        config.OUT = saved
