@@ -809,10 +809,10 @@ def stdio_cancel_run(tmp_path, cancel, token):
     return before, after
 
 def test_cancel_sends_nothing(tmp_path):
-    """Cancelling a queued call writes nothing for it: no reply with its id and no progress for its token."""
+    """Cancelling a queued call writes nothing for it: no reply with its id and no progress for its token. The
+    queued call is a recording: reads answer at once on reader threads, so cancelling one would be a race."""
     def cancel(say):
-        say({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-            "name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "p2"}}})
+        say(hang_call("queued", 2, "/bin/true", "p2"))
         say({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}})
     before, after = stdio_cancel_run(tmp_path, cancel, "p1")
     for message in before + after:
