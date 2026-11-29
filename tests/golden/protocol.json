@@ -1303,6 +1303,18 @@
          "null"
         ]
        },
+       "gpu_limiter": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_start_latency_ms_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
        "hitches": {
         "type": [
          "object",
@@ -1356,6 +1368,12 @@
        "unpresented": {
         "description": "runs that stopped presenting",
         "type": "object"
+       },
+       "why": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        }
       },
       "type": "object"
@@ -3558,6 +3576,18 @@
          "null"
         ]
        },
+       "gpu_limiter": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_start_latency_ms_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
        "hitches": {
         "type": [
          "object",
@@ -3611,6 +3641,12 @@
        "unpresented": {
         "description": "runs that stopped presenting",
         "type": "object"
+       },
+       "why": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        }
       },
       "type": "object"

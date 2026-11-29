@@ -209,3 +209,55 @@ def public_arguments(arguments):
             out.append(match[0])
     end_run()
     return " ".join(word for word in out if word)
+
+
+# what the summary's `detected` block says; the keys are the backend's own, never in `common` (the two platforms do not
+# detect the same things)
+LAYER_ENV_PREFIXES = (("DXMT_", "dxmt"), ("MULLION_", "mullion"), ("D3DM_", "d3dmetal"), ("DXVK_", "dxvk"),
+                      ("VKD3D_", "vkd3d"), ("MVK_", "moltenvk"))
+LAYER_DLL_NAMES = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")  # the DLLs a layer replaces (recording.LAYER_DLLS)
+
+
+def layer_kind(summary):
+    """Returns {"value", "confidence", "basis"} for a summary: which translation layer the program ran on, as `value` (dxmt, mullion,
+    d3dmetal, moltenvk, dxvk, vkd3d, native), or None when it cannot be told. `basis` names what decided it
+    (a variable name, never a value; no path). A layer that replaced Wine's DLLs but left no mark is `None` with `low`."""
+    s = _dict(summary)
+    layer, api = _dict(s.get("layer")), _dict(s.get("graphics_api"))
+    names = [k for k in (_dict(s.get("context")).get("env_keys") or []) if isinstance(k, str)]
+    over = _dict(layer.get("overrides"))
+    overrides = " ".join(str(v) for v in (over.get("environment"), *_dict(over.get("registry")).values()) if v).lower()
+    for prefix, kind in LAYER_ENV_PREFIXES:
+        marks = [n for n in names if n.startswith(prefix)]
+        if marks:
+            return {"value": kind, "confidence": "medium", "basis": [f"env:{marks[0]}"]}
+    if "moltenvk" in layer:
+        return {"value": "moltenvk", "confidence": "high", "basis": ["layer.moltenvk"]}
+    mapped = {"dxvk": "dxvk", "vkd3d-proton": "vkd3d"}.get(api.get("translation_layer"))
+    if mapped:
+        return {"value": mapped, "confidence": "high", "basis": ["graphics_api.translation_layer"]}
+    if "none" in layer:
+        return {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    for dll in LAYER_DLL_NAMES:
+        if f"{dll}=n" in overrides or f"{dll}.dll" in overrides:
+            return {"value": None, "confidence": "low", "basis": [f"override:{dll}"]}
+    builtin_or_prefix = [d for d in _dict(layer.get("dlls")).values() if isinstance(d, dict)]
+    if any(d.get("prefix") and d.get("prefix") != d.get("builtin") for d in builtin_or_prefix):
+        return {"value": None, "confidence": "low", "basis": ["prefix_dll_differs"]}
+    return {"value": None, "confidence": "low", "basis": []}
+
+
+def workload_profile(channel_ms, frames):
+    """Returns {"value", "confidence", "basis"} (value render, compute or headless) from the program's GPU ms per channel (name -> ms) and the number
+    of distinct frame numbers (Instruments numbers frames by presents): `compute` when compute is half or more of the GPU
+    time, `headless` when it presented at most 2 frames, else `render`; None when the program had no GPU time."""
+    total = sum(v for v in channel_ms.values() if isinstance(v, (int, float)) and v > 0)
+    if total <= 0:
+        return None
+    compute = sum(v for k, v in channel_ms.items() if "compute" in str(k).lower() and v > 0) / total
+    basis = {"compute_share": round(compute, 3), "frames": frames}
+    if compute >= 0.5:
+        return {"value": "compute", "confidence": "high" if compute >= 0.8 else "medium", "basis": basis}
+    if frames <= 2:
+        return {"value": "headless", "confidence": "medium", "basis": basis}
+    return {"value": "render", "confidence": "high" if frames >= 30 and compute < 0.2 else "medium", "basis": basis}

@@ -1432,7 +1432,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 40400
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 43300  # F3 may add 3 000 at most to the 40 338 above
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

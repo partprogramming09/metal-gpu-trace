@@ -527,7 +527,10 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                 spans.append((frame, start, duration, text(row.get("encoder-id")), text(row.get("cmdbuffer-id"))))
 
         # work the program never presented is not a frame: it is left out and reported in gpu.unpresented
-        stalled = unpresented(spans)
+        profile = metrics.workload_profile({c: sum(f.get(c, 0.0) for f in frames.values())
+                                            for c in {c for f in frames.values() for c in f}}, len(frames))
+        # a compute or headless load holds the GPU in one frame number with nothing wrong: only a render load can be covered
+        stalled = unpresented(spans) if not profile or profile["value"] == "render" else None
         kept = presented(spans, stalled)
         if stalled:
             intervals -= len(spans) - len(kept["spans"])
@@ -553,6 +556,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         }
         if stalled:
             summary["gpu"]["unpresented"] = stalled
+        if profile:
+            summary["detected"] = {"workload_profile": profile}
 
         # how the work splits into encoders, and when the GPU waits for it
         labels, program_buffers = {}, None  # the table is read once: its file is deleted as it is read

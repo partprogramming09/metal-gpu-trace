@@ -1211,3 +1211,71 @@ def test_tables_file_keeps_the_counter_info_but_not_the_counter_samples(tmp_path
     con = sqlite3.connect(f"file:{tmp_path / 'x.tables.sqlite'}?mode=ro", uri=True)
     stored = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
     assert "gpu-counter-info" in stored and "gpu-counter-value" not in stored, stored
+
+
+def _summarize_spans(tmp_path, spans, channel):
+    """Returns the summary of a trace whose launched process (pid 7) has these spans, all on one GPU channel."""
+    def table(columns, body):
+        cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
+        return f"<trace-query-result><node><schema>{cols}</schema>{body}</node></trace-query-result>"
+
+    body = "".join(f'<row><start-time>{s}</start-time><duration>{d}</duration><gpu-channel-name>{channel}</gpu-channel-name>'
+                   f'<gpu-frame-number>{f}</gpu-frame-number><process><pid>7</pid></process>'
+                   f'<id>{c}</id><id>{e}</id></row>' for f, s, d, e, c in spans)
+    xml = {"metal-gpu-intervals": table(("start", "duration", "channel-name", "frame-number", "process",
+                                         "cmdbuffer-id", "encoder-id"), body),
+           "gpu-performance-state-intervals": table(("start",), "")}
+    toc = ET.fromstring('<trace-toc><run><info><target><process type="launched" pid="7" name="x"/></target>'
+                        '</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+
+    def fake(trace, schemas, optional=()):
+        files = {}
+        for name, text in xml.items():
+            files[name] = str(tmp_path / f"{name}.xml")
+            pathlib.Path(files[name]).write_text(text)
+        return toc, files
+
+    saved = perf_report.toc_and_tables
+    perf_report.toc_and_tables = fake
+    try:
+        return perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, memory=False)
+    finally:
+        perf_report.toc_and_tables = saved
+
+
+def test_workload_profile_decides_what_counts_as_unpresented(tmp_path):
+    """A compute load that holds the GPU in the last frame number is not a covered window (no gpu.unpresented) and says so in
+    detected.workload_profile; the same spans on a Vertex channel are a render load that stopped presenting."""
+    render = _summarize_spans(tmp_path, stalled_spans(), "Vertex")
+    assert render["detected"]["workload_profile"]["value"] == "render" and render["gpu"]["unpresented"], render["detected"]
+    compute = _summarize_spans(tmp_path, stalled_spans(), "Compute")
+    assert compute["detected"]["workload_profile"]["value"] == "compute", compute["detected"]
+    assert compute["detected"]["workload_profile"]["confidence"] == "high", compute["detected"]
+    assert "unpresented" not in compute["gpu"], compute["gpu"]
+    headless = _summarize_spans(tmp_path, stalled_spans(presented=1, stalled_cbs=50), "Fragment")
+    assert headless["detected"]["workload_profile"]["value"] == "headless", headless["detected"]
+
+
+def test_profile_and_layer_kind_functions():
+    """workload_profile and layer_kind answer a value with its confidence and basis, and say None when they cannot tell."""
+    from metal_gpu_trace import metrics
+    profile = metrics.workload_profile
+    assert profile({}, 10) is None and profile({"Vertex": 0}, 10) is None
+    assert profile({"Vertex": 90, "Compute": 10}, 100)["value"] == "render"
+    assert profile({"Vertex": 90, "Compute": 10}, 100)["confidence"] == "high"
+    assert profile({"Vertex": 50, "Compute": 50}, 100) == {"value": "compute", "confidence": "medium",
+                                                           "basis": {"compute_share": 0.5, "frames": 100}}
+    kind = metrics.layer_kind
+    assert kind({"layer": {"none": "x"}}) == {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    assert kind({"layer": {"moltenvk": "x"}})["value"] == "moltenvk"
+    assert kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "dxvk"}})["value"] == "dxvk"
+    assert kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "vkd3d-proton"}})["value"] == "vkd3d"
+    wine = {"wine": "w", "overrides": {"environment": "mscoree=;mshtml=", "registry": {}}, "dlls": {}}
+    for names, want in ((["MULLION_DIAG"], "mullion"), (["DXMT_LOG_LEVEL"], "dxmt"), (["D3DM_ENABLE_METALFX"], "d3dmetal"),
+                        (["DXVK_HUD"], "dxvk"), (["VKD3D_CONFIG"], "vkd3d"), ([], None)):
+        got = kind({"layer": wine, "context": {"env_keys": names}})
+        assert got["value"] == want and (got["confidence"] == "low") == (want is None), (names, got)
+    assert kind({"layer": {**wine, "overrides": {"environment": "d3d11=n,b", "registry": {}}}})["basis"] == ["override:d3d11"]
+    differs = {"layer": {**wine, "dlls": {"d3d11": {"builtin": {"sha256": "a"}, "prefix": {"sha256": "b"}}}}}
+    assert kind(differs)["basis"] == ["prefix_dll_differs"]
+    assert kind({}) == {"value": None, "confidence": "low", "basis": []} and kind(None)["value"] is None
