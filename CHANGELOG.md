@@ -7,6 +7,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Changed
 
+- ✂️ The server instructions are 2 799 bytes instead of 3 606: the disk need, the tiers and the read-back time moved into the `seconds` and `tier` arguments of `perf_record`; every usage rule (one recording at a time, 30 s under Wine, 100 frames, repeat a run) stays.
 - 🧹 The package names no private tool any more: the Windows hardware daemon is any executable that `METAL_TRACE_HW_DAEMON` points at and that prints JSON for `--system-info` (format in the Windows engine guide), and the CPU-submission advice no longer names a driver setting.
 - 🔐 CI's gitleaks scan now also refuses an absolute path under a user's home or a mounted volume (`/Users/…`, `/home/…`, `/Volumes/…`, `C:\Users\…`) in the lines a pull request adds, keeping its default secret rules; tests, the changelog and the two files that hold the redaction patterns are allowed (`.gitleaks.toml`). Proven by staging a probe file with such a path in `src/` and in `docs/` (found) and in `tests/` (allowed).
 
