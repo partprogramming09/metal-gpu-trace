@@ -1,4 +1,5 @@
 """Experiments that record several runs: baseline_record, A/B, cold/warm and sweeps."""
+import math
 import re
 import statistics
 import sys
@@ -43,9 +44,15 @@ def ab_verdict(a, b, higher_better):
     return "same"
 
 
+def _finite(values):
+    """Returns the numbers of `values` that are finite and not bool."""
+    return [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+
+
 def cv_pct(values):
     """Returns the coefficient of variation of `values` in % (sample standard deviation over the mean), or None for fewer
-    than 2 values or a mean of 0."""
+    than 2 finite values or a mean of 0; NaN and infinity are left out."""
+    values = _finite(values)
     if len(values) < 2 or not statistics.fmean(values):
         return None
     return round(100 * statistics.stdev(values) / abs(statistics.fmean(values)), 2)
@@ -53,7 +60,8 @@ def cv_pct(values):
 
 def effect_size_pct(a, b):
     """Returns the difference of the medians, (median b - median a) over median a, in %, or None when either list is empty
-    or the median of a is 0. Informational: the verdict does not use it."""
+    or the median of a is 0; NaN and infinity are left out. Informational: the verdict does not use it."""
+    a, b = _finite(a), _finite(b)
     if not a or not b or not statistics.median(a):
         return None
     return round(100 * (statistics.median(b) - statistics.median(a)) / abs(statistics.median(a)), 2)
@@ -61,7 +69,8 @@ def effect_size_pct(a, b):
 
 def drift_detected(values, higher_better):
     """Returns whether `values`, in the order they were recorded, get worse at every step (3 or more values), a sign that
-    the machine warmed up or something else moved during the measurement; None under 3 values (it cannot tell)."""
+    the machine warmed up or something else moved during the measurement; None under 3 finite values (it cannot tell)."""
+    values = _finite(values)
     if len(values) < 3:
         return None
     steps = [y - x for x, y in zip(values, values[1:])]

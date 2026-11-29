@@ -1871,3 +1871,22 @@ def test_perf_matrix_compares_three_or_more_runs_against_a_reference(tmp_path):
                 assert words in str(error), (bad, error)
     finally:
         config.OUT = saved
+
+
+def test_numeric_edges_ignore_non_finite_values_and_bool():
+    """A bool RAM, a NaN or inf frame time or sample never raises or poisons a number; repeated timestamps keep the seconds
+    right."""
+    from metal_gpu_trace import analysis, experiments
+    nan, inf = float("nan"), float("inf")
+    assert analysis._ram_mib({"device": {"memory-size": True}}) is None
+    assert analysis._ram_mib({"device": {"memory-size": "17179869184"}}) == 16384.0
+    slow = _start_times([40.0] * 75 + [16.6] * 1000)
+    clean = analysis.suggest_skip_s(slow)
+    assert analysis.suggest_skip_s([nan] + slow) == clean and analysis.suggest_skip_s(slow + [inf, nan]) == clean
+    assert analysis.suggest_skip_s([nan] * 300) is None
+    repeated = [t for t in slow for _ in (0, 1)]  # every frame twice: gaps of 0 are dropped, the seconds must not shift
+    assert analysis.suggest_skip_s(repeated) == clean, (analysis.suggest_skip_s(repeated), clean)
+    assert experiments.cv_pct([9.0, nan, 11.0]) == 14.14 and experiments.cv_pct([nan, inf]) is None
+    assert experiments.effect_size_pct([100.0, nan], [150.0, inf]) == 50.0
+    assert experiments.effect_size_pct([nan], [1.0]) is None and experiments.effect_size_pct([1.0], [inf]) is None
+    assert experiments.drift_detected([100.0, nan, 95.0, 90.0], True) is True

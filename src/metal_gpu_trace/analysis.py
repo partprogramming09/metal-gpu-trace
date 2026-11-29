@@ -367,7 +367,9 @@ def suggest_skip_s(starts_ms, tolerance=SKIP_TOLERANCE):
     least, moved half a window at a time) stays within `tolerance` of the median of the run's second half. 0 means it was
     steady from the start; None, too few intervals (under 100) or a run that settles only after its first half. It
     is a suggestion for skip_s, never applied by itself. `starts_ms` are the frame start times in ms."""
-    gaps = [b - a for a, b in zip(starts_ms, starts_ms[1:]) if b > a]
+    starts = [t for t in starts_ms if isinstance(t, (int, float)) and math.isfinite(t)]
+    pairs = [(a, b - a) for a, b in zip(starts, starts[1:]) if b > a]  # (where a gap starts, its length): indexes stay in step
+    gaps = [g for _, g in pairs]
     if len(gaps) < SKIP_MIN_INTERVALS:
         return None
     window = max(20, len(gaps) // 20)
@@ -380,7 +382,7 @@ def suggest_skip_s(starts_ms, tolerance=SKIP_TOLERANCE):
     if settled == len(medians) or medians[settled][0] > len(gaps) // 2:
         return None
     at = medians[settled][0]
-    return math.ceil((starts_ms[at] - starts_ms[0]) / 1000)
+    return math.ceil((pairs[at][0] - pairs[0][0]) / 1000)
 
 
 def _suggested_skip(run):
@@ -485,6 +487,8 @@ def _ram_mib(summary):
     """Returns the machine's RAM in MiB from the summary's `device.memory-size` (bytes), or None when it is missing or not a
     positive whole number."""
     raw = (summary.get("device") or {}).get("memory-size")
+    if isinstance(raw, bool):  # int(True) is 1: not a size
+        return None
     try:
         size = int(raw)
     except (TypeError, ValueError):
