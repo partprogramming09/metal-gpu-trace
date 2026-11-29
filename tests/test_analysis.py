@@ -1538,3 +1538,188 @@ def test_perf_runs_says_whether_the_tables_file_exists(tmp_path):
     finally:
         config.OUT = saved
     assert got == {"a": True, "b": False}, got
+
+
+def _runs_folder(tmp_path):
+    """Writes four summaries with a known age order (r1 oldest) and returns their names."""
+    def s(frames, layer=None, tier=None, **extra):
+        return {"gpu": {"frames": frames, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 5.0, "p95": 6.0},
+                        "frame_interval_ms": {"mean": 16.7, "p50": 16.6, "p95": 17.0}},
+                "encoders": {"per_frame": {"p50": 3}, "command_buffers_per_frame": {"p50": 2}, "short_share": {"25": 0.1},
+                             "by_label": []},
+                **({"tier": tier} if tier else {}), **extra}
+    made = {"pm-a": s(300, tier="light"), "pm-b": s(50, tier="standard", noisy_environment=True),
+            "xx-c": s(500, tier="deep"), "pm-d": s(400, tier="standard")}
+    made["pm-d"]["gpu"]["unpresented"] = {"from_s": 1, "span_s": 2}
+    for age, (name, body) in enumerate(made.items()):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(body))
+        os.utime(path, (1_700_000_000 + age, 1_700_000_000 + age))
+    return list(made)
+
+
+def test_latest_and_prev_name_the_newest_runs(tmp_path):
+    """`latest` and `prev` stand for the newest two recordings in perf_compare, perf_diagnose, perf_gate and perf_check;
+    with fewer recordings they fail with a message that says so."""
+    from metal_gpu_trace import analysis, paths
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        for tool, args in ((analysis.tool_perf_diagnose, ("latest",)), (analysis.tool_perf_gate, ("prev",)),
+                           (analysis.tool_perf_compare, ("prev", "latest"))):
+            try:
+                tool(*args, **({"fps_min": 1} if tool is analysis.tool_perf_gate else {}))
+                raise AssertionError("no recordings: it must fail")
+            except paths.ToolError as error:
+                assert "perf_runs" in str(error) and "0" in str(error), error
+        _runs_folder(tmp_path)
+        assert analysis.resolve_run("latest") == "pm-d" and analysis.resolve_run("prev") == "xx-c"
+        assert analysis.resolve_run("pm-a") == "pm-a"
+        got = analysis.tool_perf_compare("prev", "latest")
+        assert (got["a"], got["b"]) == ("xx-c", "pm-d"), got
+        assert analysis.tool_perf_gate("latest", fps_min=30)["run"] == "pm-d"
+        assert analysis.tool_perf_diagnose("prev")["run"] == "xx-c"
+        analysis.tool_perf_baseline("ref", ["pm-a", "xx-c"])
+        assert analysis.tool_perf_check("latest", "ref")["run"] == "pm-d"
+        (tmp_path / "latest.json").write_text((tmp_path / "pm-a.json").read_text())
+        assert analysis.resolve_run("latest") == "latest", "a run really named latest wins"
+        (tmp_path / "latest.json").unlink()
+        for f in tmp_path.glob("*.json"):
+            if f.name not in ("pm-d.json", "baselines.json"):
+                f.unlink()
+        try:
+            analysis.resolve_run("prev")
+            raise AssertionError("one recording has no prev")
+        except paths.ToolError as error:
+            assert "prev" in str(error) and "1" in str(error), error
+    finally:
+        config.OUT, config.BASELINES = saved
+
+
+def test_perf_runs_filters(tmp_path):
+    """perf_runs filters by prefix, layer, tier, min_frames and only_clean, joined by AND, and refuses bad values."""
+    from metal_gpu_trace import analysis, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        _runs_folder(tmp_path)
+
+        def names(**kw):
+            return [r["run"] for r in analysis.tool_perf_runs(**kw)["rows"]]
+        assert names() == ["pm-d", "xx-c", "pm-b", "pm-a"]
+        assert names(prefix="pm-") == ["pm-d", "pm-b", "pm-a"]
+        assert names(tier="standard") == ["pm-d", "pm-b"]
+        assert names(min_frames=300) == ["pm-d", "xx-c", "pm-a"]
+        assert names(only_clean=True) == ["xx-c", "pm-a"]
+        assert names(prefix="pm-", tier="standard", min_frames=100) == ["pm-d"]
+        assert names(layer="no-such-layer") == []
+        for bad in ({"prefix": "../x"}, {"tier": "ultra"}, {"min_frames": -1}, {"min_frames": "5"}, {"only_clean": "yes"},
+                    {"layer": ""}):
+            try:
+                analysis.tool_perf_runs(**bad)
+                raise AssertionError(f"{bad} must be refused")
+            except paths.ToolError:
+                pass
+    finally:
+        config.OUT = saved
+
+
+def conforms(value, schema, where="result"):
+    """Checks `value` against the small JSON Schema subset the output schemas use (type, properties, items, enum) and
+    returns the first mismatch as text, or None."""
+    kinds = {"string": str, "boolean": bool, "number": (int, float), "integer": int, "object": dict, "array": list,
+             "null": type(None)}
+    wanted = schema.get("type")
+    if wanted is not None:
+        wanted = [wanted] if isinstance(wanted, str) else wanted
+        if not any(isinstance(value, kinds[k]) and not (k in ("number", "integer") and isinstance(value, bool))
+                   for k in wanted):
+            return f"{where}: {type(value).__name__} is not {wanted}"
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{where}: {value!r} not in {schema['enum']}"
+    if isinstance(value, dict):
+        for key, sub in schema.get("properties", {}).items():
+            if key in value and (problem := conforms(value[key], sub, f"{where}.{key}")):
+                return problem
+    if isinstance(value, list) and "items" in schema:
+        for i, item in enumerate(value):
+            if problem := conforms(item, schema["items"], f"{where}[{i}]"):
+                return problem
+    return None
+
+
+def test_output_schemas_describe_what_the_tools_return(tmp_path):
+    """perf_compare, perf_diagnose, perf_check and perf_gate return only keys their outputSchema lists, with the declared
+    types, in the plain case and with the optional keys present (unpresented run, markdown, skip_s); none is required,
+    since `fields` can cut any key away."""
+    from metal_gpu_trace import analysis, protocol, registry
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    advertised = {t["name"]: t["outputSchema"] for t in protocol.handle(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        _runs_folder(tmp_path)
+        analysis.tool_perf_baseline("ref", ["pm-a", "xx-c"])
+        answers = {
+            "perf_compare": [analysis.tool_perf_compare("pm-a", "xx-c"), analysis.tool_perf_compare("pm-a", "pm-d", markdown=True),
+                             analysis.tool_perf_compare("pm-a", "pm-b", short_us=50)],
+            "perf_diagnose": [analysis.tool_perf_diagnose("pm-a"), analysis.tool_perf_diagnose("pm-d")],
+            "perf_check": [analysis.tool_perf_check("pm-a", "ref"), analysis.tool_perf_check("pm-d", "ref")],
+            "perf_gate": [analysis.tool_perf_gate("pm-a", fps_min=30, hitches_max=1), analysis.tool_perf_gate("pm-d", fps_min=90)]}
+    finally:
+        config.OUT, config.BASELINES = saved
+    for name, results in answers.items():
+        schema = advertised[name]
+        assert schema != registry.OBJECT and "required" not in schema and schema["properties"], name
+        for result in results:
+            assert set(result) <= set(schema["properties"]), (name, set(result) - set(schema["properties"]))
+            assert conforms(result, schema) is None, (name, conforms(result, schema))
+    assert any("unpresented" in r for r in answers["perf_gate"] + answers["perf_diagnose"]), "an optional key was exercised"
+    assert any("markdown" in r for r in answers["perf_compare"])
+    assert conforms({"pass": "yes"}, advertised["perf_gate"]) is not None, "the checker does fail on a wrong type"
+    assert conforms({"verdict": "meh"}, advertised["perf_check"]) is not None
+
+
+def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
+    """perf_memory_breakdown and perf_export_trace advertise latest and prev, so they resolve them: the error they give
+    for these summaries (no allocations, no frames file) names the real run, never `no run latest`."""
+    from metal_gpu_trace import analysis, paths, traces
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        _runs_folder(tmp_path)  # newest xx-c? no: pm-d is the newest, xx-c the one before
+        for tool in (analysis.tool_perf_memory_breakdown, traces.tool_perf_export_trace):
+            for alias, real in (("latest", "pm-d"), ("prev", "xx-c")):
+                try:
+                    tool(alias)
+                    raise AssertionError("these summaries have nothing to break down or export")
+                except paths.ToolError as error:
+                    assert real in str(error) and "no run" not in str(error), (tool.__name__, alias, error)
+    finally:
+        config.OUT = saved
+
+
+
+@support.posix_only("it makes symlinks and sets their times without following them")
+def test_recordings_order_is_deterministic_and_skips_what_is_not_a_summary(tmp_path):
+    """Runs with the same mtime are ordered by name, so latest and prev never flip; a link, a folder named *.json and a
+    file that is not a JSON object are not recordings."""
+    import os
+    from metal_gpu_trace import analysis
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        for name in ("b", "a", "c"):
+            (tmp_path / f"{name}.json").write_text('{"gpu": {"frames": 1}}')
+            os.utime(tmp_path / f"{name}.json", (1_700_000_000, 1_700_000_000))
+        (tmp_path / "d.json").write_text('{"gpu": {"frames": 1}}')
+        os.utime(tmp_path / "d.json", (1_600_000_000, 1_600_000_000))
+        assert [p.stem for p in analysis._recordings()] == ["d", "a", "b", "c"]
+        assert analysis.resolve_run("latest") == "c" and analysis.resolve_run("prev") == "b"
+        link = tmp_path / "z.json"
+        link.symlink_to(tmp_path / "a.json")
+        (tmp_path / "y.json").write_text("not json")
+        (tmp_path / "x.json").write_text("[1, 2]")
+        (tmp_path / "w.json").mkdir()
+        for i in (1, 2, 3):
+            os.utime(tmp_path / f"{'zyx'[i - 1]}.json", (1_800_000_000 + i,) * 2, follow_symlinks=False)
+        assert [p.stem for p in analysis._recordings()] == ["d", "a", "b", "c"]
+        assert analysis.resolve_run("latest") == "c"
+    finally:
+        config.OUT = saved

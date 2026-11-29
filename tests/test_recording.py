@@ -6,8 +6,9 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 
-from support import ROOT, PKG, macos_only, hang_stubs, unique_program  # also puts src/ on sys.path
+from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -1897,3 +1898,72 @@ def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
     exe.write_text("#!/bin/sh\nhead -c 1100000 /dev/zero | tr '\\0' 'a'\n")
     exe.chmod(0o755)
     assert prw.daemon_info(exe) == (None, "invalid_json")
+
+
+@posix_only("the program to wait for is a #!/bin/sh script, found through ps")
+def test_attach_waits_for_the_program(tmp_path):
+    """wait_s makes perf_attach wait for a program that starts late, fails clearly when none appears, and refuses a value
+    outside 0 to 120; a cancel ends the wait."""
+    import threading
+    from metal_gpu_trace import paths, recording
+    token = f"late-{os.getpid()}-{time.monotonic_ns()}"
+    for bad in (-1, 121, "5", True):
+        try:
+            recording.tool_perf_attach("x", token, wait_s=bad)
+            raise AssertionError(f"wait_s={bad!r} must be refused")
+        except paths.ToolError as error:
+            assert "wait_s" in str(error), error
+    started = time.monotonic()
+    try:
+        recording.wait_for_process(token, 1.2)
+        raise AssertionError("nothing runs under that name")
+    except paths.ToolError as error:
+        assert "within 1.2 s" in str(error), error
+    assert 1.0 <= time.monotonic() - started < 6
+    program = tmp_path / token
+    program.write_text("#!/bin/sh\nsleep 30\n")
+    program.chmod(0o755)
+    proc = []
+    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)])))
+    timer.start()
+    try:
+        recording.wait_for_process(token, 10)  # returns once the program runs
+        assert proc and proc[0].poll() is None
+    finally:
+        timer.cancel()
+        for p in proc:
+            p.kill()
+            p.wait()
+    cancel = threading.Event()
+    cancel.set()
+    recording.RUN.cancel = cancel
+    try:
+        recording.wait_for_process(token, 10)
+        raise AssertionError("a cancelled wait must fail")
+    except paths.ToolError as error:
+        assert "cancelled" in str(error), error
+    finally:
+        recording.RUN.cancel = None
+
+
+def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
+    """Both engines end in finish(), which notes the run it wrote: worker.call turns that into the resource_link of
+    perf_record's reply (a call that records nothing leaves none)."""
+    from metal_gpu_trace import config, recording, registry, worker
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    saved, config.OUT = config.OUT, tmp_path
+    original = registry.TOOLS["perf_record"]
+
+    def record(label):
+        return recording.finish({"gpu": {"frames": 100}}, tmp_path / f"{label}_20260101-000000.json", {"none": "x"}, "light")
+    registry.TOOLS["perf_record"] = (record, original[1], original[2])
+    try:
+        reply = worker.call("perf_record", {"label": "viaengine"})
+        assert [c["type"] for c in reply["content"]] == ["text", "resource_link"], reply
+        assert reply["content"][1]["uri"] == "metal-trace://runs/viaengine_20260101-000000", reply
+        assert (tmp_path / "viaengine_20260101-000000.json").is_file()
+        assert recording.RUN.last_run == "viaengine_20260101-000000"
+    finally:
+        registry.TOOLS["perf_record"] = original
+        recording.RUN.last_run = None
+        config.OUT = saved

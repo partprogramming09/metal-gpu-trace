@@ -1,24 +1,91 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, config, experiments, project, recording, screenshots, traces, winelog, workloads
+from metal_gpu_trace import analysis, config, experiments, preflight, project, recording, screenshots, traces, winelog, workloads
 
 
 OBJECT = {"type": "object"}
 PAGED = {"type": "object", "required": ["total", "offset", "rows", "next_offset"],
          "properties": {"total": {"type": "integer"}, "offset": {"type": "integer"}, "rows": {"type": "array"},
                         "next_offset": {"type": ["integer", "null"]}}}
+# Output schemas of the tools that judge runs: the keys they really return, none required. `fields` may cut any key
+# away and some appear only in some cases (a note, a hint, a flag), so a client that validates structuredContent must
+# not fail on a missing one; a type is stated only where the code always gives it.
+N, B, NUM, OBJ, ARR = {"type": "string"}, {"type": "boolean"}, {"type": "number"}, {"type": "object"}, {"type": "array"}
+NUM_OR_NULL, OBJ_OR_NULL = {"type": ["number", "null"]}, {"type": ["object", "null"]}
+STRINGS = {"type": "array", "items": N}
+ACTIONS = {"type": "array", "items": {"type": "object", "properties": {"tool": N, "arguments": OBJ, "reason": N}}}
+UNPRESENTED = {**OBJ, "description": "runs that stopped presenting"}
+
+
+def output(properties):
+    """Returns an object schema with these properties and no required key."""
+    return {"type": "object", "properties": properties}
+
+
+OUTPUTS = {
+    "perf_compare": output({
+        "a": N, "b": N, "layer": OBJ, "context": OBJ, "metrics": OBJ, "too_short": STRINGS, "time_apart": OBJ,
+        "unpresented": UNPRESENTED, "noisy_environment": OBJ, "screen": OBJ, "power": OBJ, "tier": OBJ, "gpu_state": OBJ,
+        "memory_pressure": OBJ, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
+        "suggested_actions": ACTIONS, "skipped_s": NUM, "markdown": N}),
+    "perf_diagnose": output({
+        "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
+        "command_buffers_per_frame_p50": NUM_OR_NULL, "short_encoder_share": NUM_OR_NULL, "fps": NUM_OR_NULL,
+        "bottleneck": N, "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
+        "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
+        "by_label": ARR, "too_short": B, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
+    "perf_check": output({
+        "run": N, "baseline": N, "verdict": {**N, "enum": ["regressed", "improved", "same"]}, "margin_pct": NUM,
+        "regressed": {"type": "array", "items": OBJ}, "improved": {"type": "array", "items": OBJ}, "unchecked": STRINGS,
+        "range": OBJ, "comparison": OBJ, "skipped_s": NUM, "unpresented": UNPRESENTED, "note": N, "hint": N,
+        "hint_measure": N, "hint_unchecked": N}),
+    "perf_gate": output({
+        "run": N, "pass": B, "checks": {"type": "array", "items": output(
+            {"budget": N, "limit": NUM, "value": NUM_OR_NULL, "ok": B})}, "unpresented": UNPRESENTED,
+        "skipped_s": NUM, "hint": N}),
+}  # the other tools keep the open OBJECT schema
 # optional on every tool; worker.call applies it, so it is added to each inputSchema in tools/list, not to TOOLS
 FIELDS = {"type": "array", "items": {"type": "string"},
           "description": "result paths to keep, dotted: common.frame_pacing"}
 PAGED_TOOLS = ("perf_runs", "trace_query", "capture_records")  # the tools that return page()
 
 
+RUN_URI = "metal-trace://runs/"
+LIVE_RESOURCES = ("metal-trace://runs/latest", "metal-trace://project", "metal-trace://workloads")  # change as recordings are made
+
+
+def run_link(run):
+    """Returns the resource_link content block that points at the saved summary of `run`."""
+    return {"type": "resource_link", "uri": f"{RUN_URI}{run}", "name": run, "mimeType": "application/json",
+            "description": "the saved summary of this recording"}
+
+
+def links_of_record(value):
+    """Returns the links of what perf_record just saved: its run."""
+    run = getattr(recording.RUN, "last_run", None)
+    return [run_link(run)] if run else []
+
+
+def links_of_runs(value):
+    """Returns the links of the first 20 runs a perf_runs page lists."""
+    return [run_link(row["run"]) for row in value.get("rows", [])[:20]]
+
+
+LINKS = {"perf_record": links_of_record, "perf_runs": links_of_runs}  # tool -> the resource_link blocks added after its text
+
+
 RESOURCES = {"metal-trace://gpu-families": ("Apple GPU families", config.FAMILIES["about"], lambda: config.FAMILIES)} | {
     f"metal-trace://gpu-families/{key.lower()}": (f"{key} GPU family", f"Apple's published facts for {key}",
                                                   lambda key=key: traces.tool_gpu_family(key))
-    for key in config.FAMILIES["families"]}
+    for key in config.FAMILIES["families"]} | {
+    "metal-trace://runs/latest": ("Newest recording", "The saved summary of the newest recording in the runs folder",
+                                  lambda: analysis.latest_summary()),
+    "metal-trace://project": ("Active project", "What project_info says: the active project and its recordings folder",
+                              project.tool_project_info),
+    "metal-trace://workloads": ("Test programs", "What workload_list says: the test programs and whether each is downloaded",
+                                workloads.tool_workload_list)}
 
 S, I = {"type": "string"}, {"type": "integer"}
-RUN = {**S, "description": "a run name from perf_runs"}
+RUN = {**S, "description": "a run name from perf_runs, latest or prev"}
 PAGE = {"offset": {**I, "description": "default 0"},
         "limit": {**I, "description": f"default 50, at most {config.MAX_LIMIT}"}}
 TRACE = {**S, "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path"}
@@ -105,13 +172,22 @@ TOOLS = {
     "perf_attach": (recording.tool_perf_attach, schema(
         {"label": NAME,
          "process": {**S, "description": "pid, or a name in the program's command line such as Game.exe"},
-         "seconds": {**I, "description": "recording length, default 20"}},
+         "seconds": {**I, "description": "recording length, default 20"},
+         "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"}},
         ["label", "process"]), hints("Record a running program", destructive=False)),
+    "perf_doctor": (preflight.tool_perf_doctor, schema({}), hints("Check the recording setup")),
     "project_info": (project.tool_project_info, schema({}), hints("Show the active project")),
-    "perf_runs": (analysis.tool_perf_runs, schema(PAGE), hints("List recordings")),
+    "perf_runs": (analysis.tool_perf_runs, schema(
+        {**PAGE,
+         "prefix": {**S, "description": "name starts with this"},
+         "layer": {**S, "description": "layer label holds this word"},
+         "tier": {**S, "enum": list(recording.TIERS), "description": "recorded with this tier"},
+         "min_frames": {**I, "description": "at least this many GPU frames"},
+         "only_clean": {"type": "boolean", "description": "leave out noisy_environment and unpresented runs"}}),
+        hints("List recordings")),
     "perf_compare": (analysis.tool_perf_compare, schema(
-        {"a": {**S, "description": "run name from perf_runs: the reference, such as the run before a change"},
-         "b": {**S, "description": "run name from perf_runs: the run to compare against a"},
+        {"a": {**S, "description": "run name or prev: the reference, such as the run before a change"},
+         "b": {**S, "description": "run name or latest: the run to compare against a"},
          "short_us": {**I, "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, "
                                           "250, 500 or 1000"},
          "markdown": {"type": "boolean", "description": "also return the numbers as Markdown tables, default false"},
@@ -236,6 +312,25 @@ PROMPTS = {
                       {"name": "workload", "description": "the workload to record, default drawstress"},
                       {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"}],
     },
+    "triage-regression": {
+        "description": "Decides whether a slower run is a real regression, and where it comes from: checks it against a "
+                       "reference or the run before, diagnoses it and follows the number across runs",
+        "arguments": [{"name": "run", "description": "the run to triage, default latest (the newest recording)"},
+                      {"name": "baseline", "description": "a reference name from perf_baseline; without it the run is "
+                                                           "compared with an earlier run"}],
+    },
+    "audit-bgfx": {
+        "description": "Audits a bgfx program on Metal with the drawstress workload (bgfx's own stress test): native "
+                       "Metal against a translation layer, scaling with draw count, first-seen shader stutter and memory",
+        "arguments": [{"name": "api", "description": "the API run under Wine: d3d12 (default) or d3d11"}],
+    },
+    "setup-ci-gate": {
+        "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands "
+                       "a job runs",
+        "arguments": [{"name": "workload", "description": "a workload from workload_list, default drawstress"},
+                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"},
+                      {"name": "name", "description": "the reference's name, default ci-baseline"}],
+    },
 }  # each prompt also holds "render", the function that builds its text from the arguments; prompts/list leaves it out
 
 
@@ -298,3 +393,71 @@ def prompt_bisect_regression(good_rev, bad_rev, workload="drawstress", api="mtl"
 
 PROMPTS["diagnose-stutter"]["render"] = prompt_diagnose_stutter
 PROMPTS["bisect-regression"]["render"] = prompt_bisect_regression
+
+
+def prompt_triage_regression(run="latest", baseline=None):
+    """Returns the steps of the triage-regression prompt for `run`, checked against the reference `baseline` when given."""
+    judge = (f"1. perf_check run={run} baseline={baseline}: its verdict, regressed reasons and range say whether the run "
+             "is outside the reference's noise." if baseline else
+             "1. perf_runs limit=10 and pick the run just before the one you triage (same tier and layer); perf_compare "
+             f"a=<that run> b={run}.")
+    return (
+        f"Decide whether the run {run} is a real regression, and where it comes from, with the metal-trace tools:\n"
+        f"{judge}\n"
+        "2. Before you believe a number, read its flags: too_short (under 100 frames), noisy_environment, unpresented, "
+        "layer, tier and measure differences. A flagged run is recorded again before it counts.\n"
+        f"3. perf_diagnose run={run}: the bottleneck, the stutter_analysis and the suggested_actions; run the first "
+        "suggested action that fits.\n"
+        "4. perf_history prefix=<the start of the run's name> shows the trend: a change smaller than the spread_pct of "
+        "the reference is noise.\n"
+        f"5. If Metal memory moved, perf_memory_breakdown run={run} says which resource types grew.\n"
+        "Report: real regression, noise or unknown, with the numbers that decide it and the one thing to try next. One "
+        "pair of runs is not enough: repeat before calling it real."
+    )
+
+
+def prompt_audit_bgfx(api="d3d12"):
+    """Returns the steps of the audit-bgfx prompt: drawstress, bgfx's stress test, in native Metal and through `api`."""
+    return (
+        f"Audit a bgfx program's Metal path with drawstress, through {api} under the Wine in METAL_TRACE_WINE, with the "
+        "metal-trace tools:\n"
+        "1. perf_doctor: fix what it says is missing before you record. workload_fetch name=drawstress (it is skipped "
+        "when already downloaded).\n"
+        f"2. perf_record label=audit-mtl workload=drawstress api=mtl seconds=20, then perf_record label=audit-{api} "
+        f"workload=drawstress api={api} seconds=30.\n"
+        "3. Right after step 2: perf_compare a=prev b=latest (a run's name is its label with the date and time added, so "
+        "take the names from perf_runs if you recorded anything since), then perf_diagnose run=prev and run=latest: "
+        "encoders and command buffers per frame, the share of short encoders, the bottleneck.\n"
+        f"4. perf_sweep name=audit-dim variable=dim values=[10, 20, 30] workload=drawstress api={api} seconds=30: does GPU "
+        "ms per frame grow with the draw count as a straight line, or does a step show a limit?\n"
+        f"5. perf_cold_warm name=audit-cold workload=drawstress api={api} seconds=30: first_seen_hitches above 0 means "
+        "pipelines are built while it runs.\n"
+        "6. perf_memory_breakdown run=<the layer run of step 2, named in perf_runs>: resource types allocated and dropped.\n"
+        "Report one table per step and the three changes most likely to help, ordered by the evidence. Runs under 100 "
+        "frames are too_short, and one pair of runs is not enough to call a difference real: repeat before concluding."
+    )
+
+
+def prompt_setup_ci_gate(workload="drawstress", api="mtl", name="ci-baseline"):
+    """Returns the steps of the setup-ci-gate prompt for `workload` run with `api`, the reference being `name`."""
+    return (
+        f"Set up a CI gate for {workload} with the metal-trace tools; the job needs a self-hosted macOS runner, because "
+        "recording needs Instruments:\n"
+        "1. perf_doctor: fix what it says is missing on the runner's Mac.\n"
+        f"2. workload_fetch name={workload} (it is skipped when already downloaded), then perf_baseline_record "
+        f"name={name} workload={workload} api={api} seconds=30 count=3 cooldown_s=60.\n"
+        f"3. perf_baseline name={name}: read spread_pct; a reference whose spread is wide cannot catch a small change, "
+        "so record it again on a quieter Mac.\n"
+        "4. Write metal-gpu-trace.budgets.json in the repository (version 1) with limits a little outside the range "
+        "of the reference, for example fps min and gpu_ms_p95 max; perf_gate run=<one of the reference's runs> with "
+        "the same numbers tells you they hold.\n"
+        "5. The job records the program, then runs `metal-gpu-trace check <run> "
+        f"{name}` (exit 1 means regressed) and `metal-gpu-trace gate <run>` (exit 1 means a budget failed); exit 2 "
+        "means it could not be judged, such as under 100 frames.\n"
+        "Report the reference's range, the budgets you chose and why, and the two commands for the job."
+    )
+
+
+PROMPTS["triage-regression"]["render"] = prompt_triage_regression
+PROMPTS["audit-bgfx"]["render"] = prompt_audit_bgfx
+PROMPTS["setup-ci-gate"]["render"] = prompt_setup_ci_gate

@@ -6,12 +6,13 @@ import os
 import sqlite3
 import subprocess
 
-from metal_gpu_trace import config, gputrace_read, paths, perf_report, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
+from metal_gpu_trace import analysis, config, gputrace_read, paths, perf_report, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
 
 
 def tool_perf_export_trace(run):
     """Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and
     chrome://tracing: one slice per GPU frame. Returns the file name and the number of frames."""
+    run = analysis.resolve_run(run)
     paths.run_path(run)
     source = table_files.find(config.OUT, f"{run}.frames")
     if source is None:

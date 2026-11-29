@@ -592,7 +592,7 @@
       "readOnlyHint": false,
       "title": "Record a running program"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst.",
+     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -613,6 +613,10 @@
        "seconds": {
         "description": "recording length, default 20",
         "type": "integer"
+       },
+       "wait_s": {
+        "description": "0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
        }
       },
       "required": [
@@ -626,6 +630,33 @@
       "type": "object"
      },
      "title": "Record a running program"
+    },
+    {
+     "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check the recording setup"
+     },
+     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "name": "perf_doctor",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Check the recording setup"
     },
     {
      "annotations": {
@@ -660,7 +691,7 @@
       "readOnlyHint": true,
       "title": "List recordings"
      },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to.",
+     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -670,13 +701,38 @@
         },
         "type": "array"
        },
+       "layer": {
+        "description": "layer label holds this word",
+        "type": "string"
+       },
        "limit": {
         "description": "default 50, at most 500",
+        "type": "integer"
+       },
+       "min_frames": {
+        "description": "at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
         "description": "default 0",
         "type": "integer"
+       },
+       "only_clean": {
+        "description": "leave out noisy_environment and unpresented runs",
+        "type": "boolean"
+       },
+       "prefix": {
+        "description": "name starts with this",
+        "type": "string"
+       },
+       "tier": {
+        "description": "recorded with this tier",
+        "enum": [
+         "light",
+         "standard",
+         "deep"
+        ],
+        "type": "string"
        }
       },
       "required": [],
@@ -721,11 +777,11 @@
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "run name from perf_runs: the reference, such as the run before a change",
+        "description": "run name or prev: the reference, such as the run before a change",
         "type": "string"
        },
        "b": {
-        "description": "run name from perf_runs: the run to compare against a",
+        "description": "run name or latest: the run to compare against a",
         "type": "string"
        },
        "fields": {
@@ -756,6 +812,89 @@
      },
      "name": "perf_compare",
      "outputSchema": {
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       },
+       "context": {
+        "type": "object"
+       },
+       "encoders": {
+        "type": "object"
+       },
+       "gpu_state": {
+        "type": "object"
+       },
+       "labels": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "layer": {
+        "type": "object"
+       },
+       "markdown": {
+        "type": "string"
+       },
+       "measure": {
+        "type": "object"
+       },
+       "memory_pressure": {
+        "type": "object"
+       },
+       "metrics": {
+        "type": "object"
+       },
+       "noisy_environment": {
+        "type": "object"
+       },
+       "power": {
+        "type": "object"
+       },
+       "screen": {
+        "type": "object"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "tier": {
+        "type": "object"
+       },
+       "time_apart": {
+        "type": "object"
+       },
+       "too_short": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Compare two recordings"
@@ -828,7 +967,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -840,6 +979,68 @@
      },
      "name": "perf_check",
      "outputSchema": {
+      "properties": {
+       "baseline": {
+        "type": "string"
+       },
+       "comparison": {
+        "type": "object"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "hint_measure": {
+        "type": "string"
+       },
+       "hint_unchecked": {
+        "type": "string"
+       },
+       "improved": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "margin_pct": {
+        "type": "number"
+       },
+       "note": {
+        "type": "string"
+       },
+       "range": {
+        "type": "object"
+       },
+       "regressed": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unchecked": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       },
+       "verdict": {
+        "enum": [
+         "regressed",
+         "improved",
+         "same"
+        ],
+        "type": "string"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against a reference"
@@ -863,7 +1064,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -915,7 +1116,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "skip_s": {
@@ -934,6 +1135,47 @@
      },
      "name": "perf_gate",
      "outputSchema": {
+      "properties": {
+       "checks": {
+        "items": {
+         "properties": {
+          "budget": {
+           "type": "string"
+          },
+          "limit": {
+           "type": "number"
+          },
+          "ok": {
+           "type": "boolean"
+          },
+          "value": {
+           "type": [
+            "number",
+            "null"
+           ]
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "pass": {
+        "type": "boolean"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against budgets"
@@ -999,7 +1241,7 @@
         "type": "integer"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "short_share": {
@@ -1018,6 +1260,104 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
+      "properties": {
+       "bottleneck": {
+        "type": "string"
+       },
+       "by_label": {
+        "type": "array"
+       },
+       "command_buffers_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "display_synced_hz": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "encoders_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "fps": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "gpu_activity": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_idle": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "hitches": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "recommendations": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "short_encoder_share": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "stutter_analysis": {
+        "type": "object"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "thresholds": {
+        "type": "object"
+       },
+       "too_many_short_encoders": {
+        "type": "boolean"
+       },
+       "too_short": {
+        "type": "boolean"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Diagnose encoder use"
@@ -1039,7 +1379,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "top": {
@@ -1667,6 +2007,24 @@
      "mimeType": "application/json",
      "name": "Apple10 GPU family",
      "uri": "metal-trace://gpu-families/apple10"
+    },
+    {
+     "description": "The saved summary of the newest recording in the runs folder",
+     "mimeType": "application/json",
+     "name": "Newest recording",
+     "uri": "metal-trace://runs/latest"
+    },
+    {
+     "description": "What project_info says: the active project and its recordings folder",
+     "mimeType": "application/json",
+     "name": "Active project",
+     "uri": "metal-trace://project"
+    },
+    {
+     "description": "What workload_list says: the test programs and whether each is downloaded",
+     "mimeType": "application/json",
+     "name": "Test programs",
+     "uri": "metal-trace://workloads"
     }
    ]
   }
@@ -1741,6 +2099,48 @@
      ],
      "description": "Finds the commit that made a workload slower: git bisect, with a recording and a check at each step. The recordings use a workload, so a commit must change what the workload runs (its arguments or environment)",
      "name": "bisect-regression"
+    },
+    {
+     "arguments": [
+      {
+       "description": "the run to triage, default latest (the newest recording)",
+       "name": "run"
+      },
+      {
+       "description": "a reference name from perf_baseline; without it the run is compared with an earlier run",
+       "name": "baseline"
+      }
+     ],
+     "description": "Decides whether a slower run is a real regression, and where it comes from: checks it against a reference or the run before, diagnoses it and follows the number across runs",
+     "name": "triage-regression"
+    },
+    {
+     "arguments": [
+      {
+       "description": "the API run under Wine: d3d12 (default) or d3d11",
+       "name": "api"
+      }
+     ],
+     "description": "Audits a bgfx program on Metal with the drawstress workload (bgfx's own stress test): native Metal against a translation layer, scaling with draw count, first-seen shader stutter and memory",
+     "name": "audit-bgfx"
+    },
+    {
+     "arguments": [
+      {
+       "description": "a workload from workload_list, default drawstress",
+       "name": "workload"
+      },
+      {
+       "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11",
+       "name": "api"
+      },
+      {
+       "description": "the reference's name, default ci-baseline",
+       "name": "name"
+      }
+     ],
+     "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands a job runs",
+     "name": "setup-ci-gate"
     }
    ]
   }
@@ -2447,7 +2847,7 @@
       "readOnlyHint": false,
       "title": "Record a running program"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst.",
+     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -2468,6 +2868,10 @@
        "seconds": {
         "description": "recording length, default 20",
         "type": "integer"
+       },
+       "wait_s": {
+        "description": "0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
        }
       },
       "required": [
@@ -2481,6 +2885,33 @@
       "type": "object"
      },
      "title": "Record a running program"
+    },
+    {
+     "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check the recording setup"
+     },
+     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "name": "perf_doctor",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Check the recording setup"
     },
     {
      "annotations": {
@@ -2515,7 +2946,7 @@
       "readOnlyHint": true,
       "title": "List recordings"
      },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to.",
+     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -2525,13 +2956,38 @@
         },
         "type": "array"
        },
+       "layer": {
+        "description": "layer label holds this word",
+        "type": "string"
+       },
        "limit": {
         "description": "default 50, at most 500",
+        "type": "integer"
+       },
+       "min_frames": {
+        "description": "at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
         "description": "default 0",
         "type": "integer"
+       },
+       "only_clean": {
+        "description": "leave out noisy_environment and unpresented runs",
+        "type": "boolean"
+       },
+       "prefix": {
+        "description": "name starts with this",
+        "type": "string"
+       },
+       "tier": {
+        "description": "recorded with this tier",
+        "enum": [
+         "light",
+         "standard",
+         "deep"
+        ],
+        "type": "string"
        }
       },
       "required": [],
@@ -2576,11 +3032,11 @@
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "run name from perf_runs: the reference, such as the run before a change",
+        "description": "run name or prev: the reference, such as the run before a change",
         "type": "string"
        },
        "b": {
-        "description": "run name from perf_runs: the run to compare against a",
+        "description": "run name or latest: the run to compare against a",
         "type": "string"
        },
        "fields": {
@@ -2611,6 +3067,89 @@
      },
      "name": "perf_compare",
      "outputSchema": {
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       },
+       "context": {
+        "type": "object"
+       },
+       "encoders": {
+        "type": "object"
+       },
+       "gpu_state": {
+        "type": "object"
+       },
+       "labels": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "layer": {
+        "type": "object"
+       },
+       "markdown": {
+        "type": "string"
+       },
+       "measure": {
+        "type": "object"
+       },
+       "memory_pressure": {
+        "type": "object"
+       },
+       "metrics": {
+        "type": "object"
+       },
+       "noisy_environment": {
+        "type": "object"
+       },
+       "power": {
+        "type": "object"
+       },
+       "screen": {
+        "type": "object"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "tier": {
+        "type": "object"
+       },
+       "time_apart": {
+        "type": "object"
+       },
+       "too_short": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Compare two recordings"
@@ -2683,7 +3222,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -2695,6 +3234,68 @@
      },
      "name": "perf_check",
      "outputSchema": {
+      "properties": {
+       "baseline": {
+        "type": "string"
+       },
+       "comparison": {
+        "type": "object"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "hint_measure": {
+        "type": "string"
+       },
+       "hint_unchecked": {
+        "type": "string"
+       },
+       "improved": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "margin_pct": {
+        "type": "number"
+       },
+       "note": {
+        "type": "string"
+       },
+       "range": {
+        "type": "object"
+       },
+       "regressed": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unchecked": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       },
+       "verdict": {
+        "enum": [
+         "regressed",
+         "improved",
+         "same"
+        ],
+        "type": "string"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against a reference"
@@ -2718,7 +3319,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -2770,7 +3371,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "skip_s": {
@@ -2789,6 +3390,47 @@
      },
      "name": "perf_gate",
      "outputSchema": {
+      "properties": {
+       "checks": {
+        "items": {
+         "properties": {
+          "budget": {
+           "type": "string"
+          },
+          "limit": {
+           "type": "number"
+          },
+          "ok": {
+           "type": "boolean"
+          },
+          "value": {
+           "type": [
+            "number",
+            "null"
+           ]
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "pass": {
+        "type": "boolean"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against budgets"
@@ -2854,7 +3496,7 @@
         "type": "integer"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "short_share": {
@@ -2873,6 +3515,104 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
+      "properties": {
+       "bottleneck": {
+        "type": "string"
+       },
+       "by_label": {
+        "type": "array"
+       },
+       "command_buffers_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "display_synced_hz": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "encoders_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "fps": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "gpu_activity": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_idle": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "hitches": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "recommendations": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "short_encoder_share": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "stutter_analysis": {
+        "type": "object"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "thresholds": {
+        "type": "object"
+       },
+       "too_many_short_encoders": {
+        "type": "boolean"
+       },
+       "too_short": {
+        "type": "boolean"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Diagnose encoder use"
@@ -2894,7 +3634,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "top": {

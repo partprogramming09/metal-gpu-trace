@@ -11,7 +11,7 @@ from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, po
 def test_perf_panel_is_gone():
     """The panel was removed in 0.25.0: no tool, and no word about it in what clients read first."""
     from metal_gpu_trace import metal_trace_mcp, registry
-    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 28
+    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 29
     assert "panel" not in metal_trace_mcp.INSTRUCTIONS.lower()
 
 
@@ -119,7 +119,8 @@ def test_server(tmp_path):
     assert all("outputSchema" in t for t in tools.values()), "every tool declares its output"
     paged = replies[3]["result"]["structuredContent"]
     assert set(tools["perf_runs"]["outputSchema"]["required"]) <= set(paged), paged
-    assert [p["name"] for p in replies[22]["result"]["prompts"]] == ["compare-layer", "diagnose-stutter", "bisect-regression"]
+    assert [p["name"] for p in replies[22]["result"]["prompts"]] == ["compare-layer", "diagnose-stutter", "bisect-regression",
+                                                                         "triage-regression", "audit-bgfx", "setup-ci-gate"]
     steps = replies[23]["result"]["messages"][0]["content"]["text"]
     assert all(w in steps for w in ("api=d3d11", "workload=drawstress", "perf_compare a=", "labels")), steps
     # an argument that is not a plain name is dropped, so the default api stays
@@ -132,7 +133,7 @@ def test_server(tmp_path):
     assert [x["uriTemplate"] for x in replies[17]["result"]["resourceTemplates"]] == ["metal-trace://runs/{run}"]
     assert json.loads(replies[26]["result"]["contents"][0]["text"]) == {"gpu": {"frames": 100}}
     assert replies[27]["error"]["code"] == replies[28]["error"]["code"] == -32002, "a bad run name is not found"
-    assert len(replies[2]["result"]["tools"]) == 28
+    assert len(replies[2]["result"]["tools"]) == 29
     assert replies[1]["result"]["capabilities"]["resources"] == {}
     assert "KEEP_TRACE=1" in replies[1]["result"]["instructions"]
     hints = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
@@ -143,7 +144,7 @@ def test_server(tmp_path):
     m1 = replies[9]["result"]["structuredContent"]
     assert m1["family"] == "Apple7" and m1["limits"]["mesh_grid_threadgroups"] == 1024, m1
     assert replies[10]["result"]["isError"] and "Apple7" in replies[10]["result"]["content"][0]["text"]
-    assert len(replies[11]["result"]["resources"]) == 5
+    assert len(replies[11]["result"]["resources"]) == 8
     apple9 = json.loads(replies[12]["result"]["contents"][0]["text"])
     assert apple9["family"] == "Apple9" and apple9["sources"]["feature_set_tables"].startswith("https://"), apple9
     assert replies[13]["error"]["code"] == -32002
@@ -330,7 +331,7 @@ def test_http(tmp_path):
         assert post(ping, path="/other")[0] == 404
         assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}) == (202, None)
         code, tools = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert code == 200 and len(tools["result"]["tools"]) == 28 and "perf_panel" not in json.dumps(tools)
+        assert code == 200 and len(tools["result"]["tools"]) == 29 and "perf_panel" not in json.dumps(tools)
         code, runs = post({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                            "params": {"name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "x"}}})
         assert code == 200 and runs["result"]["structuredContent"]["total"] == 0, runs
@@ -647,7 +648,8 @@ def test_modern_result_fields(tmp_path):
         cases = [("tools/list", {}, 3600000, "public"), ("prompts/list", {}, 3600000, "public"),
                  ("resources/list", {}, 3600000, "public"), ("resources/templates/list", {}, 3600000, "public"),
                  ("resources/read", {"uri": "metal-trace://runs/r1_x"}, 0, "private"),
-                 ("resources/read", {"uri": "metal-trace://gpu-families"}, 3600000, "public")]
+                 ("resources/read", {"uri": "metal-trace://gpu-families"}, 3600000, "public"),
+                 ("resources/read", {"uri": "metal-trace://runs/latest"}, 0, "private")]
         for method, params, ttl, scope in cases:
             result = protocol.handle(modern(method, params))["result"]
             assert (result["ttlMs"], result["cacheScope"]) == (ttl, scope), (method, params, result.keys())
@@ -665,13 +667,66 @@ def test_modern_result_fields(tmp_path):
     finally:
         config.OUT = saved
 
+def test_live_resources_and_resource_links(tmp_path):
+    """runs/latest, project and workloads read like the other resources (not cached: they change), runs/latest is the
+    newest summary, and perf_runs and perf_record add resource_link blocks after their text."""
+    import json as _json
+    from metal_gpu_trace import config, protocol, recording, registry, worker
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        uris = [r["uri"] for r in protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})["result"]["resources"]]
+        for uri in registry.LIVE_RESOURCES:
+            assert uri in uris, uri
+        gone = protocol.handle(modern("resources/read", {"uri": "metal-trace://runs/latest"}))
+        assert gone["error"]["code"] == -32602, "no recording yet: not found"
+        for age, name in enumerate(("old_1", "new_2")):
+            (tmp_path / f"{name}.json").write_text(_json.dumps({"label": name, "gpu": {"frames": 100}}))
+            os.utime(tmp_path / f"{name}.json", (1_700_000_000 + age,) * 2)
+        for uri in registry.LIVE_RESOURCES:
+            result = protocol.handle(modern("resources/read", {"uri": uri}))["result"]
+            assert (result["ttlMs"], result["cacheScope"]) == (0, "private"), uri
+            assert result["contents"][0]["uri"] == uri and result["contents"][0]["mimeType"] == "application/json"
+        latest = protocol.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+                                  "params": {"uri": "metal-trace://runs/latest"}})["result"]["contents"][0]["text"]
+        assert _json.loads(latest)["label"] == "new_2", latest
+        project = protocol.handle({"jsonrpc": "2.0", "id": 3, "method": "resources/read",
+                                   "params": {"uri": "metal-trace://project"}})["result"]["contents"][0]["text"]
+        assert "runs" in _json.loads(project) and str(tmp_path) not in project
+        assert "workloads" in _json.loads(protocol.handle({"jsonrpc": "2.0", "id": 4, "method": "resources/read",
+                      "params": {"uri": "metal-trace://workloads"}})["result"]["contents"][0]["text"])
+        # perf_runs: its text first (unchanged), then one link per listed run
+        runs = worker.call("perf_runs", {})
+        assert runs["content"][0]["type"] == "text" and _json.loads(runs["content"][0]["text"]) == runs["structuredContent"]
+        links = runs["content"][1:]
+        assert [(c["type"], c["uri"]) for c in links] == [("resource_link", "metal-trace://runs/new_2"),
+                                                          ("resource_link", "metal-trace://runs/old_1")], links
+        assert len(worker.call("perf_runs", {"fields": ["run"]})["content"]) == 3, "a cut page still links"
+        assert len(worker.call("perf_runs", {"limit": 1})["content"]) == 2
+        # perf_record: the run it saved; a failed record adds nothing
+        original = registry.TOOLS["perf_record"]
+        registry.TOOLS["perf_record"] = (lambda label: (setattr(recording.RUN, "last_run", "rec_3"), {"label": label})[1],
+                                         original[1], original[2])
+        try:
+            done = worker.call("perf_record", {"label": "rec"})
+            assert [c["type"] for c in done["content"]] == ["text", "resource_link"]
+            assert done["content"][1]["uri"] == "metal-trace://runs/rec_3", done
+            recording.RUN.last_run = "stale"
+            failed = worker.call("perf_record", {})  # missing label: refused before it runs
+            assert failed["isError"] and len(failed["content"]) == 1, failed
+        finally:
+            registry.TOOLS["perf_record"] = original
+            recording.RUN.last_run = None
+    finally:
+        config.OUT = saved
+
 def test_tool_shape(tmp_path):
     """Each tool repeats its title at the top level, a tool without parameters says it takes none, and the texts Claude
     Code reads stay under its 4096-character cut."""
     from metal_gpu_trace import protocol
     from metal_gpu_trace import metal_trace_mcp
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 28
+    assert len(tools) == 29
     info = next(t for t in tools if t["name"] == "project_info")
     assert info["annotations"]["readOnlyHint"] is True and list(info["inputSchema"]["properties"]) == ["fields"] and info["inputSchema"]["additionalProperties"] is False, info
     for tool in tools:
@@ -754,10 +809,10 @@ def stdio_cancel_run(tmp_path, cancel, token):
     return before, after
 
 def test_cancel_sends_nothing(tmp_path):
-    """Cancelling a queued call writes nothing for it: no reply with its id and no progress for its token."""
+    """Cancelling a queued call writes nothing for it: no reply with its id and no progress for its token. The
+    queued call is a recording: reads answer at once on reader threads, so cancelling one would be a race."""
     def cancel(say):
-        say({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-            "name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "p2"}}})
+        say(hang_call("queued", 2, "/bin/true", "p2"))
         say({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 2}})
     before, after = stdio_cancel_run(tmp_path, cancel, "p1")
     for message in before + after:
@@ -1094,7 +1149,8 @@ def test_prompt_dispatch():
         got = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {"name": "t"}})["result"]
         assert got["description"] == "t" and got["messages"][0]["content"]["text"] == "T", got
         listed = protocol.handle({"jsonrpc": "2.0", "id": 2, "method": "prompts/list"})["result"]["prompts"]
-        assert {p["name"] for p in listed} == {"compare-layer", "diagnose-stutter", "bisect-regression", "t"} and all("render" not in p for p in listed), listed
+        assert {p["name"] for p in listed} == {"compare-layer", "diagnose-stutter", "bisect-regression", "triage-regression", "audit-bgfx",
+                                           "setup-ci-gate", "t"} and all("render" not in p for p in listed), listed
         assert "Compare drawstress" in protocol.handle(
             {"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "compare-layer"}}
         )["result"]["messages"][0]["content"]["text"]
@@ -1158,18 +1214,19 @@ def test_http_close_spares_another_client_with_the_same_id(tmp_path):
         sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
         sock.sendall(head + body)
         wait_until(lambda: any(server.out.iterdir()))  # A's recording started
-        b_call = modern("tools/call", {"name": "gpu_family", "arguments": {"name": "M3"}})
+        # perf_baseline is not read-only, so it waits behind the recording as a recording would (reads do not wait)
+        b_call = modern("tools/call", {"name": "perf_baseline", "arguments": {}})
         b_call["id"] = "same"
         result = []
         thread = threading.Thread(target=lambda: result.append(
-            http_post(server, b_call, modern_headers("tools/call", "gpu_family"))))
+            http_post(server, b_call, modern_headers("tools/call", "perf_baseline"))))
         thread.start()
         wait_until(lambda: len(worker.QUEUE) > 0)  # B waits behind A
         sock.close()
         thread.join(30)
         status, reply, _ = result[0]
         assert status == 200 and not reply["result"].get("isError"), reply
-        assert reply["result"]["structuredContent"]["family"] == "Apple9", reply
+        assert reply["result"]["structuredContent"] == {"baselines": []}, reply
 
 
 def test_tool_schemas_match_signatures(tmp_path):
@@ -1371,8 +1428,11 @@ def test_tools_list_stays_short():
     # budget, so a new argument has to earn its characters; 33 466 with fingerprint_paths on two tools, 33 652 with
     # perf_sweep's metric (+186); 34 891 with the new
     # tool screenshots_check (+1 239, about what one tool costs); 35 787 with wine_log_census (+896); 36 126 with the disk and tier advice moved here from
-    # the server instructions (-807 bytes there, +339 here)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 36200
+    # the server instructions (-807 bytes there, +339 here); 36 845 with latest/prev,
+    # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
+    # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
+    # keys each really returns, so an agent reads them before the first call)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 40400
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

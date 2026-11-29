@@ -37,34 +37,79 @@ def reads_recordings(tool):
 
 
 def _recordings(pattern="*.json"):
-    """Returns the summaries in the runs folder that match `pattern`, oldest first: not baselines.json or the panel.json of 0.24.0,
-    which are not recordings, nor a link to nothing."""
+    """Returns the summaries in the runs folder that match `pattern`, oldest first (equal times by name, so the order
+    never flips): not baselines.json or the panel.json of 0.24.0, which are not recordings, nor a link, a folder or a
+    file that is not a JSON object."""
     found = []
     for path in config.OUT.glob(pattern):
-        if path.name in (config.BASELINES.name, paths.LAYOUT_FILE):
+        if path.name in (config.BASELINES.name, paths.LAYOUT_FILE) or path.is_symlink():
             continue
         try:
-            found.append((path.stat().st_mtime, path))
-        except OSError:
+            if not path.is_file():
+                continue
+            paths.read_object(path, path.name)
+            found.append((path.stat().st_mtime, path.name, path))
+        except (OSError, paths.ToolError):
             continue
-    return [path for _, path in sorted(found, key=lambda f: f[0])]
+    return [path for _, _, path in sorted(found, key=lambda f: f[:2])]
 
 
-def tool_perf_runs(offset=0, limit=50):
+ALIASES = ("latest", "prev")
+
+
+def resolve_run(name):
+    """Returns the run `name` names: `latest` is the newest recording in the runs folder and `prev` the one before it
+    (a recording really called so wins). Any other name comes back as it is."""
+    if name not in ALIASES or (config.OUT / f"{name}.json").is_file():
+        return name
+    found = _recordings()
+    index = -1 if name == "latest" else -2
+    if len(found) < -index:
+        raise paths.ToolError(f"`{name}` needs {-index} recording{'s' if index < -1 else ''} in the runs folder and "
+                              f"there {'is' if len(found) == 1 else 'are'} {len(found)}; perf_runs lists them")
+    return found[index].stem
+
+
+def latest_summary():
+    """Returns the saved summary of the newest recording, for the metal-trace://runs/latest resource."""
+    run = resolve_run("latest")
+    return paths.read_object(paths.run_path(run), f"{run}.json")
+
+
+def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_frames=None, only_clean=False):
     """Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer
-    each ran on; project names the project they belong to."""
+    each ran on; project names the project they belong to. The filters join by AND."""
+    if prefix is not None and not paths.name_ok(prefix):
+        raise paths.ToolError("a prefix holds only letters, digits, '.', '_' and '-'")
+    if tier is not None and tier not in recording.TIERS:
+        raise paths.ToolError("tier is one of light, standard, deep")
+    if layer is not None and not (isinstance(layer, str) and layer):
+        raise paths.ToolError("layer is a word of the layer label, such as dxmt or native")
+    if min_frames is not None and (isinstance(min_frames, bool) or not isinstance(min_frames, int) or min_frames < 0):
+        raise paths.ToolError("min_frames is a whole number, 0 or more")
+    if not isinstance(only_clean, bool):
+        raise paths.ToolError("only_clean is true or false")
     runs = []
-    for path in reversed(_recordings()):
+    for path in reversed(_recordings(f"{prefix}*.json" if prefix else "*.json")):
         try:
             s = paths.read_object(path, path.name)
             gpu = s.get("gpu") or {}
+            label = recording.layer_label(s.get("layer"))
+            if tier is not None and s.get("tier") != tier:
+                continue
+            if layer is not None and layer.lower() not in str(label).lower():
+                continue
+            if min_frames is not None and (gpu.get("frames") or 0) < min_frames:
+                continue
+            if only_clean and (s.get("noisy_environment") is True or gpu.get("unpresented")):
+                continue
             runs.append({"run": path.stem, "schema_version": metrics.schema_of(s), "program": (s.get("process") or {}).get("arguments"),
                          "frames": gpu.get("frames"), "fps": gpu.get("fps_estimate"),
                          "gpu_ms_mean": (gpu.get("frame_gpu_ms") or {}).get("mean"),
                          "metal_mib_peak": (s.get("metal_memory_mib") or {}).get("peak"),
                          "rss_mib_max": (s.get("process_rss_mib") or {}).get("max"),
                          "trace_kept": path.with_suffix(".trace").is_dir() and not path.with_suffix(".trace").is_symlink(),
-                         "tables_kept": tabledb.path_for(path.with_suffix(".trace")).is_file() and not tabledb.path_for(path.with_suffix(".trace")).is_symlink(), "layer": recording.layer_label(s.get("layer"))})
+                         "tables_kept": tabledb.path_for(path.with_suffix(".trace")).is_file() and not tabledb.path_for(path.with_suffix(".trace")).is_symlink(), "layer": label})
         except (paths.ToolError, *paths.MALFORMED):  # a summary still being written, or a file that is not one
             continue
     return {**paths.page(runs, offset, limit), "project": (config.PROJECT or {}).get("name")}
@@ -77,6 +122,7 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
     each encoder label's change, largest first. `layer` says whether both ran on the same translation layer; `measure`
     marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are flagged. `screen`,
     `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next."""
+    a, b = resolve_run(a), resolve_run(b)
     sa, sb = (steady_summary(r, skip_s) for r in (a, b))
     result = compare_summaries(sa, sb, a, b, short_us)
     skip = paths.check_skip(skip_s)
@@ -130,6 +176,7 @@ def tool_perf_check(run, baseline, margin_pct=3):
     GPU ms per frame rises over its highest, by more than margin_pct, or encoders or command buffers per frame exceed
     its highest; improved when a number leaves the range the other way and none regressed; same otherwise. Windows
     against Metal is judged on FPS alone. Returns the reasons and perf_compare's comparison."""
+    run = resolve_run(run)
     baselines = load_baselines()
     if baseline not in baselines:
         raise paths.ToolError(f"no reference {baseline}; perf_baseline with no arguments lists them")
@@ -229,6 +276,7 @@ def tool_perf_gate(run, fps_min=None, fps_1pct_low_min=None, stutter_rate_pct_ma
     ms per frame, hitches and peak Metal MiB. Give at least one. A number the recording lacks fails its budget (value
     null), and so does a run that stopped presenting (`unpresented`). Returns each budget with its limit, value and
     whether it held."""
+    run = resolve_run(run)
     given = {k: v for k, v in (("fps_min", fps_min), ("fps_1pct_low_min", fps_1pct_low_min),
                                ("stutter_rate_pct_max", stutter_rate_pct_max), ("gpu_ms_p95_max", gpu_ms_p95_max),
                                ("hitches_max", hitches_max), ("metal_mib_max", metal_mib_max)) if v is not None}
@@ -365,6 +413,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     such as DXMT, Mullion or MoltenVK), with the numbers: encoders and command buffers per frame, share of short
     encoders, labels with the most GPU time, idle time (read with the FPS: vsync idles too). `suggested_actions` says
     what to call next."""
+    run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
     encoders = s.get("encoders")
     if not encoders:
@@ -495,6 +544,7 @@ def tool_perf_memory_breakdown(run, top=10):
     stall. Also totals, live memory by mode, allocation rate and peak. Needs a Metal recording above tier light."""
     if type(top) is not int or top < 1:
         raise paths.ToolError("top is a whole number of 1 or more")
+    run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
     found = s.get("resource_allocations")
     if not found or not found.get("events"):

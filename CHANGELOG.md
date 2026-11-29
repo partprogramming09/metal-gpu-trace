@@ -5,6 +5,15 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## [Unreleased]
 
+### Added
+
+- ⏱️ Reads without waiting and less friction for the agent. `perf_compare`, `perf_diagnose`, `perf_gate` and `perf_check` take `latest` (the newest recording) and `prev` (the one before) wherever they take a run, and say so clearly when the folder has fewer; `perf_runs` filters by `prefix`, `layer`, `tier`, `min_frames` and `only_clean` (no `noisy_environment`, no `unpresented`); `perf_attach` takes `wait_s` (0 to 120) to wait for a program that is still starting.
+- 🩺 `perf_doctor` is a read-only tool that answers what the `doctor` command prints (what a recording needs here and the exact fix of what is missing), so an agent can check the setup before it records; both share one function.
+- ⚡ Read-only tools (`perf_runs`, `perf_compare`, `perf_diagnose`, `trace_query` and the rest marked `readOnlyHint`) now answer while a recording is under way: they run on up to four reader threads of their own, and recordings and the other writing tools stay on one thread, one at a time. A cancel, a queued call and `stop_worker` are safe with reads in flight. Proven by a test that reads with a (simulated) recording running: before, the read waited behind it.
+- 🔗 `perf_record` and `perf_runs` add `resource_link` blocks to `metal-trace://runs/<run>` after their text (the text and `structuredContent` are unchanged, so a client that does not know `resource_link` loses nothing; `perf_runs` links its first 20 rows). New resources: `metal-trace://runs/latest` (the newest summary), `metal-trace://project` and `metal-trace://workloads`, read with `ttlMs` 0 and `cacheScope` private like a run's summary, because they change.
+- 📐 `perf_compare`, `perf_diagnose`, `perf_check` and `perf_gate` declare an `outputSchema` with the keys they really return (before: any object). Nothing is `required`, because `fields` can cut any key away and notes such as `unpresented`, `hint` or `markdown` come only in some cases.
+- 🧭 Three new prompts: `triage-regression` (is a slower run a real regression, and from where), `audit-bgfx` (drawstress, bgfx's stress test, native against a layer, scaling with draw count, first-seen stutter, memory) and `setup-ci-gate` (a reference, a budgets file and the `check` and `gate` commands for a CI job). They use only tools that exist, and a test keeps every `tool key=` they write in that tool's schema.
+
 ### Changed
 
 - 🐍 **Breaking:** Python 3.11 is the new floor (3.9 ended in 2025-10, 3.10 in 2026-10; [ADR-0011](docs/adr/0011-python-3-11-floor.md)). On a Mac the recording script now summarises with the Python that runs the server (`METAL_TRACE_PYTHON`) instead of the system `python3` (3.9), and `doctor`, `preflight` and the script say `uvx metal-gpu-trace` when the Python is too old. Run it with `uvx metal-gpu-trace` and nothing else changes.
@@ -12,6 +21,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - ✂️ The server instructions are 2 799 bytes instead of 3 606: the disk need, the tiers and the read-back time moved into the `seconds` and `tier` arguments of `perf_record`; every usage rule (one recording at a time, 30 s under Wine, 100 frames, repeat a run) stays.
 - 🧹 The package names no private tool any more: the Windows hardware daemon is any executable that `METAL_TRACE_HW_DAEMON` points at and that prints JSON for `--system-info` (format in the Windows engine guide), and the CPU-submission advice no longer names a driver setting.
 - 🔐 CI's gitleaks scan now also refuses an absolute path under a user's home or a mounted volume (`/Users/…`, `/home/…`, `/Volumes/…`, `C:\Users\…`) in the lines a pull request adds, keeping its default secret rules; tests, the changelog and the two files that hold the redaction patterns are allowed (`.gitleaks.toml`). Proven by staging a probe file with such a path in `src/` and in `docs/` (found) and in `tests/` (allowed).
+- ⚠️ Known limits of the reader threads: a slow read in flight (for example `trace_query` on a kept `.trace`) does not stop when cancelled until it ends; and a read that lands in the seconds between `perf_report` writing a run's `<run>.json` and `perf_record` finishing it can see the summary without `layer`, `context`, `tier` and `power`.
 
 ## 0.33.0 — 2026-11-26
 

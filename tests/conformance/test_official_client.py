@@ -31,6 +31,8 @@ from metal_gpu_trace import metal_trace_mcp, registry  # noqa: E402,F401  (metal
 
 def session_run(tmp_path, handshake):
     """Starts the server, runs `handshake` ("discover" or "initialize"), lists the tools and calls gpu_family."""
+    (tmp_path / "r1_x.json").write_text('{"gpu": {"frames": 120, "fps_estimate": 60.0}}')
+
     async def main():
         params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER)],
                                        env={**os.environ, "METAL_TRACE_OUT": str(tmp_path), "METAL_TRACE_LOG": "off"})
@@ -42,6 +44,12 @@ def session_run(tmp_path, handshake):
                 cut = await session.call_tool("gpu_family", {"name": "M3", "fields": ["family", "nope"]})
                 assert list(cut.structured_content) == ["family"], cut
                 assert "fields" in tools.tools[0].input_schema["properties"]
+                # the SDK parses a resource_link block, and checks perf_gate's structuredContent against its outputSchema
+                runs = await session.call_tool("perf_runs", {})
+                assert [c.type for c in runs.content] == ["text", "resource_link"], runs.content
+                assert str(runs.content[1].uri) == "metal-trace://runs/r1_x", runs.content[1]
+                gate = await session.call_tool("perf_gate", {"run": "latest", "fps_min": 30})
+                assert not gate.is_error and gate.structured_content["run"] == "r1_x", gate
                 return session.protocol_version, [t.name for t in tools.tools], result
     return anyio.run(main)
 

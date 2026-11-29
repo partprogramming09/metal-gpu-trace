@@ -3,7 +3,6 @@
 With no command it serves MCP on stdin and stdout, which is what MCP clients start; the read-only commands here
 (`doctor`, `runs`, `compare`, `gate`) reuse the functions the tools use, so a shell answer and an MCP answer never differ."""
 import json
-import os
 import sys
 
 from metal_gpu_trace import analysis, budgets, http_transport, paths, preflight, project, stdio
@@ -110,7 +109,7 @@ def doctor(args):
     except paths.ToolError as error:
         print(f"metal-gpu-trace: {error}", file=sys.stderr)
         return 2
-    report = preflight.environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
+    report = preflight.tool_perf_doctor()
     for item in report["checks"]:
         line = f"{item['status']:<8} {item['name']}"
         if item.get("solution"):
