@@ -44,7 +44,7 @@ def test_desktop_writes_absolute_paths_with_spaces(tmp_path):
     code, home, uvx = go(tmp_path, "--client", "claude-desktop")
     data = json.loads(home.joinpath(*DESKTOP).read_text())
     entry = data["mcpServers"]["metal-trace"]
-    assert code == 0 and entry["command"] == str(uvx) and " " in entry["command"]
+    assert code == 0 and entry["command"] == str(uvx) and " " in entry["command"], (code, entry["command"], str(uvx))
     assert entry["args"] == ["metal-gpu-trace"]
     assert entry["env"] == {"METAL_TRACE_OUT": str(home / "perf-runs")}  # no Wine found or given: no key
 
