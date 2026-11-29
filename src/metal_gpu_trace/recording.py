@@ -431,6 +431,7 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None):
         summary["app_metrics"] = block
     if "common" in summary:  # built before the layer was known
         summary["common"] = metrics.common_block(summary)
+    summary["detected"] = {**(summary.get("detected") or {}), "layer_kind": metrics.layer_kind(summary)}
     if tier:
         summary["tier"] = tier
     if config.MAX_DISK_MB and not preflight.recording_running():

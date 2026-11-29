@@ -209,3 +209,106 @@ def public_arguments(arguments):
             out.append(match[0])
     end_run()
     return " ".join(word for word in out if word)
+
+
+# what the summary's `detected` block says; the keys are the backend's own, never in `common` (the two platforms do not
+# detect the same things)
+LAYER_ENV_PREFIXES = (("DXMT_", "dxmt"), ("MULLION_", "mullion"), ("D3DM_", "d3dmetal"), ("DXVK_", "dxvk"),
+                      ("VKD3D_", "vkd3d"), ("MVK_", "moltenvk"))
+LAYER_DLL_NAMES = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")  # the DLLs a layer replaces (recording.LAYER_DLLS)
+
+
+def layer_kind(summary):
+    """Returns {"value", "confidence", "basis"} for a summary: which translation layer the program ran on, as `value` (dxmt, mullion,
+    d3dmetal, moltenvk, dxvk, vkd3d, native), or None when it cannot be told. `basis` names what decided it
+    (a variable name, never a value; no path). A layer that replaced Wine's DLLs but left no mark is `None` with `low`."""
+    s = _dict(summary)
+    layer, api = _dict(s.get("layer")), _dict(s.get("graphics_api"))
+    names = [k for k in (_dict(s.get("context")).get("env_keys") or []) if isinstance(k, str)]
+    over = _dict(layer.get("overrides"))
+    overrides = " ".join(str(v) for v in (over.get("environment"), *_dict(over.get("registry")).values()) if v).lower()
+    if "moltenvk" in layer:
+        return {"value": "moltenvk", "confidence": "high", "basis": ["layer.moltenvk"]}
+    mapped = {"dxvk": "dxvk", "vkd3d-proton": "vkd3d"}.get(api.get("translation_layer"))
+    if mapped:
+        return {"value": mapped, "confidence": "high", "basis": ["graphics_api.translation_layer"]}
+    if "none" in layer:
+        return {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    for prefix, kind in LAYER_ENV_PREFIXES:
+        marks = [n for n in names if n.startswith(prefix)]
+        if marks:
+            return {"value": kind, "confidence": "medium", "basis": [f"env:{marks[0]}"]}
+    for dll in LAYER_DLL_NAMES:
+        if f"{dll}=n" in overrides or f"{dll}.dll" in overrides:
+            return {"value": None, "confidence": "low", "basis": [f"override:{dll}"]}
+    builtin_or_prefix = [d for d in _dict(layer.get("dlls")).values() if isinstance(d, dict)]
+    if any(d.get("prefix") and d.get("prefix") != d.get("builtin") for d in builtin_or_prefix):
+        return {"value": None, "confidence": "low", "basis": ["prefix_dll_differs"]}
+    return {"value": None, "confidence": "low", "basis": []}
+
+
+def workload_profile(channel_ms, presented):
+    """Returns {"value", "confidence", "basis"} (value render, compute or headless) from the program's GPU ms per channel
+    (name -> ms) and the number of frames it presented, or None when it had no GPU time. `compute` when compute is half or
+    more of the GPU time; `headless` (always `low`) only with 0 presented frames and no render channel (only compute or
+    blit work); otherwise `render`, `low` when 2 frames or fewer presented (a covered window looks the same). It is a
+    label only: nothing else, `gpu.unpresented` included, depends on it."""
+    total = sum(v for v in channel_ms.values() if isinstance(v, (int, float)) and v > 0)
+    if total <= 0:
+        return None
+    compute = sum(v for k, v in channel_ms.items() if "compute" in str(k).lower() and v > 0) / total
+    basis = {"compute_share": round(compute, 3), "frames": presented}
+    if compute >= 0.5:
+        return {"value": "compute", "confidence": "high" if compute >= 0.8 else "medium", "basis": basis}
+    has_render = any(encoder_kind(k) == "render" and isinstance(v, (int, float)) and v > 0 for k, v in channel_ms.items())
+    if presented == 0 and not has_render:
+        return {"value": "headless", "confidence": "low", "basis": basis}
+    if presented <= 2:
+        return {"value": "render", "confidence": "low", "basis": basis}
+    return {"value": "render", "confidence": "high" if presented >= 30 and compute < 0.2 else "medium", "basis": basis}
+
+
+ENCODER_KINDS = (("compute", "compute"), ("blit", "blit"), ("vertex", "render"), ("fragment", "render"), ("tile", "render"),
+                 ("mesh", "render"), ("object", "render"))  # a GPU channel name contains one of these words
+
+
+def encoder_kind(channel):
+    """Returns "render", "compute" or "blit" for the name of a GPU channel (Vertex, Fragment, Compute, ...), or None for one
+    that is none of them."""
+    name = str(channel).lower()
+    return next((kind for word, kind in ENCODER_KINDS if word in name), None)
+
+
+def encoder_switches(spans, kinds):
+    """Returns the figures of how often the GPU changes kind of work within a frame (Render to Compute to Blit): for each
+    frame, the encoders in the order they started, each with its kind from `kinds` (encoder id -> kind), and the number
+    of times two neighbours differ; stats() over the frames. None when no encoder has a kind. `spans` as in
+    encoder_stats."""
+    first = {}
+    for frame, start, _, encoder, _ in spans:
+        if encoder in kinds:
+            first[(frame, encoder)] = min(first.get((frame, encoder), start), start)
+    per_frame = collections.defaultdict(list)
+    for (frame, encoder), start in first.items():
+        per_frame[frame].append((start, kinds[encoder]))
+    if not per_frame:
+        return None
+    changes = [sum(a[1] != b[1] for a, b in zip(seq, seq[1:])) for seq in (sorted(v) for v in per_frame.values())]
+    return stats(changes)
+
+
+DEFAULT_ENCODER_LABELS = ("render command", "compute command", "blit command")  # what Instruments calls an encoder with no label
+
+
+def unlabeled_encoder_share(spans, labels):
+    """Returns the share (0 to 1, 3 decimals) of the GPU time of encoders that have no label of their own: the encoders
+    list gives none, an empty one, or Instruments' default name (a real drawstress run lists "Render Command" and "Blit
+    Command"; "Compute Command" is the same pattern, not seen). None when there is no encoder time. `spans` and `labels` as in encoder_stats."""
+    busy = collections.Counter()
+    for _, _, duration, encoder, _ in spans:
+        if encoder:
+            busy[encoder] += duration
+    total = sum(busy.values())
+    if not total:
+        return None
+    return round(sum(ns for e, ns in busy.items() if label_name(labels.get(e, "")).lower() in ("?", *DEFAULT_ENCODER_LABELS)) / total, 3)

@@ -1211,3 +1211,106 @@ def test_tables_file_keeps_the_counter_info_but_not_the_counter_samples(tmp_path
     con = sqlite3.connect(f"file:{tmp_path / 'x.tables.sqlite'}?mode=ro", uri=True)
     stored = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
     assert "gpu-counter-info" in stored and "gpu-counter-value" not in stored, stored
+
+
+def _summarize_spans(tmp_path, spans, channel):
+    """Returns the summary of a trace whose launched process (pid 7) has these spans, all on one GPU channel."""
+    def table(columns, body):
+        cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
+        return f"<trace-query-result><node><schema>{cols}</schema>{body}</node></trace-query-result>"
+
+    body = "".join(f'<row><start-time>{s}</start-time><duration>{d}</duration><gpu-channel-name>{channel}</gpu-channel-name>'
+                   f'<gpu-frame-number>{f}</gpu-frame-number><process><pid>7</pid></process>'
+                   f'<id>{c}</id><id>{e}</id></row>' for f, s, d, e, c in spans)
+    xml = {"metal-gpu-intervals": table(("start", "duration", "channel-name", "frame-number", "process",
+                                         "cmdbuffer-id", "encoder-id"), body),
+           "gpu-performance-state-intervals": table(("start",), "")}
+    toc = ET.fromstring('<trace-toc><run><info><target><process type="launched" pid="7" name="x"/></target>'
+                        '</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+
+    def fake(trace, schemas, optional=()):
+        files = {}
+        for name, text in xml.items():
+            files[name] = str(tmp_path / f"{name}.xml")
+            pathlib.Path(files[name]).write_text(text)
+        return toc, files
+
+    saved = perf_report.toc_and_tables
+    perf_report.toc_and_tables = fake
+    try:
+        return perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, memory=False)
+    finally:
+        perf_report.toc_and_tables = saved
+
+
+def test_workload_profile_never_changes_unpresented(tmp_path):
+    """gpu.unpresented is computed as before the profile existed: a render load with two presented frames is still reported
+    and is never `headless`; a compute load that stalls is reported too; `headless` needs 0 presented frames and no render
+    channel, and is low confidence."""
+    one = _summarize_spans(tmp_path, stalled_spans(presented=3), "Fragment")  # 2 frames presented, then the stall
+    assert one["gpu"]["unpresented"], one["gpu"]
+    assert one["detected"]["workload_profile"]["value"] == "render", one["detected"]
+    assert one["detected"]["workload_profile"]["confidence"] == "low", one["detected"]
+    render = _summarize_spans(tmp_path, stalled_spans(), "Vertex")
+    assert render["detected"]["workload_profile"]["value"] == "render" and render["gpu"]["unpresented"], render["detected"]
+    compute = _summarize_spans(tmp_path, stalled_spans(), "Compute")
+    assert compute["detected"]["workload_profile"]["value"] == "compute" and compute["gpu"]["unpresented"], compute["gpu"]
+
+
+def test_profile_and_layer_kind_functions():
+    """workload_profile and layer_kind answer a value with its confidence and basis, and say None when they cannot tell."""
+    from metal_gpu_trace import metrics
+    profile = metrics.workload_profile
+    assert profile({}, 10) is None and profile({"Vertex": 0}, 10) is None
+    assert profile({"Blit": 5}, 0) == {"value": "headless", "confidence": "low", "basis": {"compute_share": 0.0, "frames": 0}}
+    assert profile({"Vertex": 5}, 0)["value"] == "render" and profile({"Vertex": 5}, 0)["confidence"] == "low"
+    assert profile({"Vertex": 5}, 2)["confidence"] == "low" and profile({"Blit": 5}, 1)["value"] == "render"
+    assert profile({"Vertex": 90, "Compute": 10}, 100)["value"] == "render"
+    assert profile({"Vertex": 90, "Compute": 10}, 100)["confidence"] == "high"
+    assert profile({"Vertex": 50, "Compute": 50}, 100) == {"value": "compute", "confidence": "medium",
+                                                           "basis": {"compute_share": 0.5, "frames": 100}}
+    kind = metrics.layer_kind
+    assert kind({"layer": {"none": "x"}}) == {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    assert kind({"layer": {"moltenvk": "x"}})["value"] == "moltenvk"
+    assert kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "dxvk"}})["value"] == "dxvk"
+    assert kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "vkd3d-proton"}})["value"] == "vkd3d"
+    wine = {"wine": "w", "overrides": {"environment": "mscoree=;mshtml=", "registry": {}}, "dlls": {}}
+    for names, want in ((["MULLION_DIAG"], "mullion"), (["DXMT_LOG_LEVEL"], "dxmt"), (["D3DM_ENABLE_METALFX"], "d3dmetal"),
+                        (["DXVK_HUD"], "dxvk"), (["VKD3D_CONFIG"], "vkd3d"), ([], None)):
+        got = kind({"layer": wine, "context": {"env_keys": names}})
+        assert got["value"] == want and (got["confidence"] == "low") == (want is None), (names, got)
+    assert kind({"layer": {**wine, "overrides": {"environment": "d3d11=n,b", "registry": {}}}})["basis"] == ["override:d3d11"]
+    differs = {"layer": {**wine, "dlls": {"d3d11": {"builtin": {"sha256": "a"}, "prefix": {"sha256": "b"}}}}}
+    assert kind(differs)["basis"] == ["prefix_dll_differs"]
+    assert kind({}) == {"value": None, "confidence": "low", "basis": []} and kind(None)["value"] is None
+
+
+def test_encoder_kind_switches_and_unlabeled_share():
+    """encoder_switches counts the changes of kind (render, compute, blit) between neighbouring encoders of a frame, and
+    unlabeled_encoder_share the share of encoder GPU time with no label."""
+    from metal_gpu_trace import metrics
+    assert [metrics.encoder_kind(c) for c in ("Vertex", "Fragment", "Compute", "Blit", "Tile Shading", "?", "")] == [
+        "render", "render", "compute", "blit", "render", None, None]
+    kinds = {"e1": "render", "e2": "compute", "e3": "render", "e4": "blit", "e5": "render"}
+    # frame 1: render, compute, render, blit = 3 changes; frame 2: render, render (two ids) = 0; e2 arrives out of order
+    spans = [(1, 30, 5, "e3", "c"), (1, 10, 5, "e1", "c"), (1, 20, 5, "e2", "c"), (1, 40, 5, "e4", "c"),
+             (2, 100, 5, "e1", "c"), (2, 110, 5, "e5", "c"), (2, 111, 5, "e5", "c"), (2, 120, 5, "", "c"), (2, 130, 5, "zz", "c")]
+    got = metrics.encoder_switches(spans, kinds)
+    assert got["count"] == 2 and got["max"] == 3 and got["mean"] == 1.5, got
+    assert metrics.encoder_switches([(1, 0, 5, "x", "c")], kinds) is None and metrics.encoder_switches([], kinds) is None
+    # two encoders: "[1] Shadow 3" with 30 ns and an unlabeled one with 10 ns
+    only = [(1, 0, 30, "a", "c"), (1, 40, 10, "b", "c")]
+    assert metrics.unlabeled_encoder_share(only, {"a": "[1] Shadow 3", "b": ""}) == 0.25
+    assert metrics.unlabeled_encoder_share(only, {"a": "Render Command", "b": "[2] Blit Command 4"}) == 1.0
+    assert metrics.unlabeled_encoder_share(only, {}) == 1.0 and metrics.unlabeled_encoder_share([], {}) is None
+
+
+def test_layer_kind_trusts_the_recorded_layer_over_an_inherited_variable():
+    """A variable such as DXMT_LOG inherited by a native program does not make it dxmt: layer.none, layer.moltenvk and the
+    Windows engine's modules decide first; the variable names only decide when none of them does."""
+    from metal_gpu_trace import metrics
+    env = {"context": {"env_keys": ["DXMT_LOG"]}}
+    assert metrics.layer_kind({"layer": {"none": "x"}, **env}) == {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    assert metrics.layer_kind({"layer": {"moltenvk": "x"}, **env})["value"] == "moltenvk"
+    assert metrics.layer_kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "dxvk"}, **env})["value"] == "dxvk"
+    assert metrics.layer_kind({"layer": {"wine": "w"}, **env})["value"] == "dxmt"

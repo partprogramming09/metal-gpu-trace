@@ -1967,3 +1967,19 @@ def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
         registry.TOOLS["perf_record"] = original
         recording.RUN.last_run = None
         config.OUT = saved
+
+
+def test_finish_adds_the_detected_layer_without_paths(tmp_path):
+    """finish() writes detected.layer_kind from the layer and the variable names, and no value or path of the program's
+    environment reaches the summary."""
+    from metal_gpu_trace import config, recording
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        summary = {"schema_version": 3, "layer": {"wine": "w", "wine_version": None, "dlls": {}, "program_env": ""}}
+        got = recording.finish(summary, tmp_path / "r.json", summary["layer"], None,
+                               context_extra={"env_keys": ["MULLION_DIAG", "LOG"]})
+        assert got["detected"]["layer_kind"]["value"] == "mullion", got["detected"]
+        assert got["detected"]["layer_kind"]["basis"] == ["env:MULLION_DIAG"], got["detected"]
+        assert "/Users" not in json.dumps(got["detected"]) and json.loads((tmp_path / "r.json").read_text())["detected"]
+    finally:
+        config.OUT = saved

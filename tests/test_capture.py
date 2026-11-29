@@ -176,3 +176,32 @@ def test_summarize_and_diff_errors_name_no_folder_when_the_stream_is_missing(tmp
         assert str(tmp_path) not in str(error) and "e.gputrace" in str(error), error
     else:
         raise AssertionError("a capture without a stream was summarized")
+
+
+def test_nested_groups_keep_their_full_path_beside_the_label(tmp_path):
+    """counts_with_paths keys a group by the path from the outermost group; diff adds group_paths for nested changed groups and
+    leaves `groups` as it was, and a capture with flat groups has no group_paths."""
+    def nested(draws):
+        return [record(PUSH, "Frame"), record(PUSH, "Shadow"), record(PUSH, "Cascade0"), *[record(DRAW)] * draws,
+                record(POP), record(POP), record(PUSH, "Cascade0"), record(DRAW), record(POP), record(POP)]
+    a, b = capture(tmp_path, "a", nested(1)), capture(tmp_path, "b", nested(3))
+    totals, groups, by_path = gputrace_read.counts_with_paths(a)
+    assert by_path["Frame / Shadow / Cascade0"]["drawPrimitives"] == 1 and by_path["Frame / Cascade0"]["drawPrimitives"] == 1
+    assert groups["Cascade0"]["drawPrimitives"] == 2 and gputrace_read.counts(a) == (totals, groups)
+    got = gputrace_read.diff(a, b)
+    assert got["groups"] == [{"name": "Cascade0", "a": {"drawPrimitives": 2}, "b": {"drawPrimitives": 4}}], got
+    assert got["group_paths"] == {"Cascade0": ["Frame / Cascade0", "Frame / Shadow / Cascade0"]}, got
+    flat = capture(tmp_path, "flat", group("main", DRAW))
+    assert "group_paths" not in gputrace_read.diff(flat, capture(tmp_path, "flat2", group("main", DRAW, DRAW)))
+
+
+def test_capture_diff_tool_keeps_group_paths_of_the_kept_groups_only(tmp_path):
+    """The tool answers group_paths for the groups it lists, 20 paths per label at most."""
+    records = [r for i in range(25) for r in (record(PUSH, f"Parent{i}"), record(PUSH, "pass"), record(DRAW), record(POP), record(POP))]
+    a, b = capture(tmp_path, "a", records), capture(tmp_path, "b", records[:-5])
+    saved, config.READ = config.READ, [tmp_path.resolve()]
+    try:
+        got = traces.tool_capture_diff(str(a), str(b))
+    finally:
+        config.READ = saved
+    assert len(got["group_paths"]["pass"]) == 20 and set(got["group_paths"]) <= {g["name"] for g in got["groups"]}, got

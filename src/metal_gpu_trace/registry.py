@@ -26,13 +26,14 @@ OUTPUTS = {
         "a": N, "b": N, "layer": OBJ, "context": OBJ, "metrics": OBJ, "too_short": STRINGS, "time_apart": OBJ,
         "unpresented": UNPRESENTED, "noisy_environment": OBJ, "screen": OBJ, "power": OBJ, "tier": OBJ, "gpu_state": OBJ,
         "memory_pressure": OBJ, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
-        "suggested_actions": ACTIONS, "skipped_s": NUM, "markdown": N}),
+        "suggested_actions": ACTIONS, "skipped_s": NUM, "suggested_skip_s": OBJ, "markdown": N}),
     "perf_diagnose": output({
         "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
         "command_buffers_per_frame_p50": NUM_OR_NULL, "short_encoder_share": NUM_OR_NULL, "fps": NUM_OR_NULL,
-        "bottleneck": N, "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
+        "bottleneck": N, "why": STRINGS, "gpu_limiter": OBJ_OR_NULL, "gpu_start_latency_ms_p50": NUM_OR_NULL,
+        "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
         "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
-        "by_label": ARR, "too_short": B, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
+        "by_label": ARR, "too_short": B, "suggested_skip_s": NUM_OR_NULL, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
     "perf_check": output({
         "run": N, "baseline": N, "verdict": {**N, "enum": ["regressed", "improved", "same"]}, "margin_pct": NUM,
         "regressed": {"type": "array", "items": OBJ}, "improved": {"type": "array", "items": OBJ}, "unchecked": STRINGS,
@@ -194,6 +195,12 @@ TOOLS = {
          "skip_s": {"type": "number", "description": SKIP}},
         ["a", "b"]),
         hints("Compare two recordings")),
+    "perf_matrix": (analysis.tool_perf_matrix, schema(
+        {"runs": {"type": "array", "items": S, "minItems": 3, "maxItems": 8,
+                  "description": "3 to 8 run names (latest and prev work); one row each"},
+         "reference": {**S, "description": "the run every ratio is against (1.00x), one of runs; default the first"},
+         "skip_s": {"type": "number", "description": SKIP}}, ["runs"]),
+        hints("Compare three or more recordings")),
     "perf_baseline": (analysis.tool_perf_baseline, schema(
         {"name": {**S, "description": "reference name; alone, shows that reference"},
          "runs": {"type": "array", "items": S, "description": "run names to save as this reference, ideally 3 or more equal runs"},

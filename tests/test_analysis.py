@@ -1723,3 +1723,198 @@ def test_recordings_order_is_deterministic_and_skips_what_is_not_a_summary(tmp_p
         assert analysis.resolve_run("latest") == "c"
     finally:
         config.OUT = saved
+
+
+def test_diagnose_memory_is_a_share_of_the_ram_and_gpu_saturation_wins(tmp_path):
+    """high_memory is a share of device.memory-size (the old 1500 MiB when it is missing) and never precedes GPU_BOUND when
+    the GPU has almost no idle time; the verdict says why, with the limiter and the start latency when they exist."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def summary(idle, rss, ram=None, **extra):
+            gpu = {"frames": 500, "frame_gpu_ms": {"count": 500, "mean": 15.5},
+                   "frame_interval_ms": {"count": 499, "mean": 16.6, "p50": 16.0, "p95": 24.0}, "stutter_rate_pct": 3.0,
+                   "frame_jitter_ms": 4.0, "start_latency_ms": {"p50": 0.6}}
+            enc = {"per_frame": {"p50": 2}, "command_buffers_per_frame": {"p50": 1}, "short_share": {"25": 0.0}, "by_label": []}
+            device = {"memory-size": str(ram)} if ram else {}
+            return {"gpu": gpu, "encoders": enc, "gpu_idle": {"idle_share": idle}, "process_rss_mib": {"max": rss},
+                    "device": device, **extra}
+        # (idle, rss MiB, RAM bytes, verdict): 2500 MiB is high on 4 GiB (61 %), not on 64 GiB (4 %); a busy GPU is GPU_BOUND
+        for idle, rss, ram, want in ((0.18, 2500.0, 4 << 30, "MEMORY_PRESSURE_SUSPECTED"), (0.18, 2500.0, 64 << 30, "BALANCED"),
+                                     (0.18, 2500.0, None, "MEMORY_PRESSURE_SUSPECTED"), (0.18, 1400.0, None, "BALANCED"),
+                                     (0.05, 2500.0, 4 << 30, "GPU_BOUND"), (0.05, 2500.0, None, "GPU_BOUND")):
+            (tmp_path / "m.json").write_text(json.dumps(summary(idle, rss, ram)))
+            assert analysis.tool_perf_diagnose("m")["bottleneck"] == want, (idle, rss, ram, want)
+        (tmp_path / "bad.json").write_text(json.dumps(summary(0.18, 2500.0, "lots")))
+        assert analysis.tool_perf_diagnose("bad")["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"  # unreadable RAM: old limit
+        limiter = {"name": "Texture Sample Limiter", "mean": 41.2}
+        (tmp_path / "l.json").write_text(json.dumps(summary(0.05, 100.0, 4 << 30, gpu_counters={"top_limiter": limiter})))
+        got = analysis.tool_perf_diagnose("l")
+        assert got["gpu_limiter"] == limiter and got["gpu_start_latency_ms_p50"] == 0.6, got
+        assert any("Texture Sample Limiter" in w for w in got["why"]) and any("0.6 ms" in w for w in got["why"]), got
+        (tmp_path / "n.json").write_text(json.dumps(summary(0.05, 100.0)))
+        got = analysis.tool_perf_diagnose("n")
+        assert got["gpu_limiter"] is None and not any("limited most" in w for w in got["why"]), got
+        text = " ".join(got["recommendations"])
+        assert not any(w in text for w in ("FSR", "shadow", "cascade")), text  # no advice for a game in any program
+    finally:
+        config.OUT = saved
+
+
+def test_diagnose_keeps_the_verdict_of_a_saved_drawstress_summary(tmp_path):
+    """A real drawstress summary (Metal, 15 s, tier light, recorded on an Apple M1 Pro) keeps its verdict: before this
+    change it was CPU_SUBMISSION_BOUND with the instancing advice (idle 41 %, 103 FPS, not display synced)."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        (tmp_path / "ds.json").write_text((pathlib.Path(__file__).parent / "data" / "drawstress-mtl-summary.json").read_text())
+        got = analysis.tool_perf_diagnose("ds")
+        assert got["bottleneck"] == "CPU_SUBMISSION_BOUND" and not got["too_many_short_encoders"], got
+        assert got["encoders_per_frame_p50"] == 2 and got["display_synced_hz"] is None, got
+        assert got["recommendations"] == ["Merge draw calls with instancing, or reduce geometry complexity and dynamic objects."]
+        assert got["gpu_limiter"] is None and got["why"], got
+    finally:
+        config.OUT = saved
+
+
+def _start_times(intervals):
+    """Returns frame start times in ms for these frame intervals, the first frame at 0."""
+    out, t = [0.0], 0.0
+    for gap in intervals:
+        t += gap
+        out.append(t)
+    return out
+
+
+def test_suggest_skip_s_finds_where_the_interval_settles():
+    """The rolling median of the frame interval, within 10 % of the run's second half, gives the whole seconds to skip."""
+    from metal_gpu_trace import analysis
+    steady = [16.6] * 1000
+    assert analysis.suggest_skip_s(_start_times(steady)) == 0, "steady from the start"
+    slow_start = [40.0] * 75 + [16.6] * 1000  # 3 s of 40 ms frames
+    assert 2 <= analysis.suggest_skip_s(_start_times(slow_start)) <= 3, analysis.suggest_skip_s(_start_times(slow_start))
+    assert analysis.suggest_skip_s(_start_times([16.6] * 50)) is None, "too few intervals"
+    assert analysis.suggest_skip_s([]) is None and analysis.suggest_skip_s([5.0]) is None
+    assert analysis.suggest_skip_s(_start_times([40.0] * 600 + [16.6] * 400)) is None, "settles only after its first half"
+    noisy = [16.6 + (i % 7) * 0.2 for i in range(1000)]
+    assert analysis.suggest_skip_s(_start_times(noisy)) == 0
+    assert analysis.suggest_skip_s([0.0] * 300) is None, "frames with no time between them"
+
+
+def test_compare_and_diagnose_return_suggested_skip_s(tmp_path):
+    """perf_compare and perf_diagnose say when the start-up ends, and the result does not change because of it."""
+    from metal_gpu_trace import analysis, config
+    _put_table_run(tmp_path, "r", True)
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        got = analysis.tool_perf_diagnose("r")
+        assert "suggested_skip_s" in got and got["suggested_skip_s"] in (0, None), got
+        compared = analysis.tool_perf_compare("r", "r")
+        assert set(compared.get("suggested_skip_s", {})) <= {"a", "b"}, compared
+    finally:
+        config.OUT, config.BASELINES = saved
+
+
+def test_ab_and_sweep_fields_do_not_touch_the_verdict(tmp_path):
+    """cv_pct, effect_size_pct and drift_detected are informational: the A/B verdict is still min(b) > max(a)."""
+    from metal_gpu_trace import experiments
+    assert experiments.cv_pct([10.0]) is None and experiments.cv_pct([0.0, 0.0]) is None
+    assert experiments.cv_pct([9.0, 11.0]) == 14.14
+    assert experiments.effect_size_pct([100.0, 110.0], [150.0]) == 42.86
+    assert experiments.effect_size_pct([], [1.0]) is None and experiments.effect_size_pct([0.0], [1.0]) is None
+    assert experiments.drift_detected([100.0, 98.0, 95.0], True) is True
+    assert experiments.drift_detected([100.0, 98.0, 99.0], True) is False
+    assert experiments.drift_detected([4.0, 4.1, 4.5], False) is True and experiments.drift_detected([1.0, 2.0], False) is None
+    runs = {"a": ["a1", "a2", "a3"], "b": ["b1"]}
+    for name, fps in (("a1", 100.0), ("a2", 98.0), ("a3", 95.0), ("b1", 120.0)):
+        (tmp_path / f"{name}.json").write_text(json.dumps({"gpu": {"frames": 300, "fps_estimate": fps}}))
+    from metal_gpu_trace import config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        fps = experiments.ab_report("t", "", "X=1", runs)["metrics"]["fps_estimate"]
+    finally:
+        config.OUT = saved
+    assert fps["verdict"] == "better" and fps["drift_detected"] == {"a": True, "b": None}, fps
+    assert fps["effect_size_pct"] == 22.45 and fps["cv_pct"]["a"] == 2.58 and fps["cv_pct"]["b"] is None, fps
+
+
+def test_perf_matrix_compares_three_or_more_runs_against_a_reference(tmp_path):
+    """perf_matrix gives each run's GPU ms, FPS and encoders per frame with its ratio to the reference (1.00x is the
+    reference), takes latest and prev, flags short runs and refuses fewer than 3 runs, duplicates and a stranger reference."""
+    from metal_gpu_trace import analysis, config, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def put(name, fps, gpu_ms, encoders, frames=500, age=0):
+            path = tmp_path / f"{name}.json"
+            path.write_text(json.dumps({"gpu": {"frames": frames, "fps_estimate": fps, "frame_gpu_ms": {"mean": gpu_ms}},
+                                        "encoders": {"per_frame": {"p50": encoders}}}))
+            os.utime(path, (1_000_000 + age, 1_000_000 + age))
+        put("native", 100.0, 4.0, 2)
+        put("layer", 50.0, 8.0, 7, age=1)
+        put("odd", 75.0, 0.0, None, frames=40, age=2)
+        got = analysis.tool_perf_matrix(["native", "layer", "odd"])
+        assert got["reference"] == "native" and [r["run"] for r in got["runs"]] == ["native", "layer", "odd"], got
+        assert got["runs"][0]["x"] == {"gpu_ms_per_frame": "1.00x", "fps": "1.00x", "encoders_per_frame": "1.00x"}, got
+        assert got["runs"][1]["x"] == {"gpu_ms_per_frame": "2.00x", "fps": "0.50x", "encoders_per_frame": "3.50x"}, got
+        assert got["runs"][2]["x"] == {"gpu_ms_per_frame": "0.00x", "fps": "0.75x", "encoders_per_frame": None}, got
+        assert got["too_short"] == ["odd"] and "measure" not in got, got
+        by_alias = analysis.tool_perf_matrix(["prev", "latest", "native"], reference="layer")
+        assert by_alias["reference"] == "layer" and by_alias["runs"][1]["x"]["fps"] == "1.50x", by_alias
+        for bad, words in (({"runs": ["native", "layer"]}, "3 to 8"), ({"runs": "native"}, "3 to 8"),
+                           ({"runs": ["native", "layer", "layer"]}, "twice"),
+                           ({"runs": ["native", "layer", "odd"], "reference": "other"}, "one of runs"),
+                           ({"runs": ["native", "layer", "ghost"]}, "ghost")):
+            try:
+                analysis.tool_perf_matrix(**bad)
+                raise AssertionError(bad)
+            except paths.ToolError as error:
+                assert words in str(error), (bad, error)
+    finally:
+        config.OUT = saved
+
+
+def test_numeric_edges_ignore_non_finite_values_and_bool():
+    """A bool RAM, a NaN or inf frame time or sample never raises or poisons a number; repeated timestamps keep the seconds
+    right."""
+    from metal_gpu_trace import analysis, experiments
+    nan, inf = float("nan"), float("inf")
+    assert analysis._ram_mib({"device": {"memory-size": True}}) is None
+    assert analysis._ram_mib({"device": {"memory-size": "17179869184"}}) == 16384.0
+    slow = _start_times([40.0] * 75 + [16.6] * 1000)
+    clean = analysis.suggest_skip_s(slow)
+    assert analysis.suggest_skip_s([nan] + slow) == clean and analysis.suggest_skip_s(slow + [inf, nan]) == clean
+    assert analysis.suggest_skip_s([nan] * 300) is None
+    repeated = [t for t in slow for _ in (0, 1)]  # every frame twice: gaps of 0 are dropped, the seconds must not shift
+    assert analysis.suggest_skip_s(repeated) == clean, (analysis.suggest_skip_s(repeated), clean)
+    assert experiments.cv_pct([9.0, nan, 11.0]) == 14.14 and experiments.cv_pct([nan, inf]) is None
+    assert experiments.effect_size_pct([100.0, nan], [150.0, inf]) == 50.0
+    assert experiments.effect_size_pct([nan], [1.0]) is None and experiments.effect_size_pct([1.0], [inf]) is None
+    assert experiments.drift_detected([100.0, nan, 95.0, 90.0], True) is True
+
+
+def test_perf_matrix_warns_about_mixed_tiers_and_platforms(tmp_path):
+    """perf_matrix puts a warning in `warnings` when its runs differ in tier or platform, and has none when they match."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def put(name, tier=None, platform=None):
+            body = {"gpu": {"frames": 500, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 4.0}},
+                    "encoders": {"per_frame": {"p50": 2}}}
+            if tier:
+                body["tier"] = tier
+            if platform:
+                body["device"] = {"platform": platform}
+            (tmp_path / f"{name}.json").write_text(json.dumps(body))
+        for name in "abc":
+            put(name, "standard")
+        assert "warnings" not in analysis.tool_perf_matrix(["a", "b", "c"])
+        put("c", "light")
+        got = analysis.tool_perf_matrix(["a", "b", "c"])
+        assert len(got["warnings"]) == 1 and "tier" in got["warnings"][0] and "light" in got["warnings"][0], got
+        put("c", "standard", "Windows")
+        got = analysis.tool_perf_matrix(["a", "b", "c"])
+        assert len(got["warnings"]) == 1 and "Windows" in got["warnings"][0] and "measure" in got, got
+        put("c", "light", "Windows")
+        assert len(analysis.tool_perf_matrix(["a", "b", "c"])["warnings"]) == 2
+    finally:
+        config.OUT = saved

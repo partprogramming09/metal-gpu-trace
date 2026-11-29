@@ -1,4 +1,5 @@
 """Experiments that record several runs: baseline_record, A/B, cold/warm and sweeps."""
+import math
 import re
 import statistics
 import sys
@@ -41,6 +42,39 @@ def ab_verdict(a, b, higher_better):
     if max(b) < min(a):
         return "worse" if higher_better else "better"
     return "same"
+
+
+def _finite(values):
+    """Returns the numbers of `values` that are finite and not bool."""
+    return [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)]
+
+
+def cv_pct(values):
+    """Returns the coefficient of variation of `values` in % (sample standard deviation over the mean), or None for fewer
+    than 2 finite values or a mean of 0; NaN and infinity are left out."""
+    values = _finite(values)
+    if len(values) < 2 or not statistics.fmean(values):
+        return None
+    return round(100 * statistics.stdev(values) / abs(statistics.fmean(values)), 2)
+
+
+def effect_size_pct(a, b):
+    """Returns the difference of the medians, (median b - median a) over median a, in %, or None when either list is empty
+    or the median of a is 0; NaN and infinity are left out. Informational: the verdict does not use it."""
+    a, b = _finite(a), _finite(b)
+    if not a or not b or not statistics.median(a):
+        return None
+    return round(100 * (statistics.median(b) - statistics.median(a)) / abs(statistics.median(a)), 2)
+
+
+def drift_detected(values, higher_better):
+    """Returns whether `values`, in the order they were recorded, get worse at every step (3 or more values), a sign that
+    the machine warmed up or something else moved during the measurement; None under 3 finite values (it cannot tell)."""
+    values = _finite(values)
+    if len(values) < 3:
+        return None
+    steps = [y - x for x, y in zip(values, values[1:])]
+    return all(d < 0 for d in steps) if higher_better else all(d > 0 for d in steps)
 
 
 def tool_perf_ab(name, env_a, env_b, rounds=1, skip_s=0, cooldown_s=0, fingerprint_paths=None, **record):
@@ -190,12 +224,12 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
             if cooldown_s and any(runs):
                 recording.cooldown(cooldown_s)
             runs[i].append(recording.record_new_summary(label, **kwargs)[0])
-    rows, frames = [], []
+    rows, frames, per_value = [], [], {}
     for value, names in zip(values, runs):
         summaries = [analysis.steady_summary(r, skip_s) for r in names]
         frames += [(s.get("gpu") or {}).get("frames", 0) for s in summaries]
-        metrics = {}
-        for key, (path, _) in AB_METRICS.items():
+        metrics, spread = {}, {}
+        for key, (path, higher) in AB_METRICS.items():
             found = []
             for item in summaries:
                 for step in path:
@@ -203,11 +237,16 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
                 if isinstance(item, (int, float)):
                     found.append(item)
             metrics[key] = statistics.median(found) if found else None
+            spread[key] = {"cv_pct": cv_pct(found), "drift_detected": drift_detected(found, higher)}  # in round order
+            per_value.setdefault(key, []).append(found)
         if column:
             means = [m for m in (((s.get("app_metrics") or {}).get("columns") or {}).get(column, {}).get("mean")
                                  for s in summaries) if isinstance(m, (int, float)) and not isinstance(m, bool)]
             metrics[metric] = statistics.median(means) if means else None
-        rows.append({"value": value, "runs": names, "metrics": metrics})
+        rows.append({"value": value, "runs": names, "metrics": metrics, "spread": spread})
+    for key in AB_METRICS:  # the change from the first value, by medians; informational
+        for row, found in zip(rows, per_value.get(key, [])):
+            row["spread"][key]["effect_size_pct"] = effect_size_pct(per_value[key][0], found)
     result = {"name": name, "variable": variable, "rows": rows, "fit": None, "too_short": min(frames, default=0) < 100}
     try:
         xs = [v ** 3 if variable == "dim" else float(v) for v in values]
@@ -243,7 +282,10 @@ def ab_report(name, env_a, env_b, runs, skip_s=0):
                     item = item.get(step) if isinstance(item, dict) else None
                 if isinstance(item, (int, float)):
                     values[side].append(item)
-        metrics[key] = {"a": values["a"], "b": values["b"], "verdict": ab_verdict(values["a"], values["b"], higher)}
+        metrics[key] = {"a": values["a"], "b": values["b"], "verdict": ab_verdict(values["a"], values["b"], higher),
+                        "cv_pct": {side: cv_pct(v) for side, v in values.items()},
+                        "effect_size_pct": effect_size_pct(values["a"], values["b"]),
+                        "drift_detected": {side: drift_detected(v, higher) for side, v in values.items()}}
     frames = [(s.get("gpu") or {}).get("frames", 0) for items in summaries.values() for s in items]
     result = {"name": name, "env_a": env_a, "env_b": env_b, "runs": runs, "metrics": metrics,
               "too_short": min(frames, default=0) < 100}

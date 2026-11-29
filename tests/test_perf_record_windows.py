@@ -398,7 +398,7 @@ def test_diagnose_bottlenecks_and_recommendations(tmp_path):
         diag_gpu = analysis.tool_perf_diagnose("gpu_bound")
         assert diag_gpu["bottleneck"] == "GPU_BOUND"
         assert diag_gpu["stutter_analysis"]["verdict"] == "SMOOTH"
-        assert any("FSR" in r for r in diag_gpu["recommendations"])
+        assert any("dynamic resolution scaling" in r for r in diag_gpu["recommendations"])
 
         # 2. CPU_SUBMISSION_BOUND: irregular intervals (p95 far above p50), so no vsync
         (tmp_path / "cpu_bound.json").write_text(json.dumps(make_summary(8.0, 16.6, 0.45, 800.0, 4.0, 6.0)))
@@ -418,8 +418,8 @@ def test_diagnose_bottlenecks_and_recommendations(tmp_path):
         diag_mem = analysis.tool_perf_diagnose("mem_bound")
         assert diag_mem["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"
         assert diag_mem["stutter_analysis"]["verdict"] == "SEVERE_STUTTER"
-        assert any("2048 to 1024" in r for r in diag_mem["recommendations"])
-        assert any("shadow cascades to 2" in r for r in diag_mem["recommendations"])
+        assert any("largest render targets" in r for r in diag_mem["recommendations"])
+        assert any("perf_memory_breakdown" in r for r in diag_mem["recommendations"])
 
         # 4. BALANCED with thermal throttling
         (tmp_path / "balanced.json").write_text(json.dumps(make_summary(10.0, 16.6, 0.18, 900.0, 0.5, 1.0, throttling_detected=True)))

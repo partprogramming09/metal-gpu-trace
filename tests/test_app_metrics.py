@@ -168,3 +168,25 @@ def test_a_bad_limit_keeps_the_default_and_says_so(tmp_path):
         block = app_metrics.read(path, {app_metrics.ENV_MAX_MB: bad})
         assert block["samples"] == 200_000, bad  # read with the 8 MiB default
         assert block["issues"]["max_mb"] == "METAL_TRACE_APP_METRICS_MAX_MB must be a whole number of 1 or more", bad
+
+
+def test_phase_column_groups_the_other_columns_and_a_file_without_it_is_unchanged(tmp_path):
+    """An optional `phase` column adds `phases` (each column aggregated per phase, in order of first appearance); `phase`
+    itself is not a numeric column and not a bad cell; a file without it has no `phases`."""
+    text = "t_ms,draws,phase,gpu_mib\n0,10,load,100\n500,20,load,300\n1000,100,steady,400\n2000,300,steady,500\n3000,50,load,200\n"
+    block = app_metrics.read(put(tmp_path, text))
+    assert list(block["phases"]) == ["load", "steady"] and "phase" not in block["columns"], block
+    assert "issues" not in block and block["samples"] == 5, block
+    load, steady = block["phases"]["load"], block["phases"]["steady"]
+    assert load["samples"] == 3 and load["duration_ms"] == 3000 and load["columns"]["draws"]["mean"] == 26.667, load
+    assert steady["columns"]["gpu_mib"]["max"] == 500.0 and steady["columns"]["draws"]["last"] == 300.0, steady
+    plain = app_metrics.read(put(tmp_path, "t_ms,draws\n0,1\n1,2\n"))
+    assert "phases" not in plain and "issues" not in plain, plain
+    # a repeated phase column keeps the first; a phase name with spaces or past the cap is counted and left out
+    odd = app_metrics.read(put(tmp_path, "t_ms,x,phase,phase\n0,1,ok,z\n1,2,not ok,z\n2,3,,z\n"))
+    assert list(odd["phases"]) == ["ok"] and odd["issues"] == {"ignored_columns": ["phase"], "bad_phases": 2}, odd
+    many = "t_ms,x,phase\n" + "".join(f"{i},1,p{i}\n" for i in range(20))
+    cut = app_metrics.read(put(tmp_path, many))
+    assert len(cut["phases"]) == app_metrics.MAX_PHASES and cut["issues"] == {"bad_phases": 4}, cut
+    only = app_metrics.read(put(tmp_path, "t_ms,phase\n0,a\n1,b\n"))
+    assert only["phases"]["a"]["columns"] == {} and only["samples"] == 2, only

@@ -130,7 +130,50 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
                                    for x in suggested_actions(s, r, skip, lambda r=r: _frames_or_none(r))]
     if sa.get("steady"):
         result["skipped_s"] = sa["steady"]["skip_s"]
+    settle = {k: v for k, v in ((k, _suggested_skip(r)) for k, r in (("a", a), ("b", b))) if v is not None}
+    if settle:  # informational: nothing above used it
+        result["suggested_skip_s"] = settle
     return {**result, "markdown": markdown_report(result)} if markdown else result
+
+
+MATRIX_MIN_RUNS, MATRIX_MAX_RUNS = 3, 8
+
+
+@reads_recordings
+def tool_perf_matrix(runs, reference=None, skip_s=0):
+    """Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per
+    frame (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of
+    `runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a
+    pair and perf_check against a reference. `too_short`, `unpresented` and `noisy_environment` flag runs that do
+    not compare."""
+    if not isinstance(runs, list) or not MATRIX_MIN_RUNS <= len(runs) <= MATRIX_MAX_RUNS or not all(isinstance(r, str) for r in runs):
+        raise paths.ToolError(f"runs is a list of {MATRIX_MIN_RUNS} to {MATRIX_MAX_RUNS} run names; perf_compare takes two")
+    names = [resolve_run(r) for r in runs]
+    if len(set(names)) != len(names):
+        raise paths.ToolError("runs names the same recording twice (latest and prev count as the recordings they are)")
+    reference = names[0] if reference is None else resolve_run(reference)
+    if reference not in names:
+        raise paths.ToolError("reference is one of runs")
+    summaries = {name: steady_summary(name, skip_s) for name in names}
+    result = {"reference": reference, "runs": analysis_compare.matrix(summaries, reference),
+              "too_short": [n for n, s in summaries.items() if (s.get("gpu") or {}).get("frames", 0) < 100]}
+    warnings = []
+    if len({analysis_compare.measurement(s) for s in summaries.values()}) > 1:
+        result["measure"] = ("these runs come from Windows and Metal: GPU ms per frame and encoders do not measure the "
+                             "same thing there, so only FPS compares")
+        warnings.append("the runs come from Windows and Metal: " + result["measure"].split(": ", 1)[1])
+    tiers = sorted({s["tier"] for s in summaries.values() if isinstance(s.get("tier"), str)})
+    if len(tiers) > 1:
+        warnings.append(f"the runs were made at different tiers ({', '.join(tiers)}): a light recording has no Metal memory "
+                        "or counters, so compare memory only between recordings of the same tier")
+    if warnings:
+        result["warnings"] = warnings
+    for key, found in (("unpresented", unpresented(**summaries)), ("noisy_environment", noisy(**summaries))):
+        if found:
+            result[key] = found
+    if paths.check_skip(skip_s):
+        result["skipped_s"] = paths.check_skip(skip_s)
+    return result
 
 
 def load_baselines():
@@ -322,6 +365,43 @@ def _frames(source, mtime_ns, size):
     return tuple(_csv_rows(source, lambda r: (int(r["frame"]), float(r["start_ms"]), float(r["gpu_ms_total"]))))
 
 
+SKIP_TOLERANCE = 0.10  # the rolling median of the frame interval must sit within this share of the run's steady median
+SKIP_MIN_INTERVALS = 100  # fewer intervals say nothing about when a run settles
+
+
+def suggest_skip_s(starts_ms, tolerance=SKIP_TOLERANCE):
+    """Returns the whole seconds after the first frame at which the run's frame interval settles, or None when it cannot
+    say: the first spot from which every rolling median of the interval (a window of 5 % of the run, 20 intervals at
+    least, moved half a window at a time) stays within `tolerance` of the median of the run's second half. 0 means it was
+    steady from the start; None, too few intervals (under 100) or a run that settles only after its first half. It
+    is a suggestion for skip_s, never applied by itself. `starts_ms` are the frame start times in ms."""
+    starts = [t for t in starts_ms if isinstance(t, (int, float)) and math.isfinite(t)]
+    pairs = [(a, b - a) for a, b in zip(starts, starts[1:]) if b > a]  # (where a gap starts, its length): indexes stay in step
+    gaps = [g for _, g in pairs]
+    if len(gaps) < SKIP_MIN_INTERVALS:
+        return None
+    window = max(20, len(gaps) // 20)
+    step = max(1, window // 2)
+    steady = statistics.median(gaps[len(gaps) // 2:])
+    medians = [(i, statistics.median(gaps[i:i + window])) for i in range(0, len(gaps) - window + 1, step)]
+    settled = len(medians)
+    while settled > 0 and abs(medians[settled - 1][1] - steady) <= tolerance * steady:
+        settled -= 1
+    if settled == len(medians) or medians[settled][0] > len(gaps) // 2:
+        return None
+    at = medians[settled][0]
+    return math.ceil((pairs[at][0] - pairs[0][0]) / 1000)
+
+
+def _suggested_skip(run):
+    """Returns suggest_skip_s for a saved run, or None when it has no readable per-frame file."""
+    try:  # not _frames_or_none: that one is what the suggested_actions rules read lazily, and this always reads
+        rows = read_frames(run)
+    except paths.ToolError:
+        return None
+    return suggest_skip_s([r[1] for r in rows]) if rows else None
+
+
 def read_memory(run):
     """Returns a run's Metal memory as (ms, MiB) samples, or [] when it has none."""
     source = tables.find(config.OUT, f"{run}.metal_memory")
@@ -407,6 +487,39 @@ def _frames_or_none(run):
         return None
 
 
+MEMORY_RAM_SHARE = 0.35  # a working set above this share of the RAM counts as high memory
+MEMORY_FALLBACK_MIB = 1500.0  # the old fixed limit, kept when the summary does not say the RAM
+
+
+def _ram_mib(summary):
+    """Returns the machine's RAM in MiB from the summary's `device.memory-size` (bytes), or None when it is missing or not a
+    positive whole number."""
+    raw = (summary.get("device") or {}).get("memory-size")
+    if isinstance(raw, bool):  # int(True) is 1: not a size
+        return None
+    try:
+        size = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return size / 1048576 if size > 0 else None
+
+
+def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ram_known, limiter, start_latency):
+    """Returns the sentences that explain a verdict with the numbers behind it, and the counter and start latency when the
+    recording has them."""
+    out = []
+    if idle_share is not None:
+        out.append(f"GPU idle share {idle_share:.0%}; GPU {gpu_ms:.1f} ms against {interval_ms:.1f} ms between frames.")
+    if bottleneck == "MEMORY_PRESSURE_SUSPECTED":
+        basis = f"{MEMORY_RAM_SHARE:.0%} of the RAM" if ram_known else "the fixed limit"
+        out.append(f"Working set {working_set:.0f} MiB is above {limit_mib:.0f} MiB ({basis}) with uneven frame times.")
+    if isinstance(limiter, dict) and limiter.get("name"):
+        out.append(f"The GPU counter that limited most was {limiter['name']} (mean {limiter.get('mean')}).")
+    if isinstance(start_latency, (int, float)) and not isinstance(start_latency, bool):
+        out.append(f"The GPU took a median {start_latency} ms to start a frame after it was submitted.")
+    return out
+
+
 @reads_recordings
 def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     """Says whether a saved recording splits its GPU work into too many short encoders (the pattern of translation layers
@@ -451,10 +564,13 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
                           (s.get("metal_memory_mib") or {}).get("peak") or 0.0)
 
     high_variance = jitter_ms >= 3.0 or (interval_p95 - interval_p50) >= 5.0
-    high_memory = mem_working_set >= 1500.0
+    ram_mib = _ram_mib(s)
+    memory_limit_mib = MEMORY_RAM_SHARE * ram_mib if ram_mib else MEMORY_FALLBACK_MIB  # a share of the machine's RAM
+    high_memory = mem_working_set >= memory_limit_mib
+    gpu_saturated = idle_share is not None and idle_share <= 0.15  # the GPU has almost no idle time: it is the limit
     has_frame_data = bool(frame_gpu_ms.get("count", 0) > 0 or frame_interval_ms.get("count", 0) > 0)
 
-    if has_frame_data and high_variance and high_memory:
+    if has_frame_data and high_variance and high_memory and not gpu_saturated:
         # Inferred from a large working set plus uneven frame times; memory bandwidth itself is not measured.
         bottleneck = "MEMORY_PRESSURE_SUSPECTED"
     elif idle_share is None:
@@ -470,15 +586,15 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
 
     recommendations = []
     if bottleneck == "GPU_BOUND":
-        recommendations.append("Enable FSR if the GPU is saturated at 100%, or use dynamic resolution scaling.")
-        recommendations.append("Lower the internal render resolution, the post-processing quality or the heavy shaders.")
+        recommendations.append("The GPU is the limit: lower the render resolution or use dynamic resolution scaling.")
+        recommendations.append("Lower the cost of the heaviest passes, such as post-processing or heavy shaders, and compare again.")
     elif bottleneck == "CPU_SUBMISSION_BOUND":
         if s.get("template") == "Windows Native Trace":
             recommendations.append("Reduce how many frames the CPU queues ahead of the GPU (the driver's or the game's pre-render queue) to smooth out the submission.")
         recommendations.append("Merge draw calls with instancing, or reduce geometry complexity and dynamic objects.")
     elif bottleneck == "MEMORY_PRESSURE_SUSPECTED":
-        recommendations.append("Hypothesis (bandwidth is not measured): lower the shadow resolution from 2048 to 1024 to ease the UMA bus.")
-        recommendations.append("Hypothesis: limit shadow cascades to 2 outdoors to reduce unified memory use.")
+        recommendations.append("Hypothesis (bandwidth is not measured): shrink the largest render targets or textures to ease the unified memory.")
+        recommendations.append("Hypothesis: check what the program loads or allocates while it runs (perf_memory_breakdown on a recording above tier light).")
     if too_many_short:
         recommendations.append("Merge render passes and reduce short encoders to cut the overhead of the translation layer.")
     if stutter_verdict in ("MICRO_STUTTER", "SEVERE_STUTTER"):
@@ -518,6 +634,10 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
                                   "minimized, or a load that presented nothing): that work does not count as frames and this "
                                   "diagnosis only covers the presented frames; record again with the window visible.")
+    limiter = (s.get("gpu_counters") or {}).get("top_limiter")
+    start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
+    why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
+               limiter, start_latency)
     if bottleneck == "UNKNOWN":
         recommendations.append("No GPU activity data in this recording: there is no bottleneck verdict.")
     elif not recommendations:
@@ -528,12 +648,14 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "encoders_per_frame_p50": per_frame,
             "command_buffers_per_frame_p50": encoders["command_buffers_per_frame"].get("p50"),
             "short_encoder_share": share, "fps": gpu.get("fps_estimate"),
-            "bottleneck": bottleneck,
+            "bottleneck": bottleneck, "why": why,
+            "gpu_limiter": limiter if isinstance(limiter, dict) else None, "gpu_start_latency_ms_p50": start_latency,
             "stutter_analysis": {"stutter_rate_pct": stutter_rate, "worst_spike_ms": worst_spike,
                                  "verdict": stutter_verdict},
             "recommendations": recommendations, "hitches": hitches or None,
             "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
-            "too_short": frames < 100, **({"unpresented": stalled} if stalled else {}),
+            "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
+            **({"unpresented": stalled} if stalled else {}),
             "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run))}
 
 

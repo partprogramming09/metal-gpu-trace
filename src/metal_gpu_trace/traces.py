@@ -251,6 +251,9 @@ def tool_capture_diff(a, b):
     result = gputrace_read.diff(paths.allowed(a), paths.allowed(b))
     result["groups_total"] = len(result["groups"])
     result["groups"] = result["groups"][:100]
+    if "group_paths" in result:  # only the kept groups, 20 paths each
+        kept = {g["name"] for g in result["groups"]}
+        result["group_paths"] = {n: p[:20] for n, p in result["group_paths"].items() if n in kept}
     return result
 
 

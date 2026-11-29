@@ -256,6 +256,33 @@ def change(va, vb, share=False):
     return {"a": va, "b": vb, "change": delta, "change_pct": pct}
 
 
+MATRIX_METRICS = {  # what perf_matrix compares: name -> where in a summary
+    "gpu_ms_per_frame": lambda s: s["gpu"]["frame_gpu_ms"].get("mean"),
+    "fps": lambda s: s["gpu"].get("fps_estimate"),
+    "encoders_per_frame": lambda s: s["encoders"]["per_frame"].get("p50"),
+}
+
+
+def matrix(summaries, reference):
+    """Returns one row per run of `summaries` ({name: summary}, in order): its GPU ms per frame, FPS and encoders per
+    frame (median) and, under `x`, each against the run named `reference` as text ("1.00x" is the reference itself;
+    None where either value is missing or the reference's is 0). Pure: a number a summary lacks is None."""
+    def value(s, get):
+        try:
+            found = get(s)
+        except (KeyError, TypeError):
+            return None
+        return found if isinstance(found, (int, float)) and not isinstance(found, bool) else None
+    base = {m: value(summaries[reference], get) for m, get in MATRIX_METRICS.items()}
+    rows = []
+    for name, s in summaries.items():
+        row = {"run": name}
+        row.update({m: value(s, get) for m, get in MATRIX_METRICS.items()})
+        row["x"] = {m: f"{row[m] / base[m]:.2f}x" if row[m] is not None and base[m] else None for m in MATRIX_METRICS}
+        rows.append(row)
+    return rows
+
+
 def label_changes(sa, sb, top=20):
     """Returns each encoder label's count and GPU ms per frame in two summaries, largest change in ms per frame
     first. A label missing from a summary that holds the full 20 labels may only have fallen out of that list, so it

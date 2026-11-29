@@ -504,6 +504,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         intervals = 0
         spans = []
         latency_frames, latency_ns = array.array("q"), array.array("q")  # start-latency of each row that has one
+        kinds = {}  # encoder id -> render, compute or blit, from the channel of its intervals
         by_process, own_ns = collections.Counter(), 0  # GPU ns of every other process, by pid, and of the program
         for row in read("metal-gpu-intervals"):
             if pid_of(row.get("process")) != pid:
@@ -525,9 +526,14 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             intervals += 1
             if start is not None:
                 spans.append((frame, start, duration, text(row.get("encoder-id")), text(row.get("cmdbuffer-id"))))
+                if (kind := metrics.encoder_kind(channel)) and spans[-1][3]:
+                    kinds.setdefault(spans[-1][3], kind)
 
         # work the program never presented is not a frame: it is left out and reported in gpu.unpresented
         stalled = unpresented(spans)
+        left = set(stalled["frames"]) if stalled else set()
+        profile = metrics.workload_profile({c: sum(f.get(c, 0.0) for f in frames.values())
+                                            for c in {c for f in frames.values() for c in f}}, len(set(frames) - left))
         kept = presented(spans, stalled)
         if stalled:
             intervals -= len(spans) - len(kept["spans"])
@@ -553,6 +559,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         }
         if stalled:
             summary["gpu"]["unpresented"] = stalled
+        if profile:
+            summary["detected"] = {"workload_profile": profile}
 
         # how the work splits into encoders, and when the GPU waits for it
         labels, program_buffers = {}, None  # the table is read once: its file is deleted as it is read
@@ -564,6 +572,10 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                     program_buffers.add(text(row.get("cmdbuffer-id")))
             program_buffers -= {None, ""}
         summary["encoders"] = encoder_stats(kept["spans"], labels)
+        if switches := metrics.encoder_switches(kept["spans"], kinds):
+            summary["encoder_switches_per_frame"] = switches  # macOS only: Metal says what each encoder is
+        if "metal-application-encoders-list" in tables and (share := metrics.unlabeled_encoder_share(kept["spans"], labels)) is not None:
+            summary["unlabeled_encoder_share"] = share
         summary["gpu_idle"] = kept["idle"]
 
         # Metal memory the launched process holds over time
