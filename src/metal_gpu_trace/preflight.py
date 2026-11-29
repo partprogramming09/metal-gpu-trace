@@ -17,6 +17,10 @@ WINE_MISSING = "no Wine at bin/wine inside that Wine directory (pass native for 
 XTRACE_MISSING = ("xctrace is missing: install Xcode from the App Store, open it once and point xcode-select at it "
                   "(`sudo xcode-select --switch /Applications/Xcode.app`; the Command Line Tools alone do not bring "
                   "xctrace); `xcrun xctrace version` should then print a version")
+MIN_PYTHON = (3, 11)
+PYTHON_MISSING = ("Python {have} is too old: metal-gpu-trace needs Python {need} or newer. Run it with `uvx metal-gpu-trace` "
+                  "(uv brings its own Python; install uv with `brew install uv` or `pipx install uv`), or install Python "
+                  "{need} and run it with that one")
 PRESENTMON_MISSING = ("PresentMon is not installed: run the presentmon_install tool (Windows only), or install PresentMon "
                       "and put it on PATH; without it the recording falls back to the desktop compositor's frame times")
 PERMISSIONS_MISSING = ("not elevated: PresentMon needs administrator rights or membership of the Performance Log Users "
@@ -28,6 +32,15 @@ GPU_BUSY = ("the GPU is {pct:g} % busy before the recording starts: something el
             "noisy_environment flag")
 LOCK_RUNNING = ("another recording is running; one runs at a time. If none is, remove the lock folder "
                 "(METAL_TRACE_LOCK names it)")
+
+
+def python_problem(version=None):
+    """Returns the fix as text when `version` (default the running interpreter's `sys.version_info`) is older than
+    MIN_PYTHON, else None."""
+    version = sys.version_info if version is None else version
+    if tuple(version[:2]) >= MIN_PYTHON:
+        return None
+    return PYTHON_MISSING.format(have=".".join(str(n) for n in version[:3]), need=".".join(str(n) for n in MIN_PYTHON))
 
 
 def process_alive(pid):
@@ -122,12 +135,13 @@ def elevated():
 
 
 def environment_report(*, wine=None, seconds=None, environ=None, read=perf_report.read_command, alive=None,
-                       platform=None, which=None, sleep=time.sleep):
+                       platform=None, which=None, sleep=time.sleep, python=None):
     """Returns what a recording needs, one entry per check: {"ok": bool, "checks": [{"name", "status", "fatal",
     "solution"?}]}, where status is "ok", "missing", "busy" (the `gpu` check: another program is loading the GPU; never
     fatal, and left out where it cannot be read) or (when it cannot be told) "unknown". `solution` is the exact fix
     and holds no path, machine name or UUID: a report is shared. `seconds` None leaves out the checks of one run (disk,
-    screen, lock), which `init` does not need; `wine` None leaves out the Wine check."""
+    screen, lock), which `init` does not need; `wine` None leaves out the Wine check; `python` is a version tuple that
+    stands for the running interpreter's (a test passes an old one)."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
     which = shutil.which if which is None else which
@@ -140,6 +154,8 @@ def environment_report(*, wine=None, seconds=None, environ=None, read=perf_repor
             item["solution"] = solution
         checks.append(item)
 
+    problem = python_problem(python)
+    add("python", "missing" if problem else "ok", True, problem)
     if wine is not None:
         problem = wine_problem(wine)
         add("wine", "missing" if problem else "ok", True, problem)

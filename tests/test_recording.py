@@ -41,6 +41,25 @@ def test_disk_guard(tmp_path):
     assert default.returncode != 0, "a missing TMPDIR volume must not pass the guard"
 
 @macos_only
+def test_the_script_refuses_a_python_below_3_11_with_the_uvx_fix(tmp_path):
+    """perf_record.sh summarises with METAL_TRACE_PYTHON (the Python running the server), never the system's python3,
+    which is 3.9 on a Mac; a Python below 3.11, or none, ends the script at once, before any lock or recording, with a
+    sentence that says how to fix it and no traceback."""
+    old = tmp_path / "python-old"
+    old.write_text("#!/bin/sh\nexit 1\n")  # what `python -c 'sys.exit(sys.version_info < (3, 11))'` does on 3.9
+    old.chmod(0o755)
+    for chosen in (str(old), str(tmp_path / "no-such-python")):
+        env = {**os.environ, "PERF_OUT": str(tmp_path), "PERF_LOCK": str(tmp_path / ".recording"), "METAL_TRACE_PYTHON": chosen}
+        proc = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "g", "30", "native", "-", "-", sys.executable], env=env,
+                              capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 2 and "uvx metal-gpu-trace" in proc.stderr and "Python 3.11" in proc.stderr, proc
+        assert "Traceback" not in proc.stderr and not (tmp_path / ".recording").exists(), proc
+    ok = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "bad label!", "30", "native", "-", "-", sys.executable],
+                        env={**os.environ, "PERF_OUT": str(tmp_path), "METAL_TRACE_PYTHON": sys.executable},
+                        capture_output=True, text=True, timeout=60)
+    assert ok.returncode == 2 and "label may hold only" in ok.stderr, ok  # a supported Python passes this check
+
+@macos_only
 def test_attach_by_name_never_picks_the_process_that_called_it(tmp_path):
     """The caller's own command line may hold the program's name (python -c "...Game.exe..."): the script must not attach to it."""
     # the name is unique per run: a second suite's caller holds this same sentence in its command line, and the script
@@ -1026,7 +1045,7 @@ def test_keep_runs_after_a_recording_keeps_baselines_and_panel_layout(tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     (stubs / "xcrun").write_text("#!/bin/zsh\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n")
-    (stubs / "python3").write_text('#!/bin/zsh\nwhile [[ $1 != --label ]]; do shift; done\necho "{}" > $4/$2.json\n')
+    (stubs / "python3").write_text('#!/bin/zsh\n[[ $2 == -c ]] && exit 0  # the version probe\nwhile [[ $1 != --label ]]; do shift; done\necho "{}" > $4/$2.json\n')
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     program = unique_program(tmp_path, "kept")
@@ -1431,7 +1450,7 @@ def run_stub_recording(tmp_path, **record_options):
     out.mkdir()
     (package / "perf_record.sh").write_text(
         '#!/bin/zsh\nprint -r -- \'{"gpu": {"intervals": 1}, "seen": {"memory": "\'${PERF_MEMORY-unset}\'", '
-        '"instruments": "\'${PERF_INSTRUMENTS-unset}\'", "keep": "\'${KEEP_TRACE-unset}\'"}}\' > "$PERF_OUT/${1}_1.json"\n')
+        '"instruments": "\'${PERF_INSTRUMENTS-unset}\'", "keep": "\'${KEEP_TRACE-unset}\'", "python": "\'${METAL_TRACE_PYTHON-unset}\'"}}\' > "$PERF_OUT/${1}_1.json"\n')
     saved_env = {k: os.environ.pop(k, None) for k in ("PERF_MEMORY", "PERF_INSTRUMENTS", "KEEP_TRACE")}
     saved = config.PACKAGE_DIR, config.OUT, config.MAX_DISK_MB
     config.PACKAGE_DIR, config.OUT, config.MAX_DISK_MB = package, out, None
@@ -1446,21 +1465,23 @@ def run_stub_recording(tmp_path, **record_options):
 @macos_only
 def test_light_sets_no_memory_env(tmp_path):
     summary = run_stub_recording(tmp_path, memory=False, counters=False, keep_trace=False, tier="light")
-    assert summary["seen"] == {"memory": "0", "instruments": "unset", "keep": "unset"}, summary["seen"]
+    assert summary["seen"] == {"memory": "0", "instruments": "unset", "keep": "unset", "python": sys.executable}, summary["seen"]
     assert summary["tier"] == "light"
 
 
 @macos_only
 def test_deep_sets_counters_and_keep_trace(tmp_path):
     summary = run_stub_recording(tmp_path, memory=True, counters=True, keep_trace=True, tier="deep")
-    assert summary["seen"] == {"memory": "unset", "instruments": "Metal GPU Counters", "keep": "1"}, summary["seen"]
+    assert summary["seen"] == {"memory": "unset", "instruments": "Metal GPU Counters", "keep": "1",
+                               "python": sys.executable}, summary["seen"]
     assert summary["tier"] == "deep"
 
 
 @macos_only
 def test_standard_sets_nothing_extra(tmp_path):
     summary = run_stub_recording(tmp_path, tier="standard")
-    assert summary["seen"] == {"memory": "unset", "instruments": "unset", "keep": "unset"} and summary["tier"] == "standard"
+    assert summary["seen"] == {"memory": "unset", "instruments": "unset", "keep": "unset",
+                               "python": sys.executable} and summary["tier"] == "standard"
 
 
 def test_baseline_record_passes_tier(tmp_path):

@@ -2,7 +2,7 @@
 
 **Reader:** anyone sending a change to metal-gpu-trace.
 
-The code is standard-library Python 3.9 or newer in `src/metal_gpu_trace/`; the tests are in `tests/`.
+The code is Python 3.11 or newer, standard library first in `src/metal_gpu_trace/`; the tests are in `tests/`.
 
 ## Checks
 

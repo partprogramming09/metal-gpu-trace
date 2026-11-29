@@ -2,7 +2,7 @@
 
 **Reader:** people
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0011](0011-python-3-11-floor.md) (2026-11-29)
 - **Date:** 2026-11-11
 - **Decided by:** the maintainer
 

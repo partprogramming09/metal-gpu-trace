@@ -7,6 +7,9 @@ set -euo pipefail
 here=${0:A:h}
 label=$1 seconds=$2 wine=$3 prefix=$4 workdir=$5
 shift 5
+py=${METAL_TRACE_PYTHON:-python3}
+"$py" -I -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null || {
+  echo "perf_report.py needs Python 3.11 or newer and ${py} is older or missing: run metal-gpu-trace with 'uvx metal-gpu-trace', or set METAL_TRACE_PYTHON to a Python 3.11 or newer" >&2; exit 2; }
 [[ $label =~ '^[A-Za-z0-9._-]+$' ]] || { echo "label may hold only letters, digits, '.', '_' and '-'" >&2; exit 2; }
 [[ $seconds == <1-3600> ]] || { echo "seconds must be 1 to 3600" >&2; exit 2; }
 [[ $wine == (native|attach) || -x $wine/bin/wine ]] || { echo "no Wine at $wine/bin/wine (or pass native or attach)" >&2; exit 2; }
@@ -189,7 +192,7 @@ kill $sampler ${finder:-} 2>/dev/null || true
 report=(--label $name --out $out)
 [[ ${PERF_MEMORY:-1} == 0 ]] && report+=(--no-memory)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
-python3 -I $here/perf_report.py $out/$name.trace $report
+"$py" -I $here/perf_report.py $out/$name.trace $report
 rm -f $out/$name.validation.log
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);
 # KEEP_TRACE=1 keeps it for Instruments and for trace_tables, trace_count and trace_query on the raw export

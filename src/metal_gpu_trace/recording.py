@@ -420,6 +420,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     for the script; `tier` is written into the summary."""
     env = dict(os.environ, PERF_OUT=str(config.OUT), PERF_LOCK=str(config.LOCK), PERF_PARENT_PID=str(os.getpid()),
                PERF_ENV=" ".join(filter(None, [os.environ.get("PERF_ENV", ""), program_env])))
+    env["METAL_TRACE_PYTHON"] = sys.executable  # perf_record.sh summarises with this Python, not the system's python3
     if not memory:
         env["PERF_MEMORY"] = "0"
     if keep_trace:

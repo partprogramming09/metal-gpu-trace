@@ -369,7 +369,7 @@ def test_backups_never_replace_each_other(tmp_path):
 def test_toml_is_not_edited_when_the_block_may_exist_or_the_file_is_not_toml(tmp_path):
     cases = ["[ mcp_servers . metal-trace ]\ncommand = 'x'\n", "[mcp_servers]\nmetal-trace = { command = 'x' }\n",
              "[mcp_servers.metal-trace.env]\nA = 'b'\n"]
-    if init.tomllib:  # Python 3.9 and 3.10 have no TOML parser: there the name check is all there is
+    if init.tomllib:  # below Python 3.11 there is no TOML parser (init and doctor still run there): the name check is all there is
         cases.append("this is [not toml\n")
     for text in cases:
         path = tmp_path / "config.toml"

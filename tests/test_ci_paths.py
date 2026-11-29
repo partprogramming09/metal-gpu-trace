@@ -33,16 +33,17 @@ def test_ci_paths():
     assert not any(p.search("README.md") for p in patterns.values())
 
 
-def test_python39_runner():
-    """Every CI job that installs Python 3.9 runs on ubuntu-24.04: ubuntu-latest (26.04) has no 3.9 build for
-    actions/setup-python, so those jobs failed before any test ran (2026-11-11)."""
+def test_python_floor_is_3_11_everywhere():
+    """The floor is Python 3.11 (ADR-0011): pyproject, ruff and CI agree; the test job runs the floor and the newest
+    stable Python on ubuntu-latest, and no job installs 3.9 or 3.10 or stays pinned to an older runner image."""
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'requires-python = ">=3.11"' in pyproject and 'target-version = "py311"' in pyproject
+    test = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    assert re.search(r'python: \["3\.11", "3\.x"\]', test), "the test matrix is the floor and the newest stable"
     for workflow in ("test.yml", "publish.yml"):
         text = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
-        jobs = re.split(r"\n  (?=[a-z]\w*:\n)", text.split("\njobs:\n", 1)[1])
-        with39 = [job for job in jobs if '"3.9"' in job]
-        assert with39, (workflow, jobs)
-        for job in with39:
-            assert "ubuntu-24.04" in job, (workflow, job)
+        assert not re.search(r'"3\.(9|10)"', text) and "ubuntu-24.04" not in text, workflow
+        assert '"3.11"' in text, workflow
 
 
 def test_ci_supply_chain():
@@ -74,11 +75,11 @@ def test_dependabot_and_secret_scan():
 
 
 def test_ci_lint():
-    """CI lints with a pinned ruff, configured in pyproject.toml for Python 3.9 and 120-character lines."""
+    """CI lints with a pinned ruff, configured in pyproject.toml for Python 3.11 and 120-character lines."""
     workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert re.search(r"uvx ruff@\d+\.\d+\.\d+ check", workflow), "a lint job runs a pinned ruff"
-    assert "[tool.ruff]" in pyproject and 'target-version = "py39"' in pyproject and "line-length = 120" in pyproject
+    assert "[tool.ruff]" in pyproject and 'target-version = "py311"' in pyproject and "line-length = 120" in pyproject
 
 
 def test_every_winbridge_job_has_its_script():

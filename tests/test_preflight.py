@@ -97,8 +97,22 @@ def test_environment_report_says_ok_for_a_machine_that_can_record(tmp_path):
                                               read=kw["read"], alive=kw["alive"])
         names = [item["name"] for item in report["checks"]]
         assert report["ok"] is True, report
-        assert names == ["wine", "xctrace", "disk (temporary folder)", "disk (runs folder)", "screen", "lock"], names
+        assert names == ["python", "wine", "xctrace", "disk (temporary folder)", "disk (runs folder)", "screen", "lock"], names
         assert all(item["status"] == "ok" and "solution" not in item for item in report["checks"]), report
+
+
+def test_old_python_says_to_run_it_with_uvx():
+    """The interpreter below 3.11 gets a clear fix, `uvx metal-gpu-trace`, in the report `doctor` prints; 3.11 and later is ok."""
+    for version, fine in (((3, 9, 6), False), ((3, 10, 14), False), ((3, 11, 0), True), ((3, 14, 1), True)):
+        problem = preflight.python_problem(version)
+        assert (problem is None) is fine, (version, problem)
+        if not fine:
+            assert "uvx metal-gpu-trace" in problem and ".".join(map(str, version)) in problem, problem
+    assert preflight.python_problem() is None, "the interpreter that runs the tests is the supported one"
+    report = preflight.environment_report(python=(3, 9, 6), environ={"PATH": ""}, platform="linux", which=lambda name, **kw: None)
+    found = [item for item in report["checks"] if item["name"] == "python"]
+    assert report["ok"] is False and found[0]["status"] == "missing" and found[0]["fatal"] is True, report
+    assert "uvx metal-gpu-trace" in found[0]["solution"], found[0]
 
 
 def test_missing_xctrace_says_to_install_xcode_not_the_command_line_tools(tmp_path):

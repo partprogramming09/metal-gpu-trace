@@ -14,7 +14,7 @@ without protecting anyone.
 ## Decision
 - Prefer dependencies that already exist when they save work, saying what each one costs (install size, supply chain, a
   higher Python floor).
-- The Python 3.9 floor ([ADR-0003](0003-python-3-9-floor.md)) and `python3 -I` stay. SQLite (`sqlite3`) is part of the
+- The Python floor (3.9 when this was decided, [ADR-0003](0003-python-3-9-floor.md); now 3.11, [ADR-0011](0011-python-3-11-floor.md)) and `python3 -I` stay. SQLite (`sqlite3`) is part of the
   standard library, so [ADR-0007](0007-sqlite-tables-beside-the-compressed-tables.md) needs nothing new.
 - The official `mcp` SDK is not adopted: the project's own transport already passes the conformance tests against it as a
   client, and the SDK would bring `pydantic` and `anyio` and a higher Python floor.

@@ -9,15 +9,14 @@ permissions:
   contents: read
 
 jobs:
-  # ubuntu-latest (26.04) has no Python 3.9 for setup-python
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - run: sudo apt-get install -y zsh
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
-          python-version: "3.9"
+          python-version: "3.11"
       - run: python -I tests/run.py
       # the tag, the code and server.json must name the same version
       - run: |
