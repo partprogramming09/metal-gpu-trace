@@ -1975,7 +1975,7 @@ def test_finish_adds_the_detected_layer_without_paths(tmp_path):
     from metal_gpu_trace import config, recording
     saved, config.OUT = config.OUT, tmp_path
     try:
-        summary = {"schema_version": 3, "layer": {"none": "native Metal, no translation layer", "program_env": ""}}
+        summary = {"schema_version": 3, "layer": {"wine": "w", "wine_version": None, "dlls": {}, "program_env": ""}}
         got = recording.finish(summary, tmp_path / "r.json", summary["layer"], None,
                                context_extra={"env_keys": ["MULLION_DIAG", "LOG"]})
         assert got["detected"]["layer_kind"]["value"] == "mullion", got["detected"]
