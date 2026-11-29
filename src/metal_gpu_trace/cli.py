@@ -3,7 +3,6 @@
 With no command it serves MCP on stdin and stdout, which is what MCP clients start; the read-only commands here
 (`doctor`, `runs`, `compare`, `gate`) reuse the functions the tools use, so a shell answer and an MCP answer never differ."""
 import json
-import os
 import sys
 
 from metal_gpu_trace import analysis, budgets, http_transport, paths, preflight, project, stdio
