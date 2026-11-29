@@ -1620,3 +1620,59 @@ def test_perf_runs_filters(tmp_path):
                 pass
     finally:
         config.OUT = saved
+
+
+def conforms(value, schema, where="result"):
+    """Checks `value` against the small JSON Schema subset the output schemas use (type, properties, items, enum) and
+    returns the first mismatch as text, or None."""
+    kinds = {"string": str, "boolean": bool, "number": (int, float), "integer": int, "object": dict, "array": list,
+             "null": type(None)}
+    wanted = schema.get("type")
+    if wanted is not None:
+        wanted = [wanted] if isinstance(wanted, str) else wanted
+        if not any(isinstance(value, kinds[k]) and not (k in ("number", "integer") and isinstance(value, bool))
+                   for k in wanted):
+            return f"{where}: {type(value).__name__} is not {wanted}"
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{where}: {value!r} not in {schema['enum']}"
+    if isinstance(value, dict):
+        for key, sub in schema.get("properties", {}).items():
+            if key in value and (problem := conforms(value[key], sub, f"{where}.{key}")):
+                return problem
+    if isinstance(value, list) and "items" in schema:
+        for i, item in enumerate(value):
+            if problem := conforms(item, schema["items"], f"{where}[{i}]"):
+                return problem
+    return None
+
+
+def test_output_schemas_describe_what_the_tools_return(tmp_path):
+    """perf_compare, perf_diagnose, perf_check and perf_gate return only keys their outputSchema lists, with the declared
+    types, in the plain case and with the optional keys present (unpresented run, markdown, skip_s); none is required,
+    since `fields` can cut any key away."""
+    from metal_gpu_trace import analysis, protocol, registry
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    advertised = {t["name"]: t["outputSchema"] for t in protocol.handle(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        _runs_folder(tmp_path)
+        analysis.tool_perf_baseline("ref", ["pm-a", "xx-c"])
+        answers = {
+            "perf_compare": [analysis.tool_perf_compare("pm-a", "xx-c"), analysis.tool_perf_compare("pm-a", "pm-d", markdown=True),
+                             analysis.tool_perf_compare("pm-a", "pm-b", short_us=50)],
+            "perf_diagnose": [analysis.tool_perf_diagnose("pm-a"), analysis.tool_perf_diagnose("pm-d")],
+            "perf_check": [analysis.tool_perf_check("pm-a", "ref"), analysis.tool_perf_check("pm-d", "ref")],
+            "perf_gate": [analysis.tool_perf_gate("pm-a", fps_min=30, hitches_max=1), analysis.tool_perf_gate("pm-d", fps_min=90)]}
+    finally:
+        config.OUT, config.BASELINES = saved
+    for name, results in answers.items():
+        schema = advertised[name]
+        assert schema != registry.OBJECT and "required" not in schema and schema["properties"], name
+        for result in results:
+            assert set(result) <= set(schema["properties"]), (name, set(result) - set(schema["properties"]))
+            assert conforms(result, schema) is None, (name, conforms(result, schema))
+    assert any("unpresented" in r for r in answers["perf_gate"] + answers["perf_diagnose"]), "an optional key was exercised"
+    assert any("markdown" in r for r in answers["perf_compare"])
+    assert conforms({"pass": "yes"}, advertised["perf_gate"]) is not None, "the checker does fail on a wrong type"
+    assert conforms({"verdict": "meh"}, advertised["perf_check"]) is not None

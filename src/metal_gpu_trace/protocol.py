@@ -152,7 +152,8 @@ def handle(message):
         result = {"tools": [{"name": n, "title": hints["title"], "description": inspect.cleandoc(f.__doc__),
                              "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": registry.FIELDS}}
                                         | ({} if s.get("properties") else {"additionalProperties": False}),
-                             "outputSchema": registry.PAGED if n in registry.PAGED_TOOLS else registry.OBJECT, "annotations": hints}
+                             "outputSchema": registry.PAGED if n in registry.PAGED_TOOLS else registry.OUTPUTS.get(n, registry.OBJECT),
+                             "annotations": hints}
                             | ({"_meta": registry.META[n]} if n in registry.META else {}) for n, (f, s, hints) in registry.TOOLS.items()]}
     elif method == "prompts/list":
         result = {"prompts": [{"name": name, **{k: v for k, v in p.items() if k != "render"}}

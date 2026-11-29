@@ -6,6 +6,43 @@ OBJECT = {"type": "object"}
 PAGED = {"type": "object", "required": ["total", "offset", "rows", "next_offset"],
          "properties": {"total": {"type": "integer"}, "offset": {"type": "integer"}, "rows": {"type": "array"},
                         "next_offset": {"type": ["integer", "null"]}}}
+# Output schemas of the tools that judge runs: the keys they really return, none required. `fields` may cut any key
+# away and some appear only in some cases (a note, a hint, a flag), so a client that validates structuredContent must
+# not fail on a missing one; a type is stated only where the code always gives it.
+N, B, NUM, OBJ, ARR = {"type": "string"}, {"type": "boolean"}, {"type": "number"}, {"type": "object"}, {"type": "array"}
+NUM_OR_NULL, OBJ_OR_NULL = {"type": ["number", "null"]}, {"type": ["object", "null"]}
+STRINGS = {"type": "array", "items": N}
+ACTIONS = {"type": "array", "items": {"type": "object", "properties": {"tool": N, "arguments": OBJ, "reason": N}}}
+UNPRESENTED = {**OBJ, "description": "runs that stopped presenting"}
+
+
+def output(properties):
+    """Returns an object schema with these properties and no required key."""
+    return {"type": "object", "properties": properties}
+
+
+OUTPUTS = {
+    "perf_compare": output({
+        "a": N, "b": N, "layer": OBJ, "context": OBJ, "metrics": OBJ, "too_short": STRINGS, "time_apart": OBJ,
+        "unpresented": UNPRESENTED, "noisy_environment": OBJ, "screen": OBJ, "power": OBJ, "tier": OBJ, "gpu_state": OBJ,
+        "memory_pressure": OBJ, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
+        "suggested_actions": ACTIONS, "skipped_s": NUM, "markdown": N}),
+    "perf_diagnose": output({
+        "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
+        "command_buffers_per_frame_p50": NUM_OR_NULL, "short_encoder_share": NUM_OR_NULL, "fps": NUM_OR_NULL,
+        "bottleneck": N, "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
+        "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
+        "by_label": ARR, "too_short": B, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
+    "perf_check": output({
+        "run": N, "baseline": N, "verdict": {**N, "enum": ["regressed", "improved", "same"]}, "margin_pct": NUM,
+        "regressed": {"type": "array", "items": OBJ}, "improved": {"type": "array", "items": OBJ}, "unchecked": STRINGS,
+        "range": OBJ, "comparison": OBJ, "skipped_s": NUM, "unpresented": UNPRESENTED, "note": N, "hint": N,
+        "hint_measure": N, "hint_unchecked": N}),
+    "perf_gate": output({
+        "run": N, "pass": B, "checks": {"type": "array", "items": output(
+            {"budget": N, "limit": NUM, "value": NUM_OR_NULL, "ok": B})}, "unpresented": UNPRESENTED,
+        "skipped_s": NUM, "hint": N}),
+}  # the other tools keep the open OBJECT schema
 # optional on every tool; worker.call applies it, so it is added to each inputSchema in tools/list, not to TOOLS
 FIELDS = {"type": "array", "items": {"type": "string"},
           "description": "result paths to keep, dotted: common.frame_pacing"}

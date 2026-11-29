@@ -11,6 +11,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - 🩺 `perf_doctor` is a read-only tool that answers what the `doctor` command prints (what a recording needs here and the exact fix of what is missing), so an agent can check the setup before it records; both share one function.
 - ⚡ Read-only tools (`perf_runs`, `perf_compare`, `perf_diagnose`, `trace_query` and the rest marked `readOnlyHint`) now answer while a recording is under way: they run on up to four reader threads of their own, and recordings and the other writing tools stay on one thread, one at a time. A cancel, a queued call and `stop_worker` are safe with reads in flight. Proven by a test that reads with a (simulated) recording running: before, the read waited behind it.
 - 🔗 `perf_record` and `perf_runs` add `resource_link` blocks to `metal-trace://runs/<run>` after their text (the text and `structuredContent` are unchanged, so a client that does not know `resource_link` loses nothing; `perf_runs` links its first 20 rows). New resources: `metal-trace://runs/latest` (the newest summary), `metal-trace://project` and `metal-trace://workloads`, read with `ttlMs` 0 and `cacheScope` private like a run's summary, because they change.
+- 📐 `perf_compare`, `perf_diagnose`, `perf_check` and `perf_gate` declare an `outputSchema` with the keys they really return (before: any object). Nothing is `required`, because `fields` can cut any key away and notes such as `unpresented`, `hint` or `markdown` come only in some cases.
 
 ### Changed
 

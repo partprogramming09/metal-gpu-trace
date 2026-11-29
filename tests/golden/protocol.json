@@ -812,6 +812,89 @@
      },
      "name": "perf_compare",
      "outputSchema": {
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       },
+       "context": {
+        "type": "object"
+       },
+       "encoders": {
+        "type": "object"
+       },
+       "gpu_state": {
+        "type": "object"
+       },
+       "labels": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "layer": {
+        "type": "object"
+       },
+       "markdown": {
+        "type": "string"
+       },
+       "measure": {
+        "type": "object"
+       },
+       "memory_pressure": {
+        "type": "object"
+       },
+       "metrics": {
+        "type": "object"
+       },
+       "noisy_environment": {
+        "type": "object"
+       },
+       "power": {
+        "type": "object"
+       },
+       "screen": {
+        "type": "object"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "tier": {
+        "type": "object"
+       },
+       "time_apart": {
+        "type": "object"
+       },
+       "too_short": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Compare two recordings"
@@ -896,6 +979,68 @@
      },
      "name": "perf_check",
      "outputSchema": {
+      "properties": {
+       "baseline": {
+        "type": "string"
+       },
+       "comparison": {
+        "type": "object"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "hint_measure": {
+        "type": "string"
+       },
+       "hint_unchecked": {
+        "type": "string"
+       },
+       "improved": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "margin_pct": {
+        "type": "number"
+       },
+       "note": {
+        "type": "string"
+       },
+       "range": {
+        "type": "object"
+       },
+       "regressed": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unchecked": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       },
+       "verdict": {
+        "enum": [
+         "regressed",
+         "improved",
+         "same"
+        ],
+        "type": "string"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against a reference"
@@ -990,6 +1135,47 @@
      },
      "name": "perf_gate",
      "outputSchema": {
+      "properties": {
+       "checks": {
+        "items": {
+         "properties": {
+          "budget": {
+           "type": "string"
+          },
+          "limit": {
+           "type": "number"
+          },
+          "ok": {
+           "type": "boolean"
+          },
+          "value": {
+           "type": [
+            "number",
+            "null"
+           ]
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "pass": {
+        "type": "boolean"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against budgets"
@@ -1074,6 +1260,104 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
+      "properties": {
+       "bottleneck": {
+        "type": "string"
+       },
+       "by_label": {
+        "type": "array"
+       },
+       "command_buffers_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "display_synced_hz": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "encoders_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "fps": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "gpu_activity": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_idle": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "hitches": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "recommendations": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "short_encoder_share": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "stutter_analysis": {
+        "type": "object"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "thresholds": {
+        "type": "object"
+       },
+       "too_many_short_encoders": {
+        "type": "boolean"
+       },
+       "too_short": {
+        "type": "boolean"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Diagnose encoder use"
@@ -2741,6 +3025,89 @@
      },
      "name": "perf_compare",
      "outputSchema": {
+      "properties": {
+       "a": {
+        "type": "string"
+       },
+       "b": {
+        "type": "string"
+       },
+       "context": {
+        "type": "object"
+       },
+       "encoders": {
+        "type": "object"
+       },
+       "gpu_state": {
+        "type": "object"
+       },
+       "labels": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "layer": {
+        "type": "object"
+       },
+       "markdown": {
+        "type": "string"
+       },
+       "measure": {
+        "type": "object"
+       },
+       "memory_pressure": {
+        "type": "object"
+       },
+       "metrics": {
+        "type": "object"
+       },
+       "noisy_environment": {
+        "type": "object"
+       },
+       "power": {
+        "type": "object"
+       },
+       "screen": {
+        "type": "object"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "tier": {
+        "type": "object"
+       },
+       "time_apart": {
+        "type": "object"
+       },
+       "too_short": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Compare two recordings"
@@ -2825,6 +3192,68 @@
      },
      "name": "perf_check",
      "outputSchema": {
+      "properties": {
+       "baseline": {
+        "type": "string"
+       },
+       "comparison": {
+        "type": "object"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "hint_measure": {
+        "type": "string"
+       },
+       "hint_unchecked": {
+        "type": "string"
+       },
+       "improved": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "margin_pct": {
+        "type": "number"
+       },
+       "note": {
+        "type": "string"
+       },
+       "range": {
+        "type": "object"
+       },
+       "regressed": {
+        "items": {
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unchecked": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       },
+       "verdict": {
+        "enum": [
+         "regressed",
+         "improved",
+         "same"
+        ],
+        "type": "string"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against a reference"
@@ -2919,6 +3348,47 @@
      },
      "name": "perf_gate",
      "outputSchema": {
+      "properties": {
+       "checks": {
+        "items": {
+         "properties": {
+          "budget": {
+           "type": "string"
+          },
+          "limit": {
+           "type": "number"
+          },
+          "ok": {
+           "type": "boolean"
+          },
+          "value": {
+           "type": [
+            "number",
+            "null"
+           ]
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "hint": {
+        "type": "string"
+       },
+       "pass": {
+        "type": "boolean"
+       },
+       "run": {
+        "type": "string"
+       },
+       "skipped_s": {
+        "type": "number"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Check a run against budgets"
@@ -3003,6 +3473,104 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
+      "properties": {
+       "bottleneck": {
+        "type": "string"
+       },
+       "by_label": {
+        "type": "array"
+       },
+       "command_buffers_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "display_synced_hz": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "encoders_per_frame_p50": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "fps": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "gpu_activity": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "gpu_idle": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "hitches": {
+        "type": [
+         "object",
+         "null"
+        ]
+       },
+       "recommendations": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "run": {
+        "type": "string"
+       },
+       "short_encoder_share": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "stutter_analysis": {
+        "type": "object"
+       },
+       "suggested_actions": {
+        "items": {
+         "properties": {
+          "arguments": {
+           "type": "object"
+          },
+          "reason": {
+           "type": "string"
+          },
+          "tool": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "thresholds": {
+        "type": "object"
+       },
+       "too_many_short_encoders": {
+        "type": "boolean"
+       },
+       "too_short": {
+        "type": "boolean"
+       },
+       "unpresented": {
+        "description": "runs that stopped presenting",
+        "type": "object"
+       }
+      },
       "type": "object"
      },
      "title": "Diagnose encoder use"

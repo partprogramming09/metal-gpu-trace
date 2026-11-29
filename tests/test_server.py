@@ -1428,8 +1428,9 @@ def test_tools_list_stays_short():
     # tool screenshots_check (+1 239, about what one tool costs); 35 787 with wine_log_census (+896); 36 126 with the disk and tier advice moved here from
     # the server instructions (-807 bytes there, +339 here); 36 845 with latest/prev,
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
-    # perf_doctor (+532)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 37400
+    # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
+    # keys each really returns, so an agent reads them before the first call)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 40400
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
