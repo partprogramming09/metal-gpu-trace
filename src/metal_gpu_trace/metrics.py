@@ -227,10 +227,6 @@ def layer_kind(summary):
     names = [k for k in (_dict(s.get("context")).get("env_keys") or []) if isinstance(k, str)]
     over = _dict(layer.get("overrides"))
     overrides = " ".join(str(v) for v in (over.get("environment"), *_dict(over.get("registry")).values()) if v).lower()
-    for prefix, kind in LAYER_ENV_PREFIXES:
-        marks = [n for n in names if n.startswith(prefix)]
-        if marks:
-            return {"value": kind, "confidence": "medium", "basis": [f"env:{marks[0]}"]}
     if "moltenvk" in layer:
         return {"value": "moltenvk", "confidence": "high", "basis": ["layer.moltenvk"]}
     mapped = {"dxvk": "dxvk", "vkd3d-proton": "vkd3d"}.get(api.get("translation_layer"))
@@ -238,6 +234,10 @@ def layer_kind(summary):
         return {"value": mapped, "confidence": "high", "basis": ["graphics_api.translation_layer"]}
     if "none" in layer:
         return {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    for prefix, kind in LAYER_ENV_PREFIXES:
+        marks = [n for n in names if n.startswith(prefix)]
+        if marks:
+            return {"value": kind, "confidence": "medium", "basis": [f"env:{marks[0]}"]}
     for dll in LAYER_DLL_NAMES:
         if f"{dll}=n" in overrides or f"{dll}.dll" in overrides:
             return {"value": None, "confidence": "low", "basis": [f"override:{dll}"]}
@@ -247,20 +247,25 @@ def layer_kind(summary):
     return {"value": None, "confidence": "low", "basis": []}
 
 
-def workload_profile(channel_ms, frames):
-    """Returns {"value", "confidence", "basis"} (value render, compute or headless) from the program's GPU ms per channel (name -> ms) and the number
-    of distinct frame numbers (Instruments numbers frames by presents): `compute` when compute is half or more of the GPU
-    time, `headless` when it presented at most 2 frames, else `render`; None when the program had no GPU time."""
+def workload_profile(channel_ms, presented):
+    """Returns {"value", "confidence", "basis"} (value render, compute or headless) from the program's GPU ms per channel
+    (name -> ms) and the number of frames it presented, or None when it had no GPU time. `compute` when compute is half or
+    more of the GPU time; `headless` (always `low`) only with 0 presented frames and no render channel (only compute or
+    blit work); otherwise `render`, `low` when 2 frames or fewer presented (a covered window looks the same). It is a
+    label only: nothing else, `gpu.unpresented` included, depends on it."""
     total = sum(v for v in channel_ms.values() if isinstance(v, (int, float)) and v > 0)
     if total <= 0:
         return None
     compute = sum(v for k, v in channel_ms.items() if "compute" in str(k).lower() and v > 0) / total
-    basis = {"compute_share": round(compute, 3), "frames": frames}
+    basis = {"compute_share": round(compute, 3), "frames": presented}
     if compute >= 0.5:
         return {"value": "compute", "confidence": "high" if compute >= 0.8 else "medium", "basis": basis}
-    if frames <= 2:
-        return {"value": "headless", "confidence": "medium", "basis": basis}
-    return {"value": "render", "confidence": "high" if frames >= 30 and compute < 0.2 else "medium", "basis": basis}
+    has_render = any(encoder_kind(k) == "render" and isinstance(v, (int, float)) and v > 0 for k, v in channel_ms.items())
+    if presented == 0 and not has_render:
+        return {"value": "headless", "confidence": "low", "basis": basis}
+    if presented <= 2:
+        return {"value": "render", "confidence": "low", "basis": basis}
+    return {"value": "render", "confidence": "high" if presented >= 30 and compute < 0.2 else "medium", "basis": basis}
 
 
 ENCODER_KINDS = (("compute", "compute"), ("blit", "blit"), ("vertex", "render"), ("fragment", "render"), ("tile", "render"),

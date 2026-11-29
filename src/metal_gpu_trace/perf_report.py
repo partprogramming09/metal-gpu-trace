@@ -530,10 +530,10 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                     kinds.setdefault(spans[-1][3], kind)
 
         # work the program never presented is not a frame: it is left out and reported in gpu.unpresented
+        stalled = unpresented(spans)
+        left = set(stalled["frames"]) if stalled else set()
         profile = metrics.workload_profile({c: sum(f.get(c, 0.0) for f in frames.values())
-                                            for c in {c for f in frames.values() for c in f}}, len(frames))
-        # a compute or headless load holds the GPU in one frame number with nothing wrong: only a render load can be covered
-        stalled = unpresented(spans) if not profile or profile["value"] == "render" else None
+                                            for c in {c for f in frames.values() for c in f}}, len(set(frames) - left))
         kept = presented(spans, stalled)
         if stalled:
             intervals -= len(spans) - len(kept["spans"])

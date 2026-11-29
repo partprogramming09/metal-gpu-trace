@@ -1243,17 +1243,18 @@ def _summarize_spans(tmp_path, spans, channel):
         perf_report.toc_and_tables = saved
 
 
-def test_workload_profile_decides_what_counts_as_unpresented(tmp_path):
-    """A compute load that holds the GPU in the last frame number is not a covered window (no gpu.unpresented) and says so in
-    detected.workload_profile; the same spans on a Vertex channel are a render load that stopped presenting."""
+def test_workload_profile_never_changes_unpresented(tmp_path):
+    """gpu.unpresented is computed as before the profile existed: a render load with two presented frames is still reported
+    and is never `headless`; a compute load that stalls is reported too; `headless` needs 0 presented frames and no render
+    channel, and is low confidence."""
+    one = _summarize_spans(tmp_path, stalled_spans(presented=3), "Fragment")  # 2 frames presented, then the stall
+    assert one["gpu"]["unpresented"], one["gpu"]
+    assert one["detected"]["workload_profile"]["value"] == "render", one["detected"]
+    assert one["detected"]["workload_profile"]["confidence"] == "low", one["detected"]
     render = _summarize_spans(tmp_path, stalled_spans(), "Vertex")
     assert render["detected"]["workload_profile"]["value"] == "render" and render["gpu"]["unpresented"], render["detected"]
     compute = _summarize_spans(tmp_path, stalled_spans(), "Compute")
-    assert compute["detected"]["workload_profile"]["value"] == "compute", compute["detected"]
-    assert compute["detected"]["workload_profile"]["confidence"] == "high", compute["detected"]
-    assert "unpresented" not in compute["gpu"], compute["gpu"]
-    headless = _summarize_spans(tmp_path, stalled_spans(presented=1, stalled_cbs=50), "Fragment")
-    assert headless["detected"]["workload_profile"]["value"] == "headless", headless["detected"]
+    assert compute["detected"]["workload_profile"]["value"] == "compute" and compute["gpu"]["unpresented"], compute["gpu"]
 
 
 def test_profile_and_layer_kind_functions():
@@ -1261,6 +1262,9 @@ def test_profile_and_layer_kind_functions():
     from metal_gpu_trace import metrics
     profile = metrics.workload_profile
     assert profile({}, 10) is None and profile({"Vertex": 0}, 10) is None
+    assert profile({"Blit": 5}, 0) == {"value": "headless", "confidence": "low", "basis": {"compute_share": 0.0, "frames": 0}}
+    assert profile({"Vertex": 5}, 0)["value"] == "render" and profile({"Vertex": 5}, 0)["confidence"] == "low"
+    assert profile({"Vertex": 5}, 2)["confidence"] == "low" and profile({"Blit": 5}, 1)["value"] == "render"
     assert profile({"Vertex": 90, "Compute": 10}, 100)["value"] == "render"
     assert profile({"Vertex": 90, "Compute": 10}, 100)["confidence"] == "high"
     assert profile({"Vertex": 50, "Compute": 50}, 100) == {"value": "compute", "confidence": "medium",
@@ -1299,3 +1303,14 @@ def test_encoder_kind_switches_and_unlabeled_share():
     assert metrics.unlabeled_encoder_share(only, {"a": "[1] Shadow 3", "b": ""}) == 0.25
     assert metrics.unlabeled_encoder_share(only, {"a": "Render Command", "b": "[2] Blit Command 4"}) == 1.0
     assert metrics.unlabeled_encoder_share(only, {}) == 1.0 and metrics.unlabeled_encoder_share([], {}) is None
+
+
+def test_layer_kind_trusts_the_recorded_layer_over_an_inherited_variable():
+    """A variable such as DXMT_LOG inherited by a native program does not make it dxmt: layer.none, layer.moltenvk and the
+    Windows engine's modules decide first; the variable names only decide when none of them does."""
+    from metal_gpu_trace import metrics
+    env = {"context": {"env_keys": ["DXMT_LOG"]}}
+    assert metrics.layer_kind({"layer": {"none": "x"}, **env}) == {"value": "native", "confidence": "high", "basis": ["layer.none"]}
+    assert metrics.layer_kind({"layer": {"moltenvk": "x"}, **env})["value"] == "moltenvk"
+    assert metrics.layer_kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "dxvk"}, **env})["value"] == "dxvk"
+    assert metrics.layer_kind({"layer": {"wine": "w"}, **env})["value"] == "dxmt"
