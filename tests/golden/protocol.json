@@ -101,7 +101,7 @@
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it",
+        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
         "type": "integer"
        },
        "prefix": {
@@ -1956,7 +1956,7 @@
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it",
+        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
         "type": "integer"
        },
        "prefix": {

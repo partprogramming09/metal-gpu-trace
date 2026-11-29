@@ -54,7 +54,7 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "size": {**S, "description": "with drawstress: window size, such as 1920x1080"},
          "memory": {"type": "boolean", "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)"},
          "env": {**S, "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
-         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it"},
+         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it"},
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
          "tier": {**S, "enum": list(recording.TIERS),
