@@ -34,7 +34,8 @@ def test_read_while_recording(tmp_path):
     replies = {}
     try:
         call("rec", "perf_record", {"label": "hang", "program": str(program), "seconds": 1, "wine": "native"}, replies)
-        wait_until(lambda: list(out.glob("*.trace")), timeout=30)  # the recording is under way
+        wait_until(lambda: list(out.glob("*.trace")) or "rec" in replies, timeout=30)  # under way, or it failed at once
+        assert "rec" not in replies, f"the recording failed instead of starting: {replies.get('rec')}"
         call("read", "perf_runs", {}, replies)
         wait_until(lambda: "read" in replies, timeout=10)
         assert replies["read"]["result"]["structuredContent"]["total"] == 0, replies["read"]
@@ -69,6 +70,7 @@ def test_cancel_with_reads_in_flight(tmp_path):
     replies are out, and stop_worker ends every thread."""
     from metal_gpu_trace import config, metal_trace_mcp, registry, worker  # noqa: F401
     gate, replies, started = threading.Event(), {}, []
+    saved_log = os.environ.get("METAL_TRACE_LOG")
     os.environ["METAL_TRACE_LOG"] = "off"
 
     def slow_read(n=0):
@@ -105,7 +107,10 @@ def test_cancel_with_reads_in_flight(tmp_path):
     finally:
         gate.set()
         del registry.TOOLS["slow_read"]
-        os.environ.pop("METAL_TRACE_LOG")
+        if saved_log is None:
+            os.environ.pop("METAL_TRACE_LOG", None)
+        else:
+            os.environ["METAL_TRACE_LOG"] = saved_log
         reset(worker)
 
 
