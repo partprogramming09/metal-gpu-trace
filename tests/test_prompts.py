@@ -165,3 +165,15 @@ def test_new_prompts_drop_arguments_that_are_not_plain_names():
     for name in ("triage-regression", "audit-bgfx", "setup-ci-gate"):
         text = text_of(name, {"run": "x; rm -rf /", "baseline": "$(id)", "api": "`id`", "workload": "q w e", "name": "../x"})
         assert not any(bad in text for bad in ("rm -rf", "$(id)", "`id`", "../x", "q w e")), (name, text)
+
+
+def test_prompts_never_pass_a_label_where_a_run_name_goes():
+    """A run is named after its label plus the date and time, so `a=`, `b=` and `run=` cannot take a `label=` or the
+    `name=` of an experiment; they take a name read from perf_runs, `latest`, `prev` or a placeholder."""
+    for name, arguments in (("audit-bgfx", None), ("audit-bgfx", {"api": "d3d11"}), ("setup-ci-gate", None),
+                            ("triage-regression", None), ("triage-regression", {"run": "r1", "baseline": "ref"}),
+                            ("compare-layer", None), ("diagnose-stutter", None)):
+        text = text_of(name, arguments)
+        labels = set(re.findall(r"\blabel=(\S+?)[ ,.]", text)) | set(re.findall(r"\bname=(\S+?)[ ,.:]", text))
+        used = set(re.findall(r"\b(?:a|b|run)=(\S+?)[ ,.:]", text))
+        assert not (labels & used) or labels & used <= {"r1"}, (name, labels & used)
