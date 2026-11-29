@@ -203,7 +203,7 @@ def test_windows_finds_uvx_exe_in_the_uv_folder(tmp_path):
     uvx = home / ".local" / "bin" / "uvx.exe"
     uvx.write_text("")
     uvx.chmod(0o755)
-    assert init.find_uvx({"PATH": str(tmp_path / "empty")}, home, windows=True) == str(uvx)
+    assert os.path.normcase(init.find_uvx({"PATH": str(tmp_path / "empty")}, home, windows=True)) == os.path.normcase(str(uvx))
 
 
 def test_windows_prefers_uvx_exe_over_a_plain_uvx_shim(tmp_path):
@@ -310,7 +310,7 @@ def test_claude_code_runs_claude_mcp_add_once(tmp_path):
     add = calls[-1]
     # the path `which` returned, not the bare name: on Windows that is claude.cmd, which CreateProcess does not find
     assert add[0] == "/x/claude" and add[1:6] == ["mcp", "add", "--scope", "user", "metal-trace"]
-    assert add[-2:] == [str(uvx), "metal-gpu-trace"]
+    assert [os.path.normcase(a) for a in add[-2:]] == [os.path.normcase(str(uvx)), "metal-gpu-trace"], add  # Windows answers uvx.EXE
     assert not any(a.startswith("~") for a in add)
     calls.clear()
     go(tmp_path, "--client", "claude-code", "--dry-run", run=run, claude=True)
