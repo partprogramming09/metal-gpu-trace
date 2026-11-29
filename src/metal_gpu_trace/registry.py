@@ -18,7 +18,7 @@ RESOURCES = {"metal-trace://gpu-families": ("Apple GPU families", config.FAMILIE
     for key in config.FAMILIES["families"]}
 
 S, I = {"type": "string"}, {"type": "integer"}
-RUN = {**S, "description": "a run name from perf_runs"}
+RUN = {**S, "description": "a run name from perf_runs, latest or prev"}
 PAGE = {"offset": {**I, "description": "default 0"},
         "limit": {**I, "description": f"default 50, at most {config.MAX_LIMIT}"}}
 TRACE = {**S, "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path"}
@@ -105,13 +105,21 @@ TOOLS = {
     "perf_attach": (recording.tool_perf_attach, schema(
         {"label": NAME,
          "process": {**S, "description": "pid, or a name in the program's command line such as Game.exe"},
-         "seconds": {**I, "description": "recording length, default 20"}},
+         "seconds": {**I, "description": "recording length, default 20"},
+         "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"}},
         ["label", "process"]), hints("Record a running program", destructive=False)),
     "project_info": (project.tool_project_info, schema({}), hints("Show the active project")),
-    "perf_runs": (analysis.tool_perf_runs, schema(PAGE), hints("List recordings")),
+    "perf_runs": (analysis.tool_perf_runs, schema(
+        {**PAGE,
+         "prefix": {**S, "description": "name starts with this"},
+         "layer": {**S, "description": "layer label holds this word"},
+         "tier": {**S, "enum": list(recording.TIERS), "description": "recorded with this tier"},
+         "min_frames": {**I, "description": "at least this many GPU frames"},
+         "only_clean": {"type": "boolean", "description": "leave out noisy_environment and unpresented runs"}}),
+        hints("List recordings")),
     "perf_compare": (analysis.tool_perf_compare, schema(
-        {"a": {**S, "description": "run name from perf_runs: the reference, such as the run before a change"},
-         "b": {**S, "description": "run name from perf_runs: the run to compare against a"},
+        {"a": {**S, "description": "run name or prev: the reference, such as the run before a change"},
+         "b": {**S, "description": "run name or latest: the run to compare against a"},
          "short_us": {**I, "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, "
                                           "250, 500 or 1000"},
          "markdown": {"type": "boolean", "description": "also return the numbers as Markdown tables, default false"},

@@ -592,7 +592,7 @@
       "readOnlyHint": false,
       "title": "Record a running program"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst.",
+     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -613,6 +613,10 @@
        "seconds": {
         "description": "recording length, default 20",
         "type": "integer"
+       },
+       "wait_s": {
+        "description": "0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
        }
       },
       "required": [
@@ -660,7 +664,7 @@
       "readOnlyHint": true,
       "title": "List recordings"
      },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to.",
+     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -670,13 +674,38 @@
         },
         "type": "array"
        },
+       "layer": {
+        "description": "layer label holds this word",
+        "type": "string"
+       },
        "limit": {
         "description": "default 50, at most 500",
+        "type": "integer"
+       },
+       "min_frames": {
+        "description": "at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
         "description": "default 0",
         "type": "integer"
+       },
+       "only_clean": {
+        "description": "leave out noisy_environment and unpresented runs",
+        "type": "boolean"
+       },
+       "prefix": {
+        "description": "name starts with this",
+        "type": "string"
+       },
+       "tier": {
+        "description": "recorded with this tier",
+        "enum": [
+         "light",
+         "standard",
+         "deep"
+        ],
+        "type": "string"
        }
       },
       "required": [],
@@ -721,11 +750,11 @@
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "run name from perf_runs: the reference, such as the run before a change",
+        "description": "run name or prev: the reference, such as the run before a change",
         "type": "string"
        },
        "b": {
-        "description": "run name from perf_runs: the run to compare against a",
+        "description": "run name or latest: the run to compare against a",
         "type": "string"
        },
        "fields": {
@@ -828,7 +857,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -863,7 +892,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -915,7 +944,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "skip_s": {
@@ -999,7 +1028,7 @@
         "type": "integer"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "short_share": {
@@ -1039,7 +1068,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "top": {
@@ -2447,7 +2476,7 @@
       "readOnlyHint": false,
       "title": "Record a running program"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst.",
+     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -2468,6 +2497,10 @@
        "seconds": {
         "description": "recording length, default 20",
         "type": "integer"
+       },
+       "wait_s": {
+        "description": "0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
        }
       },
       "required": [
@@ -2515,7 +2548,7 @@
       "readOnlyHint": true,
       "title": "List recordings"
      },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to.",
+     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -2525,13 +2558,38 @@
         },
         "type": "array"
        },
+       "layer": {
+        "description": "layer label holds this word",
+        "type": "string"
+       },
        "limit": {
         "description": "default 50, at most 500",
+        "type": "integer"
+       },
+       "min_frames": {
+        "description": "at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
         "description": "default 0",
         "type": "integer"
+       },
+       "only_clean": {
+        "description": "leave out noisy_environment and unpresented runs",
+        "type": "boolean"
+       },
+       "prefix": {
+        "description": "name starts with this",
+        "type": "string"
+       },
+       "tier": {
+        "description": "recorded with this tier",
+        "enum": [
+         "light",
+         "standard",
+         "deep"
+        ],
+        "type": "string"
        }
       },
       "required": [],
@@ -2576,11 +2634,11 @@
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "run name from perf_runs: the reference, such as the run before a change",
+        "description": "run name or prev: the reference, such as the run before a change",
         "type": "string"
        },
        "b": {
-        "description": "run name from perf_runs: the run to compare against a",
+        "description": "run name or latest: the run to compare against a",
         "type": "string"
        },
        "fields": {
@@ -2683,7 +2741,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -2718,7 +2776,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        }
       },
@@ -2770,7 +2828,7 @@
         "type": "number"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "skip_s": {
@@ -2854,7 +2912,7 @@
         "type": "integer"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "short_share": {
@@ -2894,7 +2952,7 @@
         "type": "array"
        },
        "run": {
-        "description": "a run name from perf_runs",
+        "description": "a run name from perf_runs, latest or prev",
         "type": "string"
        },
        "top": {

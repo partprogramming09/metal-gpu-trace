@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## [Unreleased]
 
+### Added
+
+- ⏱️ Reads without waiting and less friction for the agent. `perf_compare`, `perf_diagnose`, `perf_gate` and `perf_check` take `latest` (the newest recording) and `prev` (the one before) wherever they take a run, and say so clearly when the folder has fewer; `perf_runs` filters by `prefix`, `layer`, `tier`, `min_frames` and `only_clean` (no `noisy_environment`, no `unpresented`); `perf_attach` takes `wait_s` (0 to 120) to wait for a program that is still starting.
+
 ### Changed
 
 - 🐍 **Breaking:** Python 3.11 is the new floor (3.9 ended in 2025-10, 3.10 in 2026-10; [ADR-0011](docs/adr/0011-python-3-11-floor.md)). On a Mac the recording script now summarises with the Python that runs the server (`METAL_TRACE_PYTHON`) instead of the system `python3` (3.9), and `doctor`, `preflight` and the script say `uvx metal-gpu-trace` when the Python is too old. Run it with `uvx metal-gpu-trace` and nothing else changes.

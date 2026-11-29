@@ -86,10 +86,51 @@ def split_args(text):
     return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in shlex.split(text, posix=False)]
 
 
-def tool_perf_attach(label, process, seconds=20):
+def process_running(process):
+    """Returns whether a process matches `process`: a pid that is alive, or a name held by the command line of a running
+    process (not this server's own)."""
+    text = str(process).strip()
+    if text.isdigit():
+        return preflight.process_alive(int(text)) if len(text) <= 10 else False
+    if sys.platform == "win32":
+        from metal_gpu_trace import perf_record_windows_processes
+        try:
+            perf_record_windows_processes.find_attached_process(text)
+        except RuntimeError:
+            return False
+        return True
+    try:
+        listing = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    me = str(os.getpid())
+    return any(text in line and line.split(None, 1)[0] != me and not any(w in line for w in ("xctrace", "perf_record", "ps -axo"))
+               for line in listing.splitlines())
+
+
+def wait_for_process(process, wait_s):
+    """Waits up to `wait_s` seconds for a process that matches `process` to run, in slices of 1 s that send progress and
+    end with a ToolError when the call is cancelled; raises ToolError when none appears."""
+    end = time.monotonic() + wait_s
+    while not process_running(process):
+        left = end - time.monotonic()
+        if cancelled():
+            raise paths.ToolError("cancelled while waiting for the program")
+        if left <= 0:
+            raise paths.ToolError(f"no running process matched {process} within {wait_s:g} s; start the program, or "
+                                  "raise wait_s (at most 120)")
+        progress(wait_s - left, wait_s, f"waiting for {process}: {int(left) + 1} s left")
+        time.sleep(min(1.0, left))
+
+
+def tool_perf_attach(label, process, seconds=20, wait_s=0):
     """Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns
     perf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game
-    first."""
+    first, or give `wait_s`."""
+    if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= 120:
+        raise paths.ToolError("wait_s is 0 to 120, the seconds to wait for the program to start")
+    if wait_s:
+        wait_for_process(process, wait_s)
     return record(label, seconds, "attach", "-", "-", [str(process)])
 
 

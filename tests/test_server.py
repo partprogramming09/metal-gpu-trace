@@ -1371,8 +1371,9 @@ def test_tools_list_stays_short():
     # budget, so a new argument has to earn its characters; 33 466 with fingerprint_paths on two tools, 33 652 with
     # perf_sweep's metric (+186); 34 891 with the new
     # tool screenshots_check (+1 239, about what one tool costs); 35 787 with wine_log_census (+896); 36 126 with the disk and tier advice moved here from
-    # the server instructions (-807 bytes there, +339 here)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 36200
+    # the server instructions (-807 bytes there, +339 here); 36 845 with latest/prev,
+    # the perf_runs filters and perf_attach's wait_s (+719)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 36900
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

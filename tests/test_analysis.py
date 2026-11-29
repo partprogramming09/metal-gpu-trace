@@ -1538,3 +1538,85 @@ def test_perf_runs_says_whether_the_tables_file_exists(tmp_path):
     finally:
         config.OUT = saved
     assert got == {"a": True, "b": False}, got
+
+
+def _runs_folder(tmp_path):
+    """Writes four summaries with a known age order (r1 oldest) and returns their names."""
+    def s(frames, layer=None, tier=None, **extra):
+        return {"gpu": {"frames": frames, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 5.0, "p95": 6.0},
+                        "frame_interval_ms": {"mean": 16.7, "p50": 16.6, "p95": 17.0}},
+                "encoders": {"per_frame": {"p50": 3}, "command_buffers_per_frame": {"p50": 2}, "short_share": {"25": 0.1},
+                             "by_label": []},
+                **({"tier": tier} if tier else {}), **extra}
+    made = {"pm-a": s(300, tier="light"), "pm-b": s(50, tier="standard", noisy_environment=True),
+            "xx-c": s(500, tier="deep"), "pm-d": s(400, tier="standard")}
+    made["pm-d"]["gpu"]["unpresented"] = {"from_s": 1, "span_s": 2}
+    for age, (name, body) in enumerate(made.items()):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(body))
+        os.utime(path, (1_700_000_000 + age, 1_700_000_000 + age))
+    return list(made)
+
+
+def test_latest_and_prev_name_the_newest_runs(tmp_path):
+    """`latest` and `prev` stand for the newest two recordings in perf_compare, perf_diagnose, perf_gate and perf_check;
+    with fewer recordings they fail with a message that says so."""
+    from metal_gpu_trace import analysis, paths
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        for tool, args in ((analysis.tool_perf_diagnose, ("latest",)), (analysis.tool_perf_gate, ("prev",)),
+                           (analysis.tool_perf_compare, ("prev", "latest"))):
+            try:
+                tool(*args, **({"fps_min": 1} if tool is analysis.tool_perf_gate else {}))
+                raise AssertionError("no recordings: it must fail")
+            except paths.ToolError as error:
+                assert "perf_runs" in str(error) and "0" in str(error), error
+        _runs_folder(tmp_path)
+        assert analysis.resolve_run("latest") == "pm-d" and analysis.resolve_run("prev") == "xx-c"
+        assert analysis.resolve_run("pm-a") == "pm-a"
+        got = analysis.tool_perf_compare("prev", "latest")
+        assert (got["a"], got["b"]) == ("xx-c", "pm-d"), got
+        assert analysis.tool_perf_gate("latest", fps_min=30)["run"] == "pm-d"
+        assert analysis.tool_perf_diagnose("prev")["run"] == "xx-c"
+        analysis.tool_perf_baseline("ref", ["pm-a", "xx-c"])
+        assert analysis.tool_perf_check("latest", "ref")["run"] == "pm-d"
+        (tmp_path / "latest.json").write_text((tmp_path / "pm-a.json").read_text())
+        assert analysis.resolve_run("latest") == "latest", "a run really named latest wins"
+        (tmp_path / "latest.json").unlink()
+        for f in tmp_path.glob("*.json"):
+            if f.name not in ("pm-d.json", "baselines.json"):
+                f.unlink()
+        try:
+            analysis.resolve_run("prev")
+            raise AssertionError("one recording has no prev")
+        except paths.ToolError as error:
+            assert "prev" in str(error) and "1" in str(error), error
+    finally:
+        config.OUT, config.BASELINES = saved
+
+
+def test_perf_runs_filters(tmp_path):
+    """perf_runs filters by prefix, layer, tier, min_frames and only_clean, joined by AND, and refuses bad values."""
+    from metal_gpu_trace import analysis, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        _runs_folder(tmp_path)
+
+        def names(**kw):
+            return [r["run"] for r in analysis.tool_perf_runs(**kw)["rows"]]
+        assert names() == ["pm-d", "xx-c", "pm-b", "pm-a"]
+        assert names(prefix="pm-") == ["pm-d", "pm-b", "pm-a"]
+        assert names(tier="standard") == ["pm-d", "pm-b"]
+        assert names(min_frames=300) == ["pm-d", "xx-c", "pm-a"]
+        assert names(only_clean=True) == ["xx-c", "pm-a"]
+        assert names(prefix="pm-", tier="standard", min_frames=100) == ["pm-d"]
+        assert names(layer="no-such-layer") == []
+        for bad in ({"prefix": "../x"}, {"tier": "ultra"}, {"min_frames": -1}, {"min_frames": "5"}, {"only_clean": "yes"},
+                    {"layer": ""}):
+            try:
+                analysis.tool_perf_runs(**bad)
+                raise AssertionError(f"{bad} must be refused")
+            except paths.ToolError:
+                pass
+    finally:
+        config.OUT = saved
