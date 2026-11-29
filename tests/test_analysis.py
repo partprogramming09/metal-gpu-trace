@@ -1775,3 +1775,64 @@ def test_diagnose_keeps_the_verdict_of_a_saved_drawstress_summary(tmp_path):
         assert got["gpu_limiter"] is None and got["why"], got
     finally:
         config.OUT = saved
+
+
+def _start_times(intervals):
+    """Returns frame start times in ms for these frame intervals, the first frame at 0."""
+    out, t = [0.0], 0.0
+    for gap in intervals:
+        t += gap
+        out.append(t)
+    return out
+
+
+def test_suggest_skip_s_finds_where_the_interval_settles():
+    """The rolling median of the frame interval, within 10 % of the run's second half, gives the whole seconds to skip."""
+    from metal_gpu_trace import analysis
+    steady = [16.6] * 1000
+    assert analysis.suggest_skip_s(_start_times(steady)) == 0, "steady from the start"
+    slow_start = [40.0] * 75 + [16.6] * 1000  # 3 s of 40 ms frames
+    assert 2 <= analysis.suggest_skip_s(_start_times(slow_start)) <= 3, analysis.suggest_skip_s(_start_times(slow_start))
+    assert analysis.suggest_skip_s(_start_times([16.6] * 50)) is None, "too few intervals"
+    assert analysis.suggest_skip_s([]) is None and analysis.suggest_skip_s([5.0]) is None
+    assert analysis.suggest_skip_s(_start_times([40.0] * 600 + [16.6] * 400)) is None, "settles only after its first half"
+    noisy = [16.6 + (i % 7) * 0.2 for i in range(1000)]
+    assert analysis.suggest_skip_s(_start_times(noisy)) == 0
+    assert analysis.suggest_skip_s([0.0] * 300) is None, "frames with no time between them"
+
+
+def test_compare_and_diagnose_return_suggested_skip_s(tmp_path):
+    """perf_compare and perf_diagnose say when the start-up ends, and the result does not change because of it."""
+    from metal_gpu_trace import analysis, config
+    _put_table_run(tmp_path, "r", True)
+    saved, (config.OUT, config.BASELINES) = (config.OUT, config.BASELINES), (tmp_path, tmp_path / "baselines.json")
+    try:
+        got = analysis.tool_perf_diagnose("r")
+        assert "suggested_skip_s" in got and got["suggested_skip_s"] in (0, None), got
+        compared = analysis.tool_perf_compare("r", "r")
+        assert set(compared.get("suggested_skip_s", {})) <= {"a", "b"}, compared
+    finally:
+        config.OUT, config.BASELINES = saved
+
+
+def test_ab_and_sweep_fields_do_not_touch_the_verdict(tmp_path):
+    """cv_pct, effect_size_pct and drift_detected are informational: the A/B verdict is still min(b) > max(a)."""
+    from metal_gpu_trace import experiments
+    assert experiments.cv_pct([10.0]) is None and experiments.cv_pct([0.0, 0.0]) is None
+    assert experiments.cv_pct([9.0, 11.0]) == 14.14
+    assert experiments.effect_size_pct([100.0, 110.0], [150.0]) == 42.86
+    assert experiments.effect_size_pct([], [1.0]) is None and experiments.effect_size_pct([0.0], [1.0]) is None
+    assert experiments.drift_detected([100.0, 98.0, 95.0], True) is True
+    assert experiments.drift_detected([100.0, 98.0, 99.0], True) is False
+    assert experiments.drift_detected([4.0, 4.1, 4.5], False) is True and experiments.drift_detected([1.0, 2.0], False) is None
+    runs = {"a": ["a1", "a2", "a3"], "b": ["b1"]}
+    for name, fps in (("a1", 100.0), ("a2", 98.0), ("a3", 95.0), ("b1", 120.0)):
+        (tmp_path / f"{name}.json").write_text(json.dumps({"gpu": {"frames": 300, "fps_estimate": fps}}))
+    from metal_gpu_trace import config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        fps = experiments.ab_report("t", "", "X=1", runs)["metrics"]["fps_estimate"]
+    finally:
+        config.OUT = saved
+    assert fps["verdict"] == "better" and fps["drift_detected"] == {"a": True, "b": None}, fps
+    assert fps["effect_size_pct"] == 22.45 and fps["cv_pct"]["a"] == 2.58 and fps["cv_pct"]["b"] is None, fps

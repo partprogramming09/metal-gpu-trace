@@ -878,6 +878,9 @@
         },
         "type": "array"
        },
+       "suggested_skip_s": {
+        "type": "object"
+       },
        "tier": {
         "type": "object"
        },
@@ -1355,6 +1358,12 @@
          "type": "object"
         },
         "type": "array"
+       },
+       "suggested_skip_s": {
+        "type": [
+         "number",
+         "null"
+        ]
        },
        "thresholds": {
         "type": "object"
@@ -3151,6 +3160,9 @@
         },
         "type": "array"
        },
+       "suggested_skip_s": {
+        "type": "object"
+       },
        "tier": {
         "type": "object"
        },
@@ -3628,6 +3640,12 @@
          "type": "object"
         },
         "type": "array"
+       },
+       "suggested_skip_s": {
+        "type": [
+         "number",
+         "null"
+        ]
        },
        "thresholds": {
         "type": "object"

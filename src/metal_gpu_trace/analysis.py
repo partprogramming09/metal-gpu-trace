@@ -130,6 +130,9 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
                                    for x in suggested_actions(s, r, skip, lambda r=r: _frames_or_none(r))]
     if sa.get("steady"):
         result["skipped_s"] = sa["steady"]["skip_s"]
+    settle = {k: v for k, v in ((k, _suggested_skip(r)) for k, r in (("a", a), ("b", b))) if v is not None}
+    if settle:  # informational: nothing above used it
+        result["suggested_skip_s"] = settle
     return {**result, "markdown": markdown_report(result)} if markdown else result
 
 
@@ -320,6 +323,41 @@ def _frames(source, mtime_ns, size):
     """Returns the rows of a frames.csv as a tuple; the file's time and size are the key, so a changed file is read
     again (a call that fails is not kept)."""
     return tuple(_csv_rows(source, lambda r: (int(r["frame"]), float(r["start_ms"]), float(r["gpu_ms_total"]))))
+
+
+SKIP_TOLERANCE = 0.10  # the rolling median of the frame interval must sit within this share of the run's steady median
+SKIP_MIN_INTERVALS = 100  # fewer intervals say nothing about when a run settles
+
+
+def suggest_skip_s(starts_ms, tolerance=SKIP_TOLERANCE):
+    """Returns the whole seconds after the first frame at which the run's frame interval settles, or None when it cannot
+    say: the first spot from which every rolling median of the interval (a window of 5 % of the run, 20 intervals at
+    least, moved half a window at a time) stays within `tolerance` of the median of the run's second half. 0 means it was
+    steady from the start; None, too few intervals (under 100) or a run that settles only after its first half. It
+    is a suggestion for skip_s, never applied by itself. `starts_ms` are the frame start times in ms."""
+    gaps = [b - a for a, b in zip(starts_ms, starts_ms[1:]) if b > a]
+    if len(gaps) < SKIP_MIN_INTERVALS:
+        return None
+    window = max(20, len(gaps) // 20)
+    step = max(1, window // 2)
+    steady = statistics.median(gaps[len(gaps) // 2:])
+    medians = [(i, statistics.median(gaps[i:i + window])) for i in range(0, len(gaps) - window + 1, step)]
+    settled = len(medians)
+    while settled > 0 and abs(medians[settled - 1][1] - steady) <= tolerance * steady:
+        settled -= 1
+    if settled == len(medians) or medians[settled][0] > len(gaps) // 2:
+        return None
+    at = medians[settled][0]
+    return math.ceil((starts_ms[at] - starts_ms[0]) / 1000)
+
+
+def _suggested_skip(run):
+    """Returns suggest_skip_s for a saved run, or None when it has no readable per-frame file."""
+    try:  # not _frames_or_none: that one is what the suggested_actions rules read lazily, and this always reads
+        rows = read_frames(run)
+    except paths.ToolError:
+        return None
+    return suggest_skip_s([r[1] for r in rows]) if rows else None
 
 
 def read_memory(run):
@@ -572,7 +610,8 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
                                  "verdict": stutter_verdict},
             "recommendations": recommendations, "hitches": hitches or None,
             "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
-            "too_short": frames < 100, **({"unpresented": stalled} if stalled else {}),
+            "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
+            **({"unpresented": stalled} if stalled else {}),
             "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run))}
 
 
