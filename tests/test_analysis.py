@@ -1695,3 +1695,30 @@ def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
     finally:
         config.OUT = saved
 
+
+
+def test_recordings_order_is_deterministic_and_skips_what_is_not_a_summary(tmp_path):
+    """Runs with the same mtime are ordered by name, so latest and prev never flip; a link, a folder named *.json and a
+    file that is not a JSON object are not recordings."""
+    import os
+    from metal_gpu_trace import analysis
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        for name in ("b", "a", "c"):
+            (tmp_path / f"{name}.json").write_text('{"gpu": {"frames": 1}}')
+            os.utime(tmp_path / f"{name}.json", (1_700_000_000, 1_700_000_000))
+        (tmp_path / "d.json").write_text('{"gpu": {"frames": 1}}')
+        os.utime(tmp_path / "d.json", (1_600_000_000, 1_600_000_000))
+        assert [p.stem for p in analysis._recordings()] == ["d", "a", "b", "c"]
+        assert analysis.resolve_run("latest") == "c" and analysis.resolve_run("prev") == "b"
+        link = tmp_path / "z.json"
+        link.symlink_to(tmp_path / "a.json")
+        (tmp_path / "y.json").write_text("not json")
+        (tmp_path / "x.json").write_text("[1, 2]")
+        (tmp_path / "w.json").mkdir()
+        for i in (1, 2, 3):
+            os.utime(tmp_path / f"{'zyx'[i - 1]}.json", (1_800_000_000 + i,) * 2, follow_symlinks=False)
+        assert [p.stem for p in analysis._recordings()] == ["d", "a", "b", "c"]
+        assert analysis.resolve_run("latest") == "c"
+    finally:
+        config.OUT = saved

@@ -37,17 +37,21 @@ def reads_recordings(tool):
 
 
 def _recordings(pattern="*.json"):
-    """Returns the summaries in the runs folder that match `pattern`, oldest first: not baselines.json or the panel.json of 0.24.0,
-    which are not recordings, nor a link to nothing."""
+    """Returns the summaries in the runs folder that match `pattern`, oldest first (equal times by name, so the order
+    never flips): not baselines.json or the panel.json of 0.24.0, which are not recordings, nor a link, a folder or a
+    file that is not a JSON object."""
     found = []
     for path in config.OUT.glob(pattern):
-        if path.name in (config.BASELINES.name, paths.LAYOUT_FILE):
+        if path.name in (config.BASELINES.name, paths.LAYOUT_FILE) or path.is_symlink():
             continue
         try:
-            found.append((path.stat().st_mtime, path))
-        except OSError:
+            if not path.is_file():
+                continue
+            paths.read_object(path, path.name)
+            found.append((path.stat().st_mtime, path.name, path))
+        except (OSError, paths.ToolError):
             continue
-    return [path for _, path in sorted(found, key=lambda f: f[0])]
+    return [path for _, _, path in sorted(found, key=lambda f: f[:2])]
 
 
 ALIASES = ("latest", "prev")
