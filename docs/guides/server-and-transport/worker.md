@@ -4,7 +4,7 @@
 
 [Index](./index.md)
 
-**In short:** the worker is the one employee who does the work. Requests wait in a line of at most 64; it takes them one at a time, checks each, runs it and hands back the answer. A client's "stop" is a flag the running tool looks at. With one worker, two recordings never run together.
+**In short:** the worker is the one employee who does the work, with up to four helpers who only read. Requests wait in a line of at most 64; the employee takes the ones that record or write one at a time, checks each, runs it and hands back the answer, and the helpers (`READERS`, from `READS`) take the tools marked `readOnlyHint`, so a read answers while a recording runs. A client's "stop" is a flag the running tool looks at. With one recording thread, two recordings never run together; one lock (`WAKE`) guards both lines, `CALLS` and `CANCELLED`.
 
 `worker.py` state is five module-level objects (`:30-33`):
 

@@ -1,4 +1,4 @@
-"""Runs tool calls one at a time on a worker thread, with cancellation and progress."""
+"""Runs tool calls with cancellation and progress: recordings one at a time, read-only tools on their own threads."""
 import collections
 import json
 import subprocess
@@ -29,8 +29,14 @@ def configure(send, answer, finish=None):
 
 CALLS = {}  # request id -> cancel event, for the tool calls in flight
 CANCELLED = set()  # ids of calls the client cancelled and whose reply is not out yet: stdio sends nothing for them
-QUEUE, WAKE, WORKER = collections.deque(), threading.Condition(), []  # tool calls waiting for the one worker thread
-CURRENT = threading.local()  # the cancel event of the call the worker thread runs, when its transport gave one
+# Two groups of threads share one lock (WAKE guards QUEUE, READS, CALLS, CANCELLED and the thread lists). Recording and
+# every tool that writes or is not read-only run one at a time on the one WORKER thread, since only one recording may
+# run at once; tools with readOnlyHint run on up to READ_THREADS reader threads, so a read answers while a recording runs.
+QUEUE, READS, WAKE = collections.deque(), collections.deque(), threading.Condition()
+WORKER, READERS = [], []
+READ_THREADS = 4
+IDLE = [0]  # reader threads waiting for a call
+CURRENT = threading.local()  # the cancel event of the call the thread runs, when its transport gave one
 
 
 def error_result(request_id, text):
@@ -38,18 +44,34 @@ def error_result(request_id, text):
     return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": text}], "isError": True}}
 
 
+def is_read(message):
+    """Returns whether the tools/call `message` names a tool that only reads (readOnlyHint); an unknown tool or a
+    malformed message is not, and goes to the recording thread, which answers its error."""
+    params = message.get("params") if isinstance(message, dict) else None
+    name = params.get("name") if isinstance(params, dict) else None
+    entry = registry.TOOLS.get(name) if isinstance(name, str) else None
+    return bool(entry and entry[2].get("readOnlyHint"))
+
+
 def submit(message, reply, event=None):
-    """Queues a tools/call for the worker thread, which runs calls one at a time; `reply` receives its JSON-RPC reply.
-    A queue of MAX_QUEUE calls is answered at once with an error instead of growing without limit. `event`, when
-    given, is this call's own cancel event: HTTP clients may share an id, so they cancel with cancel_item."""
+    """Queues a tools/call: a read-only tool for the reader threads, any other for the worker thread, which runs them
+    one at a time; `reply` receives its JSON-RPC reply. A queue of MAX_QUEUE calls is answered at once with an error
+    instead of growing without limit. `event`, when given, is this call's own cancel event: HTTP clients may share an
+    id, so they cancel with cancel_item."""
+    reading = is_read(message)
+    queue = READS if reading else QUEUE
     with WAKE:
-        full = len(QUEUE) >= config.MAX_QUEUE
+        full = len(queue) >= config.MAX_QUEUE
         if not full:
-            QUEUE.append((message, reply, event))
-            if not WORKER:
-                WORKER.append(threading.Thread(target=work, daemon=True))
+            queue.append((message, reply, event))
+            if reading:
+                if len(READERS) < READ_THREADS and len(READS) > IDLE[0]:
+                    READERS.append(threading.Thread(target=work, args=(READS, True), daemon=True))
+                    READERS[-1].start()
+            elif not WORKER:
+                WORKER.append(threading.Thread(target=work, args=(QUEUE, False), daemon=True))
                 WORKER[0].start()
-            WAKE.notify()
+            WAKE.notify_all()
         else:
             CALLS.pop(message["id"], None)
     if full:
@@ -57,17 +79,22 @@ def submit(message, reply, event=None):
                                             f"{config.MAX_QUEUE} calls are already waiting; try again when one finishes")))
 
 
-def work():
-    """Runs the queued tool calls in order until it takes the None that stop_worker queues."""
+def work(queue, reader):
+    """Runs the calls of `queue` in order until it takes the None that stop_worker queues."""
     while True:
         with WAKE:
-            while not QUEUE:
-                WAKE.wait()
-            item = QUEUE.popleft()
+            while not queue:
+                IDLE[0] += reader
+                try:
+                    WAKE.wait()
+                finally:
+                    IDLE[0] -= reader
+            item = queue.popleft()
         if item is None:
             return
         message, reply, CURRENT.event = item
-        entry = item[2] or CALLS.get(message["id"])  # the transport's entry: a reply sent before call() leaves it
+        with WAKE:
+            entry = item[2] or CALLS.get(message["id"])  # the transport's entry: a reply sent before call() leaves it
         try:
             reply(_answer(message))
         except Exception as error:  # a client gone mid-write must not end the thread every later call waits on
@@ -81,13 +108,20 @@ def work():
 
 
 def stop_worker():
-    """Lets the queued tool calls finish, then ends the worker thread."""
+    """Lets the queued tool calls finish, then ends the worker and reader threads."""
     with WAKE:
-        if not WORKER:
-            return
-        QUEUE.append(None)
-        WAKE.notify()
-    WORKER[0].join()
+        threads = [*WORKER, *READERS]
+        if WORKER:
+            QUEUE.append(None)
+        READS.extend(None for _ in READERS)
+        WAKE.notify_all()
+    for thread in threads:
+        thread.join()
+    with WAKE:
+        for thread in threads:
+            for group in (WORKER, READERS):
+                if thread in group:
+                    group.remove(thread)
 
 
 def cancel_call(request_id):
@@ -98,32 +132,38 @@ def cancel_call(request_id):
     except TypeError:
         return
     with WAKE:
-        queued = next((item for item in QUEUE if item and item[0].get("id") == request_id), None)
-        if queued:
-            QUEUE.remove(queued)
+        queued, queue = None, None
+        for queue in (QUEUE, READS):
+            queued = next((item for item in queue if item and item[0].get("id") == request_id), None)
+            if queued:
+                queue.remove(queued)
+                break
         if queued or request_id in CALLS:
             CANCELLED.add(request_id)
+        if queued:
+            CALLS.pop(request_id, None)
+        event = None if queued else CALLS.get(request_id)
     if queued:
-        CALLS.pop(request_id, None)
         try:
             queued[1](_finish(queued[0], error_result(request_id, "the call was cancelled before it started")))
         finally:
-            CANCELLED.discard(request_id)
-    elif request_id in CANCELLED:
-        event = CALLS.get(request_id)
-        if event:
-            event.set()
+            with WAKE:
+                CANCELLED.discard(request_id)
+    elif event and request_id in CANCELLED:
+        event.set()
 
 
 def cancel_item(message, event):
     """Cancels one call by identity, not by id: the queued `message` leaves the queue unanswered (its client is gone),
     and a running call sees its own `event` set. Used when an HTTP client closes its connection."""
     with WAKE:
-        queued = next((item for item in QUEUE if item and item[0] is message), None)
-        if queued:
-            QUEUE.remove(queued)
-            if CALLS.get(message.get("id")) is event:
-                CALLS.pop(message.get("id"), None)
+        for queue in (QUEUE, READS):
+            queued = next((item for item in queue if item and item[0] is message), None)
+            if queued:
+                queue.remove(queued)
+                if CALLS.get(message.get("id")) is event:
+                    CALLS.pop(message.get("id"), None)
+                break
     event.set()
 
 
@@ -218,7 +258,8 @@ def call(name, arguments, request_id=None, token=None):
         result = {"content": [{"type": "text", "text": str(error)}], "isError": True}
     except Exception as error:  # an unexpected failure is reported to the client, not fatal to the server
         result = {"content": [{"type": "text", "text": f"internal error: {type(error).__name__}"}], "isError": True}
-    if CALLS.get(request_id) is recording.RUN.cancel:  # another client's call with this id keeps its entry
-        CALLS.pop(request_id, None)
+    with WAKE:
+        if CALLS.get(request_id) is recording.RUN.cancel:  # another client's call with this id keeps its entry
+            CALLS.pop(request_id, None)
     logs.log(f"{name} {'error' if result.get('isError') else 'ok'} in {time.monotonic() - started:.1f} s")
     return result

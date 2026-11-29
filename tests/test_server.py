@@ -1158,18 +1158,19 @@ def test_http_close_spares_another_client_with_the_same_id(tmp_path):
         sock = socket.create_connection(("127.0.0.1", server.port), timeout=5)
         sock.sendall(head + body)
         wait_until(lambda: any(server.out.iterdir()))  # A's recording started
-        b_call = modern("tools/call", {"name": "gpu_family", "arguments": {"name": "M3"}})
+        # perf_baseline is not read-only, so it waits behind the recording as a recording would (reads do not wait)
+        b_call = modern("tools/call", {"name": "perf_baseline", "arguments": {}})
         b_call["id"] = "same"
         result = []
         thread = threading.Thread(target=lambda: result.append(
-            http_post(server, b_call, modern_headers("tools/call", "gpu_family"))))
+            http_post(server, b_call, modern_headers("tools/call", "perf_baseline"))))
         thread.start()
         wait_until(lambda: len(worker.QUEUE) > 0)  # B waits behind A
         sock.close()
         thread.join(30)
         status, reply, _ = result[0]
         assert status == 200 and not reply["result"].get("isError"), reply
-        assert reply["result"]["structuredContent"]["family"] == "Apple9", reply
+        assert reply["result"]["structuredContent"] == {"baselines": []}, reply
 
 
 def test_tool_schemas_match_signatures(tmp_path):

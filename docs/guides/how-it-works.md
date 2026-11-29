@@ -2,13 +2,13 @@
 
 **Reader:** people who change the code. Reviewed 2026-11-15.
 
-**In short:** the server is plain Python, speaks two MCP versions at once and runs one tool call at a time on a worker thread, while the transport keeps listening so a recording can be cancelled.
+**In short:** the server is plain Python, speaks two MCP versions at once and runs recordings and other writing tools one at a time on a worker thread and read-only tools on their own, while the transport keeps listening so a recording can be cancelled.
 
 ## Why it is shaped this way
 
 The server has to run on a fresh Mac with nothing but the `python3` macOS ships, so it is standard library only
 ([ADR-0003](../adr/0003-python-3-9-floor.md)). It speaks two MCP eras at once ([ADR-0002](../adr/0002-dual-era-mcp.md)).
-And a recording takes 30 seconds or more, so tool calls run one at a time on a worker thread while the transport
+And a recording takes 30 seconds or more, so recordings run one at a time on a worker thread (read-only tools on reader threads, so they answer meanwhile) while the transport
 keeps reading messages (to cancel, or to answer `tools/list` meanwhile).
 
 Think of it as a small restaurant: the transport is the waiter, `protocol` reads the order, the `worker` is the one
