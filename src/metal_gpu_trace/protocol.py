@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 
-from metal_gpu_trace import logs, paths, project, registry, worker
+from metal_gpu_trace import analysis, logs, paths, project, registry, worker
 
 
 _instructions = None  # set by configure(): the text clients read about how to use the server
@@ -76,9 +76,10 @@ def decorate(result: dict, method: str, era: str, uri: str | None) -> dict:
     _require_configured()
     decorated = {**result, "resultType": "complete",
                  "_meta": {**(result.get("_meta") or {}), META_SERVER: {"name": "metal-trace", "version": _version}}}
-    if method in CACHED or (method == "resources/read" and not str(uri).startswith(RUNS_URI)):
+    if method in CACHED or (method == "resources/read" and not str(uri).startswith(RUNS_URI)
+                            and uri not in registry.LIVE_RESOURCES):
         decorated.update(ttlMs=CACHE_HOUR_MS, cacheScope="public")
-    elif method == "resources/read":  # a recording's summary can be rewritten
+    elif method == "resources/read":  # a recording's summary can be rewritten; the live resources change with the folder
         decorated.update(ttlMs=0, cacheScope="private")
     return decorated
 
@@ -132,7 +133,8 @@ def handle(message):
             except paths.ToolError as error:  # a wrong project file: say so rather than read ./perf-runs
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(error)}}
             try:
-                text = paths.read_text(paths.run_path(uri[len(RUNS_URI):]))
+                run = uri[len(RUNS_URI):]
+                text = paths.read_text(paths.run_path(analysis.resolve_run(run) if run == "latest" else run))
             except (paths.ToolError, OSError, ValueError):
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": missing, "message": "Resource not found",
                                                                "data": {"uri": uri}}}
@@ -141,8 +143,11 @@ def handle(message):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": missing, "message": "Resource not found",
                                                            "data": {"uri": uri}}}
         else:
-            result = {"contents": [{"uri": uri, "mimeType": "application/json",
-                                    "text": json.dumps(registry.RESOURCES[uri][2](), ensure_ascii=False)}]}
+            try:
+                text = json.dumps(registry.RESOURCES[uri][2](), ensure_ascii=False)
+            except paths.ToolError as error:  # a wrong project file, say
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(error)}}
+            result = {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]}
     elif method == "tools/list":
         result = {"tools": [{"name": n, "title": hints["title"], "description": inspect.cleandoc(f.__doc__),
                              "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": registry.FIELDS}}

@@ -31,7 +31,7 @@ What `tools/list` builds from a row (`protocol.py::handle`):
 
 ## Resources and prompts
 
-- **Resources** (`RESOURCES`, `registry.py:12-15`): one for all GPU families and one per family in `data/apple-gpu-families.json`, read-only JSON; five in the recorded `resources/list` ([E9](./evidence.md#e9-what-the-server-answers-as-the-tests-recorded-it)). Recordings are served differently: `metal-trace://runs/<run>` is a template (`resources/templates/list`) that `protocol.handle` serves by reading the summary (`protocol.py::handle`).
+- **Resources** (`RESOURCES`, `registry.py:12-15`): one for all GPU families and one per family in `data/apple-gpu-families.json`, read-only JSON, and three that change as recordings are made (`metal-trace://runs/latest`, `metal-trace://project`, `metal-trace://workloads`, never cached); eight in the recorded `resources/list` ([E9](./evidence.md#e9-what-the-server-answers-as-the-tests-recorded-it)). Recordings are served differently: `metal-trace://runs/<run>` is a template (`resources/templates/list`) that `protocol.handle` serves by reading the summary (`protocol.py::handle`).
 - **Prompts** (`PROMPTS`, `registry.py::PROMPTS`): `compare-layer`, `diagnose-stutter`, `bisect-regression`. Each `render` builds text for the agent; the server runs nothing, and `prompts/list` leaves `render` out (`protocol.py::handle`). `prompts/get` drops every argument that is empty or fails `paths.name_ok` before `render` (`protocol.py::handle`).
 
 ## What pins the registry

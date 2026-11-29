@@ -1723,6 +1723,24 @@
      "mimeType": "application/json",
      "name": "Apple10 GPU family",
      "uri": "metal-trace://gpu-families/apple10"
+    },
+    {
+     "description": "The saved summary of the newest recording in the runs folder",
+     "mimeType": "application/json",
+     "name": "Newest recording",
+     "uri": "metal-trace://runs/latest"
+    },
+    {
+     "description": "What project_info says: the active project and its recordings folder",
+     "mimeType": "application/json",
+     "name": "Active project",
+     "uri": "metal-trace://project"
+    },
+    {
+     "description": "What workload_list says: the test programs and whether each is downloaded",
+     "mimeType": "application/json",
+     "name": "Test programs",
+     "uri": "metal-trace://workloads"
     }
    ]
   }

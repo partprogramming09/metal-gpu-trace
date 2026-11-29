@@ -143,7 +143,7 @@ def test_server(tmp_path):
     m1 = replies[9]["result"]["structuredContent"]
     assert m1["family"] == "Apple7" and m1["limits"]["mesh_grid_threadgroups"] == 1024, m1
     assert replies[10]["result"]["isError"] and "Apple7" in replies[10]["result"]["content"][0]["text"]
-    assert len(replies[11]["result"]["resources"]) == 5
+    assert len(replies[11]["result"]["resources"]) == 8
     apple9 = json.loads(replies[12]["result"]["contents"][0]["text"])
     assert apple9["family"] == "Apple9" and apple9["sources"]["feature_set_tables"].startswith("https://"), apple9
     assert replies[13]["error"]["code"] == -32002
@@ -647,7 +647,8 @@ def test_modern_result_fields(tmp_path):
         cases = [("tools/list", {}, 3600000, "public"), ("prompts/list", {}, 3600000, "public"),
                  ("resources/list", {}, 3600000, "public"), ("resources/templates/list", {}, 3600000, "public"),
                  ("resources/read", {"uri": "metal-trace://runs/r1_x"}, 0, "private"),
-                 ("resources/read", {"uri": "metal-trace://gpu-families"}, 3600000, "public")]
+                 ("resources/read", {"uri": "metal-trace://gpu-families"}, 3600000, "public"),
+                 ("resources/read", {"uri": "metal-trace://runs/latest"}, 0, "private")]
         for method, params, ttl, scope in cases:
             result = protocol.handle(modern(method, params))["result"]
             assert (result["ttlMs"], result["cacheScope"]) == (ttl, scope), (method, params, result.keys())
@@ -662,6 +663,59 @@ def test_modern_result_fields(tmp_path):
         old = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": gone})
         assert old["error"]["code"] == -32002
         assert protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"].keys() == {"tools"}
+    finally:
+        config.OUT = saved
+
+def test_live_resources_and_resource_links(tmp_path):
+    """runs/latest, project and workloads read like the other resources (not cached: they change), runs/latest is the
+    newest summary, and perf_runs and perf_record add resource_link blocks after their text."""
+    import json as _json
+    from metal_gpu_trace import config, protocol, recording, registry, worker
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        uris = [r["uri"] for r in protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})["result"]["resources"]]
+        for uri in registry.LIVE_RESOURCES:
+            assert uri in uris, uri
+        gone = protocol.handle(modern("resources/read", {"uri": "metal-trace://runs/latest"}))
+        assert gone["error"]["code"] == -32602, "no recording yet: not found"
+        for age, name in enumerate(("old_1", "new_2")):
+            (tmp_path / f"{name}.json").write_text(_json.dumps({"label": name, "gpu": {"frames": 100}}))
+            os.utime(tmp_path / f"{name}.json", (1_700_000_000 + age,) * 2)
+        for uri in registry.LIVE_RESOURCES:
+            result = protocol.handle(modern("resources/read", {"uri": uri}))["result"]
+            assert (result["ttlMs"], result["cacheScope"]) == (0, "private"), uri
+            assert result["contents"][0]["uri"] == uri and result["contents"][0]["mimeType"] == "application/json"
+        latest = protocol.handle({"jsonrpc": "2.0", "id": 2, "method": "resources/read",
+                                  "params": {"uri": "metal-trace://runs/latest"}})["result"]["contents"][0]["text"]
+        assert _json.loads(latest)["label"] == "new_2", latest
+        project = protocol.handle({"jsonrpc": "2.0", "id": 3, "method": "resources/read",
+                                   "params": {"uri": "metal-trace://project"}})["result"]["contents"][0]["text"]
+        assert "runs" in _json.loads(project) and str(tmp_path) not in project
+        assert "workloads" in _json.loads(protocol.handle({"jsonrpc": "2.0", "id": 4, "method": "resources/read",
+                      "params": {"uri": "metal-trace://workloads"}})["result"]["contents"][0]["text"])
+        # perf_runs: its text first (unchanged), then one link per listed run
+        runs = worker.call("perf_runs", {})
+        assert runs["content"][0]["type"] == "text" and _json.loads(runs["content"][0]["text"]) == runs["structuredContent"]
+        links = runs["content"][1:]
+        assert [(c["type"], c["uri"]) for c in links] == [("resource_link", "metal-trace://runs/new_2"),
+                                                          ("resource_link", "metal-trace://runs/old_1")], links
+        assert len(worker.call("perf_runs", {"fields": ["run"]})["content"]) == 3, "a cut page still links"
+        assert len(worker.call("perf_runs", {"limit": 1})["content"]) == 2
+        # perf_record: the run it saved; a failed record adds nothing
+        original = registry.TOOLS["perf_record"]
+        registry.TOOLS["perf_record"] = (lambda label: (setattr(recording.RUN, "last_run", "rec_3"), {"label": label})[1],
+                                         original[1], original[2])
+        try:
+            done = worker.call("perf_record", {"label": "rec"})
+            assert [c["type"] for c in done["content"]] == ["text", "resource_link"]
+            assert done["content"][1]["uri"] == "metal-trace://runs/rec_3", done
+            recording.RUN.last_run = "stale"
+            failed = worker.call("perf_record", {})  # missing label: refused before it runs
+            assert failed["isError"] and len(failed["content"]) == 1, failed
+        finally:
+            registry.TOOLS["perf_record"] = original
+            recording.RUN.last_run = None
     finally:
         config.OUT = saved
 

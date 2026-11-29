@@ -12,10 +12,40 @@ FIELDS = {"type": "array", "items": {"type": "string"},
 PAGED_TOOLS = ("perf_runs", "trace_query", "capture_records")  # the tools that return page()
 
 
+RUN_URI = "metal-trace://runs/"
+LIVE_RESOURCES = ("metal-trace://runs/latest", "metal-trace://project", "metal-trace://workloads")  # change as recordings are made
+
+
+def run_link(run):
+    """Returns the resource_link content block that points at the saved summary of `run`."""
+    return {"type": "resource_link", "uri": f"{RUN_URI}{run}", "name": run, "mimeType": "application/json",
+            "description": "the saved summary of this recording"}
+
+
+def links_of_record(value):
+    """Returns the links of what perf_record just saved: its run."""
+    run = getattr(recording.RUN, "last_run", None)
+    return [run_link(run)] if run else []
+
+
+def links_of_runs(value):
+    """Returns the links of the first 20 runs a perf_runs page lists."""
+    return [run_link(row["run"]) for row in value.get("rows", [])[:20]]
+
+
+LINKS = {"perf_record": links_of_record, "perf_runs": links_of_runs}  # tool -> the resource_link blocks added after its text
+
+
 RESOURCES = {"metal-trace://gpu-families": ("Apple GPU families", config.FAMILIES["about"], lambda: config.FAMILIES)} | {
     f"metal-trace://gpu-families/{key.lower()}": (f"{key} GPU family", f"Apple's published facts for {key}",
                                                   lambda key=key: traces.tool_gpu_family(key))
-    for key in config.FAMILIES["families"]}
+    for key in config.FAMILIES["families"]} | {
+    "metal-trace://runs/latest": ("Newest recording", "The saved summary of the newest recording in the runs folder",
+                                  lambda: analysis.latest_summary()),
+    "metal-trace://project": ("Active project", "What project_info says: the active project and its recordings folder",
+                              project.tool_project_info),
+    "metal-trace://workloads": ("Test programs", "What workload_list says: the test programs and whether each is downloaded",
+                                workloads.tool_workload_list)}
 
 S, I = {"type": "string"}, {"type": "integer"}
 RUN = {**S, "description": "a run name from perf_runs, latest or prev"}

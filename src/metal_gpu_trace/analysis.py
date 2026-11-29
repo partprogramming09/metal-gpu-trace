@@ -66,6 +66,12 @@ def resolve_run(name):
     return found[index].stem
 
 
+def latest_summary():
+    """Returns the saved summary of the newest recording, for the metal-trace://runs/latest resource."""
+    run = resolve_run("latest")
+    return paths.read_object(paths.run_path(run), f"{run}.json")
+
+
 def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_frames=None, only_clean=False):
     """Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer
     each ran on; project names the project they belong to. The filters join by AND."""

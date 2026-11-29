@@ -438,6 +438,7 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None):
         if removed["removed"]:
             summary["retention"] = removed
     paths.write_file(json_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    RUN.last_run = json_path.stem  # perf_record's reply links to it
     return summary
 
 

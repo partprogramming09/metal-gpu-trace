@@ -226,6 +226,7 @@ def call(name, arguments, request_id=None, token=None):
     started = time.monotonic()
     own = getattr(CURRENT, "event", None)
     recording.RUN.cancel = own or (CALLS.setdefault(request_id, threading.Event()) if request_id is not None else None)
+    recording.RUN.last_run = None
     recording.RUN.progress = None if token is None else lambda done, total, message: request_id in CANCELLED or _send(
         {"jsonrpc": "2.0", "method": "notifications/progress",
          "params": {"progressToken": token, "progress": done, "total": total, "message": message}})
@@ -245,6 +246,7 @@ def call(name, arguments, request_id=None, token=None):
         value = registry.TOOLS[name][0](**arguments)
         if not isinstance(value, dict):
             raise RuntimeError(f"{name} returned {type(value).__name__}, not an object")
+        links = registry.LINKS[name](value) if name in registry.LINKS else []  # from the whole result, before `fields` cuts it
         missing = []
         if fields:  # before the size limit, so a big answer is cut to size instead of refused
             value, missing = cut(value, fields, name in registry.PAGED_TOOLS)
@@ -252,6 +254,7 @@ def call(name, arguments, request_id=None, token=None):
         if len(text) > config.MAX_TEXT:
             raise paths.ToolError(f"the result has {len(text)} characters; ask for a smaller page with limit")
         result = {"content": [{"type": "text", "text": text}], "structuredContent": value}
+        result["content"] += links  # after the text: a client that does not know resource_link reads the text alone
         if missing:
             result["_meta"] = {"fields_missing": missing}
     except (paths.ToolError, FileNotFoundError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
