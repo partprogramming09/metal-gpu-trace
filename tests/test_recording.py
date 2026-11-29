@@ -918,6 +918,8 @@ def test_daemon_candidates():
         assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe")]
         os.environ["METAL_TRACE_HW_DAEMON"] = " /opt/hw/daemon "
         assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe"), pathlib.Path("/opt/hw/daemon")]
+        os.environ["METAL_TRACE_HW_DAEMON"] = "daemon.exe"  # relative: ignored, it would run what the working folder holds
+        assert prw.daemon_candidates() == [], prw.daemon_candidates()
         os.environ.pop("METAL_TRACE_HW_DAEMON")
         os.environ["METAL_TRACE_DAEMON_NAMES"] = exe
         assert prw.daemon_candidates() == expected, prw.daemon_candidates()
@@ -1884,3 +1886,14 @@ def test_daemon_names_are_configurable():
         else:
             os.environ["METAL_TRACE_DAEMON_NAMES"] = saved
     assert names == {"other.exe"}, names
+
+
+def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
+    """A hardware report is a few KB: a daemon that prints more than 1 MB is not answering with one."""
+    if sys.platform == "win32":
+        return  # the fake daemon is a shell script
+    from metal_gpu_trace import perf_record_windows as prw
+    exe = tmp_path / "daemon.sh"
+    exe.write_text("#!/bin/sh\nhead -c 1100000 /dev/zero | tr '\\0' 'a'\n")
+    exe.chmod(0o755)
+    assert prw.daemon_info(exe) == (None, "invalid_json")

@@ -9,6 +9,7 @@ import secrets
 import struct
 import subprocess
 import sys
+import unittest
 import tempfile
 import time
 
@@ -61,11 +62,7 @@ def posix_only(reason):
         @functools.wraps(test)
         def wrapper(*args, **kwargs):
             if sys.platform == "win32":
-                try:
-                    import pytest
-                except ImportError:
-                    return None
-                pytest.skip(reason)
+                raise unittest.SkipTest(reason)  # pytest and tests/run.py both read it as a skip
             return test(*args, **kwargs)
         return wrapper
     return mark

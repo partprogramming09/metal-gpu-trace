@@ -214,8 +214,9 @@ def daemon_candidates(daemon_path=None):
     package lives in <clone>/src/metal_gpu_trace)."""
     clone = pathlib.Path(__file__).resolve().parents[2]
     candidates = [pathlib.Path(daemon_path)] if daemon_path is not None else []
-    if os.environ.get("METAL_TRACE_HW_DAEMON", "").strip():
-        candidates.append(pathlib.Path(os.environ["METAL_TRACE_HW_DAEMON"].strip()))
+    named = pathlib.Path(os.environ.get("METAL_TRACE_HW_DAEMON", "").strip() or ".")
+    if os.environ.get("METAL_TRACE_HW_DAEMON", "").strip() and named.is_absolute():  # a relative path would run whatever the working folder holds
+        candidates.append(named)
     for build in (pathlib.Path("..") / "build", pathlib.Path("build"), clone.parent / "build", clone / "build"):
         candidates += [build / name for name in daemon_names()]
     return candidates
@@ -233,6 +234,8 @@ def daemon_info(exe):
         return None, "missing"
     if res.returncode != 0 or not res.stdout.strip():
         return None, "missing"
+    if len(res.stdout) > 1_000_000:  # a hardware report is a few KB; anything this big is not one
+        return None, "invalid_json"
     try:
         data = json.loads(res.stdout)
     except ValueError:
