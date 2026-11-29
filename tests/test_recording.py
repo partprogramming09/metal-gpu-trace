@@ -1944,3 +1944,26 @@ def test_attach_waits_for_the_program(tmp_path):
         assert "cancelled" in str(error), error
     finally:
         recording.RUN.cancel = None
+
+
+def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
+    """Both engines end in finish(), which notes the run it wrote: worker.call turns that into the resource_link of
+    perf_record's reply (a call that records nothing leaves none)."""
+    from metal_gpu_trace import config, recording, registry, worker
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    saved, config.OUT = config.OUT, tmp_path
+    original = registry.TOOLS["perf_record"]
+
+    def record(label):
+        return recording.finish({"gpu": {"frames": 100}}, tmp_path / f"{label}_20260101-000000.json", {"none": "x"}, "light")
+    registry.TOOLS["perf_record"] = (record, original[1], original[2])
+    try:
+        reply = worker.call("perf_record", {"label": "viaengine"})
+        assert [c["type"] for c in reply["content"]] == ["text", "resource_link"], reply
+        assert reply["content"][1]["uri"] == "metal-trace://runs/viaengine_20260101-000000", reply
+        assert (tmp_path / "viaengine_20260101-000000.json").is_file()
+        assert recording.RUN.last_run == "viaengine_20260101-000000"
+    finally:
+        registry.TOOLS["perf_record"] = original
+        recording.RUN.last_run = None
+        config.OUT = saved
