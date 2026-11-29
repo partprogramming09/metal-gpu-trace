@@ -634,3 +634,32 @@ def test_check_records_on_a_busy_gpu(tmp_path):
 def test_the_real_gpu_load_of_this_mac_is_a_percentage_or_unknown():
     load = preflight.perf_report.gpu_load()
     assert load is None or (0 <= load["device_pct"] <= 100 and 1 <= load["samples"] <= 3), load
+
+
+def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
+    """perf_doctor is a read-only tool whose answer holds the same checks as `doctor`, and it names no path."""
+    import contextlib
+    import io
+    from metal_gpu_trace import cli, registry, worker
+    assert registry.TOOLS["perf_doctor"][2]["readOnlyHint"] is True
+    saved = os.environ.get("PERF_MIN_FREE_GB"), config.OUT
+    os.environ["PERF_MIN_FREE_GB"], config.OUT = "999999999", tmp_path / "runs"
+    try:
+        result = worker.call("perf_doctor", {})
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            code = cli.doctor([])
+    finally:
+        if saved[0] is None:
+            os.environ.pop("PERF_MIN_FREE_GB")
+        else:
+            os.environ["PERF_MIN_FREE_GB"] = saved[0]
+        config.OUT = saved[1]
+    report = result["structuredContent"]
+    assert not result.get("isError") and report["ok"] is False and code == 2, (result, code)
+    lines = printed.getvalue().splitlines()
+    for item in report["checks"]:
+        assert any(line.split()[:2] == [item["status"], item["name"]] or line.startswith(f"{item['status']:<8} {item['name']}")
+                   for line in lines), (item, lines)
+    assert any(c["name"].startswith("disk") and c["status"] == "missing" for c in report["checks"]), report
+    assert str(tmp_path) not in result["content"][0]["text"], "a report is shared: it names no path"

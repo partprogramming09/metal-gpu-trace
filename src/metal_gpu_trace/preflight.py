@@ -226,6 +226,11 @@ def recording_running(alive=None):
     return lock_owner_alive(process_alive if alive is None else alive)
 
 
+def tool_perf_doctor():
+    """Says what a recording needs here and what is missing, with its fix: what `doctor` prints."""
+    return environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
+
+
 def check(*, wine, command, seconds, environ=None, read=perf_report.read_command, alive=None):
     """Raises ToolError, with what to do, at the first thing that would make a recording fail: the Wine directory or the
     native program, `xctrace`, free disk (here and in the temporary folder), a locked screen (METAL_TRACE_ALLOW_LOCKED=1

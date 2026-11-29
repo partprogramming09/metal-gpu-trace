@@ -635,6 +635,33 @@
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "Check the recording setup"
+     },
+     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "name": "perf_doctor",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Check the recording setup"
+    },
+    {
+     "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "Show the active project"
      },
      "description": "Says which project is active: its name, baseline and format, the folder its recordings go to and\nwhere that folder comes from (the project file, METAL_TRACE_OUT or the default ./perf-runs). Without a project\nfile, project and baseline are null.",
@@ -2514,6 +2541,33 @@
       "type": "object"
      },
      "title": "Record a running program"
+    },
+    {
+     "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Check the recording setup"
+     },
+     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "name": "perf_doctor",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Check the recording setup"
     },
     {
      "annotations": {

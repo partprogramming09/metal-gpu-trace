@@ -8,6 +8,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Added
 
 - ⏱️ Reads without waiting and less friction for the agent. `perf_compare`, `perf_diagnose`, `perf_gate` and `perf_check` take `latest` (the newest recording) and `prev` (the one before) wherever they take a run, and say so clearly when the folder has fewer; `perf_runs` filters by `prefix`, `layer`, `tier`, `min_frames` and `only_clean` (no `noisy_environment`, no `unpresented`); `perf_attach` takes `wait_s` (0 to 120) to wait for a program that is still starting.
+- 🩺 `perf_doctor` is a read-only tool that answers what the `doctor` command prints (what a recording needs here and the exact fix of what is missing), so an agent can check the setup before it records; both share one function.
 
 ### Changed
 

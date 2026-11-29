@@ -110,7 +110,7 @@ def doctor(args):
     except paths.ToolError as error:
         print(f"metal-gpu-trace: {error}", file=sys.stderr)
         return 2
-    report = preflight.environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
+    report = preflight.tool_perf_doctor()
     for item in report["checks"]:
         line = f"{item['status']:<8} {item['name']}"
         if item.get("solution"):
