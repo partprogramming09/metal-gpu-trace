@@ -42,7 +42,7 @@ FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
 RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '_', '-'"},
          "program": {**S, "description": "path of the .exe, or of the macOS binary with wine=native"},
-         "seconds": {**I, "description": "seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine"},
+         "seconds": {**I, "description": "seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
          "workdir": {**S, "description": "directory to start in, default the program's own"},
@@ -54,11 +54,11 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "size": {**S, "description": "with drawstress: window size, such as 1920x1080"},
          "memory": {"type": "boolean", "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)"},
          "env": {**S, "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
-         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it"},
+         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it"},
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
          "tier": {**S, "enum": list(recording.TIERS),
-                  "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override"},
+                  "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier"},
          "fingerprint_paths": FILES}
 
 # the experiment tools take perf_record's arguments: the full text is in perf_record, the same list holds it

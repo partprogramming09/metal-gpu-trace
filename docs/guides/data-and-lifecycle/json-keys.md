@@ -85,6 +85,6 @@ The pacing keys in `gpu` come from `frame_pacing` (`perf_report_frames.py::frame
 
 `finish` replaces `layer` with the one `record_run` computed (`recording.py::finish`, `recording.py::record_run`): for a native Windows run `native Metal, no translation layer` (`recording.py::layer_of`) instead of the engine's `native Windows`; `layer_label` calls both `native`, so no reader notices (confirmed by the code, not reproduced).
 
-## Results imported from VegaFlow (`import-bench`)
+## Results imported from `bench.ps1` (`import-bench`)
 
-`metal-gpu-trace import-bench FILE.json...` (`bench_import.py::from_json`) writes a summary from a `bench.ps1` result. Only `gpu.frame_jitter_ms` is filled (`gpu.source` is `vegaflow-bench-json`); the other pacing keys are `null` because VegaFlow's FPS, 1 % low and hitches use other formulas. Its own numbers sit in `vegaflow_bench` under their original names (`avg_fps`, `fps_1pct_low`, `present_mode`, `clean`, `errors`, ...). `clean` says whether the present mode held; it is not `noisy_environment`. `skip_s` does not work on these runs: there is no per-frame file.
+`metal-gpu-trace import-bench FILE.json...` (`bench_import.py::from_json`) writes a summary from a `bench.ps1` result. Only `gpu.frame_jitter_ms` is filled (`gpu.source` is `vegaflow-bench-json`); the other pacing keys are `null` because `bench.ps1`'s FPS, 1 % low and hitches use other formulas. Its own numbers sit in `vegaflow_bench` under their original names (`avg_fps`, `fps_1pct_low`, `present_mode`, `clean`, `errors`, ...). `clean` says whether the present mode held; it is not `noisy_environment`. `skip_s` does not work on these runs: there is no per-frame file.

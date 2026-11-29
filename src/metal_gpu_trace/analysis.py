@@ -425,7 +425,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.append("Lower the internal render resolution, the post-processing quality or the heavy shaders.")
     elif bottleneck == "CPU_SUBMISSION_BOUND":
         if s.get("template") == "Windows Native Trace":
-            recommendations.append("Set FlipQueueSize=3 in the AMD or DirectX driver to smooth out the CPU's submission.")
+            recommendations.append("Reduce how many frames the CPU queues ahead of the GPU (the driver's or the game's pre-render queue) to smooth out the submission.")
         recommendations.append("Merge draw calls with instancing, or reduce geometry complexity and dynamic objects.")
     elif bottleneck == "MEMORY_PRESSURE_SUSPECTED":
         recommendations.append("Hypothesis (bandwidth is not measured): lower the shadow resolution from 2048 to 1024 to ease the UMA bus.")

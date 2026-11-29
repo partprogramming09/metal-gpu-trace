@@ -37,7 +37,7 @@ def test_diagnose(tmp_path):
         got = analysis.tool_perf_diagnose("cpu")
         assert got["bottleneck"] == "CPU_SUBMISSION_BOUND" and got["hitches"]["count"] == 3, got
         assert any("shader compiler" in r for r in got["recommendations"]), got
-        assert not any("FlipQueueSize" in r for r in got["recommendations"]), got
+        assert not any("queues ahead" in r for r in got["recommendations"]), got
         for hz, fps, p50, p95, label in ((60, 60.1, 16.6, 17.2, "DISPLAY_SYNCED"), (120, 119.9, 8.33, 8.9, "DISPLAY_SYNCED"),
                                          (None, 60.1, 16.6, 25.0,"CPU_SUBMISSION_BOUND"),
                                          (None, 45.0, 22.2, 22.8, "CPU_SUBMISSION_BOUND")):
@@ -48,7 +48,7 @@ def test_diagnose(tmp_path):
             got = analysis.tool_perf_diagnose("vs")
             assert got["bottleneck"] == label and got["display_synced_hz"] == hz, (fps, got["bottleneck"])
             advice = " ".join(got["recommendations"])
-            assert ("instancing" in advice or "FlipQueueSize" in advice) == (label == "CPU_SUBMISSION_BOUND"), got
+            assert ("instancing" in advice or "queues ahead" in advice) == (label == "CPU_SUBMISSION_BOUND"), got
         # too many short encoders lowers the CPU threshold to 0.20; at 60 Hz that idle is still the display's wait
         for idle, fps, p95, label in ((0.22, 60.1, 17.2, "DISPLAY_SYNCED"), (0.22, 60.1, 25.0, "CPU_SUBMISSION_BOUND"),
                                       (0.19, 60.1, 17.2, "BALANCED")):
@@ -89,7 +89,7 @@ def test_diagnose(tmp_path):
         (tmp_path / "nospill.json").write_text(json.dumps({**no_spans, "shader_spills": {"events": 0}}))
         assert not any("spill" in r for r in analysis.tool_perf_diagnose("nospill")["recommendations"])
         (tmp_path / "winbusy.json").write_text(json.dumps({**busy, "template": "Windows Native Trace"}))
-        assert any("FlipQueueSize" in r for r in analysis.tool_perf_diagnose("winbusy")["recommendations"])
+        assert any("queues ahead" in r for r in analysis.tool_perf_diagnose("winbusy")["recommendations"])
         assert not analysis.tool_perf_diagnose("new", min_encoders=8)["too_many_short_encoders"]
         for run, kwargs, words in (("old", {}, "record it again"), ("new", {"short_us": 30}, "short_us is one of")):
             try:

@@ -8,6 +8,7 @@ import inspect
 import pathlib
 import sys
 import tempfile
+import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 SKIP = {"test_perf_record_windows"}
@@ -21,11 +22,17 @@ def tests_of(module):
 
 
 def run(test):
-    if inspect.signature(test).parameters:
-        with tempfile.TemporaryDirectory() as tmp:
-            test(pathlib.Path(tmp).resolve())
-    else:
-        test()
+    """Runs one test; returns False when it skipped itself (unittest.SkipTest, as support.posix_only raises on Windows)."""
+    try:
+        if inspect.signature(test).parameters:
+            with tempfile.TemporaryDirectory() as tmp:
+                test(pathlib.Path(tmp).resolve())
+        else:
+            test()
+    except unittest.SkipTest as skip:
+        print(f"skipped {test.__name__}: {skip}")
+        return False
+    return True
 
 
 def main(names):
@@ -35,8 +42,7 @@ def main(names):
     count = 0
     for name in names:
         for test in tests_of(importlib.import_module(name)):
-            run(test)
-            count += 1
+            count += run(test)
     print(f"{count} tests ok")
     print("ok")
 

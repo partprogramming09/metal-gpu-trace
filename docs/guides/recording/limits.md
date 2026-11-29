@@ -21,4 +21,4 @@ is in the code and how sure we are; none is fixed by this guide.
 | 11 | The DWM source measures the whole desktop's compositor, not the program | `perf_record_windows.py::sample_dwm_frame_times`, `perf_record_windows.py::record_windows` | Confirmed |
 | 12 | The cache of test programs has no cleanup | `workloads.py::tool_workload_fetch` | See the [data guide](../data-and-lifecycle/cache-and-lock.md#the-cache-is-not-the-recordings) |
 | 13 | How long Wine's start-up takes, and so whether 30 s is the right number, is not measured here | `metal_trace_mcp.py::INSTRUCTIONS` | Not reproduced |
-| 14 | What VegaFlow is was not documented in the guides | `perf_record_windows.py` (`collect_device_info`) | Resolved in Unreleased: see [the Windows engine](./windows-engine.md#hardware-facts-for-the-device-block) |
+| 14 | The hardware daemon contract was not documented in the guides | `perf_record_windows.py` (`collect_device_info`) | Resolved in Unreleased: see [the Windows engine](./windows-engine.md#hardware-facts-for-the-device-block) |

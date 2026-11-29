@@ -33,7 +33,7 @@ You ask your AI agent: "Record my app for 30 seconds, then tell me its FPS and h
 
 ## What to know before touching it
 - Summaries are shared: no machine name, UUID or absolute path may appear in them or in the repository.
-- Standard library only, Python 3.9 or newer; scripts run with `python3 -I`.
+- Python 3.11 or newer, standard library first; scripts run with `python3 -I`.
 - One recording at a time; under Wine record 30 s or more; compare recordings of 100 frames or more.
 - A locked Mac session leaves native windows unpaced: record unlocked.
 

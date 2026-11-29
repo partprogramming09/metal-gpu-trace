@@ -41,6 +41,25 @@ def test_disk_guard(tmp_path):
     assert default.returncode != 0, "a missing TMPDIR volume must not pass the guard"
 
 @macos_only
+def test_the_script_refuses_a_python_below_3_11_with_the_uvx_fix(tmp_path):
+    """perf_record.sh summarises with METAL_TRACE_PYTHON (the Python running the server), never the system's python3,
+    which is 3.9 on a Mac; a Python below 3.11, or none, ends the script at once, before any lock or recording, with a
+    sentence that says how to fix it and no traceback."""
+    old = tmp_path / "python-old"
+    old.write_text("#!/bin/sh\nexit 1\n")  # what `python -c 'sys.exit(sys.version_info < (3, 11))'` does on 3.9
+    old.chmod(0o755)
+    for chosen in (str(old), str(tmp_path / "no-such-python")):
+        env = {**os.environ, "PERF_OUT": str(tmp_path), "PERF_LOCK": str(tmp_path / ".recording"), "METAL_TRACE_PYTHON": chosen}
+        proc = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "g", "30", "native", "-", "-", sys.executable], env=env,
+                              capture_output=True, text=True, timeout=60)
+        assert proc.returncode == 2 and "uvx metal-gpu-trace" in proc.stderr and "Python 3.11" in proc.stderr, proc
+        assert "Traceback" not in proc.stderr and not (tmp_path / ".recording").exists(), proc
+    ok = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "bad label!", "30", "native", "-", "-", sys.executable],
+                        env={**os.environ, "PERF_OUT": str(tmp_path), "METAL_TRACE_PYTHON": sys.executable},
+                        capture_output=True, text=True, timeout=60)
+    assert ok.returncode == 2 and "label may hold only" in ok.stderr, ok  # a supported Python passes this check
+
+@macos_only
 def test_attach_by_name_never_picks_the_process_that_called_it(tmp_path):
     """The caller's own command line may hold the program's name (python -c "...Game.exe..."): the script must not attach to it."""
     # the name is unique per run: a second suite's caller holds this same sentence in its command line, and the script
@@ -887,19 +906,28 @@ def test_workload_example(tmp_path):
 
 
 def test_daemon_candidates():
-    """The Windows recorder looks for vegaflow_daemon.exe in build/ beside the clone and beside its parent, wherever
-    the server was started from (the paths it used before the code moved into src/)."""
+    """The Windows recorder looks for no daemon by default; METAL_TRACE_HW_DAEMON names one by path, and the names in
+    METAL_TRACE_DAEMON_NAMES are searched in build/ beside the clone and beside its parent."""
     from metal_gpu_trace import perf_record_windows as prw
-    exe = "vegaflow_daemon.exe"
+    exe = "hw_daemon.exe"
     expected = [pathlib.Path("..") / "build" / exe, pathlib.Path("build") / exe, ROOT.parent / "build" / exe,
                 ROOT / "build" / exe]
-    saved = os.environ.pop("METAL_TRACE_DAEMON_NAMES", None)  # a name set in the environment would add candidates
+    saved = {k: os.environ.pop(k, None) for k in ("METAL_TRACE_DAEMON_NAMES", "METAL_TRACE_HW_DAEMON")}
     try:
+        assert prw.daemon_candidates() == [], prw.daemon_candidates()
+        assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe")]
+        os.environ["METAL_TRACE_HW_DAEMON"] = " /opt/hw/daemon "
+        assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe"), pathlib.Path("/opt/hw/daemon")]
+        os.environ["METAL_TRACE_HW_DAEMON"] = "daemon.exe"  # relative: ignored, it would run what the working folder holds
+        assert prw.daemon_candidates() == [], prw.daemon_candidates()
+        os.environ.pop("METAL_TRACE_HW_DAEMON")
+        os.environ["METAL_TRACE_DAEMON_NAMES"] = exe
         assert prw.daemon_candidates() == expected, prw.daemon_candidates()
-        assert prw.daemon_candidates("x.exe")[0] == pathlib.Path("x.exe")
     finally:
-        if saved is not None:
-            os.environ["METAL_TRACE_DAEMON_NAMES"] = saved
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
 
 
 def test_record_new_summary(tmp_path):
@@ -1019,7 +1047,7 @@ def test_keep_runs_after_a_recording_keeps_baselines_and_panel_layout(tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     (stubs / "xcrun").write_text("#!/bin/zsh\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n")
-    (stubs / "python3").write_text('#!/bin/zsh\nwhile [[ $1 != --label ]]; do shift; done\necho "{}" > $4/$2.json\n')
+    (stubs / "python3").write_text('#!/bin/zsh\n[[ $2 == -c ]] && exit 0  # the version probe\nwhile [[ $1 != --label ]]; do shift; done\necho "{}" > $4/$2.json\n')
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     program = unique_program(tmp_path, "kept")
@@ -1424,7 +1452,7 @@ def run_stub_recording(tmp_path, **record_options):
     out.mkdir()
     (package / "perf_record.sh").write_text(
         '#!/bin/zsh\nprint -r -- \'{"gpu": {"intervals": 1}, "seen": {"memory": "\'${PERF_MEMORY-unset}\'", '
-        '"instruments": "\'${PERF_INSTRUMENTS-unset}\'", "keep": "\'${KEEP_TRACE-unset}\'"}}\' > "$PERF_OUT/${1}_1.json"\n')
+        '"instruments": "\'${PERF_INSTRUMENTS-unset}\'", "keep": "\'${KEEP_TRACE-unset}\'", "python": "\'${METAL_TRACE_PYTHON-unset}\'"}}\' > "$PERF_OUT/${1}_1.json"\n')
     saved_env = {k: os.environ.pop(k, None) for k in ("PERF_MEMORY", "PERF_INSTRUMENTS", "KEEP_TRACE")}
     saved = config.PACKAGE_DIR, config.OUT, config.MAX_DISK_MB
     config.PACKAGE_DIR, config.OUT, config.MAX_DISK_MB = package, out, None
@@ -1439,21 +1467,23 @@ def run_stub_recording(tmp_path, **record_options):
 @macos_only
 def test_light_sets_no_memory_env(tmp_path):
     summary = run_stub_recording(tmp_path, memory=False, counters=False, keep_trace=False, tier="light")
-    assert summary["seen"] == {"memory": "0", "instruments": "unset", "keep": "unset"}, summary["seen"]
+    assert summary["seen"] == {"memory": "0", "instruments": "unset", "keep": "unset", "python": sys.executable}, summary["seen"]
     assert summary["tier"] == "light"
 
 
 @macos_only
 def test_deep_sets_counters_and_keep_trace(tmp_path):
     summary = run_stub_recording(tmp_path, memory=True, counters=True, keep_trace=True, tier="deep")
-    assert summary["seen"] == {"memory": "unset", "instruments": "Metal GPU Counters", "keep": "1"}, summary["seen"]
+    assert summary["seen"] == {"memory": "unset", "instruments": "Metal GPU Counters", "keep": "1",
+                               "python": sys.executable}, summary["seen"]
     assert summary["tier"] == "deep"
 
 
 @macos_only
 def test_standard_sets_nothing_extra(tmp_path):
     summary = run_stub_recording(tmp_path, tier="standard")
-    assert summary["seen"] == {"memory": "unset", "instruments": "unset", "keep": "unset"} and summary["tier"] == "standard"
+    assert summary["seen"] == {"memory": "unset", "instruments": "unset", "keep": "unset",
+                               "python": sys.executable} and summary["tier"] == "standard"
 
 
 def test_baseline_record_passes_tier(tmp_path):
@@ -1742,10 +1772,10 @@ def test_daemon_architecture_empty_or_null_is_an_absent_key():
                     {"cpu": None, "gpu": None, "ram": None}, {"cpu": [], "gpu": "x", "ram": 3},
                     {"cpu_architecture": 5, "gpu_architecture": {"a": 1}}, {}):
         device = {"platform": "Windows"}
-        prw._enrich_device_with_vegaflow(device, payload)
+        prw._enrich_device_with_hw_daemon(device, payload)
         assert device == {"platform": "Windows"}, (payload, device)
     device = {}
-    prw._enrich_device_with_vegaflow(device, {"cpu_architecture": " Zen 2 ", "gpu_architecture": None,
+    prw._enrich_device_with_hw_daemon(device, {"cpu_architecture": " Zen 2 ", "gpu_architecture": None,
                                               "gpu": {"adapter_name": "AMD (Vega 6 / GCN 5.0)"}})
     assert device == {"cpu_architecture": "Zen 2", "gpu_architecture": "Vega 6 / GCN 5.0"}, device
 
@@ -1790,10 +1820,10 @@ def test_daemon_bus_width_must_be_a_positive_number():
     from metal_gpu_trace import perf_record_windows as prw
     for bad in (True, "   ", "None", {"a": 1}, 0, -64, None):
         device = {}
-        prw._enrich_device_with_vegaflow(device, {"ram": {"memory_bus_width_bits": bad}})
+        prw._enrich_device_with_hw_daemon(device, {"ram": {"memory_bus_width_bits": bad}})
         assert device == {}, (bad, device)
     device = {}
-    prw._enrich_device_with_vegaflow(device, {"ram": {"memory_bus_width_bits": 128}})
+    prw._enrich_device_with_hw_daemon(device, {"ram": {"memory_bus_width_bits": 128}})
     assert device == {"gpu_architecture": "bus 128-bit"}, device
 
 
@@ -1812,7 +1842,7 @@ def test_daemon_that_does_not_answer_says_why_without_its_path(tmp_path):
     """`--system-info` that times out, prints no JSON, a JSON that is not an object, nothing, or exits non-zero says
     a short reason in the device block; the daemon's path is never in it."""
     from metal_gpu_trace import perf_record_windows as prw
-    exe = tmp_path / "secret-dir" / "vegaflow_daemon.exe"
+    exe = tmp_path / "secret-dir" / "hw_daemon.exe"
     exe.parent.mkdir()
     exe.write_text("x")
 
@@ -1855,4 +1885,15 @@ def test_daemon_names_are_configurable():
             os.environ.pop("METAL_TRACE_DAEMON_NAMES")
         else:
             os.environ["METAL_TRACE_DAEMON_NAMES"] = saved
-    assert names == {"vegaflow_daemon.exe", "other.exe"}, names
+    assert names == {"other.exe"}, names
+
+
+def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
+    """A hardware report is a few KB: a daemon that prints more than 1 MB is not answering with one."""
+    if sys.platform == "win32":
+        return  # the fake daemon is a shell script
+    from metal_gpu_trace import perf_record_windows as prw
+    exe = tmp_path / "daemon.sh"
+    exe.write_text("#!/bin/sh\nhead -c 1100000 /dev/zero | tr '\\0' 'a'\n")
+    exe.chmod(0o755)
+    assert prw.daemon_info(exe) == (None, "invalid_json")

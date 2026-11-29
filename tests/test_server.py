@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until  # also puts src/ on sys.path
+from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only  # also puts src/ on sys.path
 
 
 def test_perf_panel_is_gone():
@@ -51,6 +51,7 @@ def test_readme_has_plain_words_first():
         assert image in text and (ROOT / "docs" / "guides" / "img" / "readme-flow.png").is_file(), f"{name}: the diagram"
 
 
+@posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
 def test_server(tmp_path):
     """The server answers on stdout with JSON only, pages lists, refuses paths outside its directories and turns
     failures into isError results."""
@@ -1363,14 +1364,15 @@ def test_fields_in_tools_list_and_output_schema(tmp_path):
 
 
 def test_tools_list_stays_short():
-    """tools/list is what every client reads on connect: it stays under 35 800 characters (it was 45 186)."""
+    """tools/list is what every client reads on connect: it stays under 36 200 characters (it was 45 186)."""
     from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     # 45 186 characters before fields; 31 546 with it; 33 072 once trace_query took the tables-file filters (+1 526): a
     # budget, so a new argument has to earn its characters; 33 466 with fingerprint_paths on two tools, 33 652 with
     # perf_sweep's metric (+186); 34 891 with the new
-    # tool screenshots_check (+1 239, about what one tool costs); 35 787 with wine_log_census (+896)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 35800
+    # tool screenshots_check (+1 239, about what one tool costs); 35 787 with wine_log_census (+896); 36 126 with the disk and tier advice moved here from
+    # the server instructions (-807 bytes there, +339 here)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 36200
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
@@ -1403,3 +1405,12 @@ def test_fields_keeps_a_null_value_and_reports_only_missing_paths():
     cut, missing = worker.cut(page, ["a"], paged=True)
     assert cut == {"rows": [{"a": None}, {}], "total": 2}
     assert missing == []
+
+
+def test_instructions_stay_under_3200_bytes_and_keep_the_usage_rules():
+    """Clients read INSTRUCTIONS on connect: it stays under 3 200 bytes and keeps the four rules every run depends on."""
+    from metal_gpu_trace import metal_trace_mcp
+    text = metal_trace_mcp.INSTRUCTIONS
+    assert len(text.encode()) < 3200, len(text.encode())
+    for rule in ("One recording runs at a time", "30 s or more", "100 frames or more", "repeat a run before calling"):
+        assert rule in text, rule

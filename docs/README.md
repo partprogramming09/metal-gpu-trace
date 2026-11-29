@@ -21,12 +21,13 @@ ADR status: proposed · accepted · rejected · superseded by NNNN.
 | [guides/how-it-works.md](guides/how-it-works.md) | How the modules are layered, how one request flows through them, where recordings live and what reads them |
 | [adr/0001-src-layout.md](adr/0001-src-layout.md) | Why the code is a package in `src/` with tests in `tests/` (accepted) |
 | [adr/0002-dual-era-mcp.md](adr/0002-dual-era-mcp.md) | Why the server speaks both MCP eras, and where it deviates (accepted) |
-| [adr/0003-python-3-9-floor.md](adr/0003-python-3-9-floor.md) | Why Python 3.9 is the oldest supported version (accepted) |
+| [adr/0003-python-3-9-floor.md](adr/0003-python-3-9-floor.md) | Why Python 3.9 was the oldest supported version (superseded by 0011) |
+| [adr/0011-python-3-11-floor.md](adr/0011-python-3-11-floor.md) | Why Python 3.11 is the oldest supported version (accepted) |
 | [adr/0004-project-file.md](adr/0004-project-file.md) | Why a metal-gpu-trace.json in each repository picks the recordings folder (accepted) |
 | [adr/0005-remove-the-panel.md](adr/0005-remove-the-panel.md) | Why the HTML panel was removed in 0.25.0 and what stays for old files (accepted) |
 | [adr/0006-compressed-tables-and-disk-quota.md](adr/0006-compressed-tables-and-disk-quota.md) | Why per-frame tables are gzip and the runs folder has a size limit (accepted) |
 | [adr/0007-sqlite-tables-beside-the-compressed-tables.md](adr/0007-sqlite-tables-beside-the-compressed-tables.md) | Why each recording keeps its tables in a SQLite file beside the compressed ones (accepted, amends 0006) |
-| [adr/0008-lift-the-standard-library-only-rule.md](adr/0008-lift-the-standard-library-only-rule.md) | Why a dependency is allowed when it saves work, and the Python 3.9 floor stays (accepted) |
+| [adr/0008-lift-the-standard-library-only-rule.md](adr/0008-lift-the-standard-library-only-rule.md) | Why a dependency is allowed when it saves work, and the Python floor stays (accepted) |
 | [adr/0009-keep-the-trace-uncompressed.md](adr/0009-keep-the-trace-uncompressed.md) | Why the `.trace` is not compressed, measured with the standard library's lzma (accepted) |
 | [adr/0010-stability-policy-and-the-road-to-1-0.md](adr/0010-stability-policy-and-the-road-to-1-0.md) | What counts as the public surface and when 1.0 happens (proposed, not decided) |
 | [evidence/README.md](evidence/README.md) | How each release proves its improvements, and the rule `tests/test_docs.py` checks |

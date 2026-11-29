@@ -168,7 +168,7 @@ def toml_block(command, env):
 
 def merge_toml(path, block, dry_run):
     """Appends the block when the name appears nowhere in the file; otherwise (or when the file is not valid TOML, or
-    would stop being) shows the block and edits nothing. No parser runs on Python 3.9 and 3.10, so the check is the name."""
+    would stop being) shows the block and edits nothing. Without `tomllib` (the package refuses to record below Python 3.11, but `init` and `doctor` still run on an older one to say so) the check is the name."""
     text = path.read_text(encoding="utf-8") if path.exists() else ""
     if NAME in text:
         return f"{path}: {NAME} is already mentioned, not edited; [mcp_servers.{NAME}] should hold:\n{block}"

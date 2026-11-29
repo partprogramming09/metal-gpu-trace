@@ -267,3 +267,20 @@ def test_gate_refuses_bad_arguments(tmp_path):
         assert proc.returncode == 2, (args, proc.returncode, proc.stdout, proc.stderr)
         assert proc.stderr.startswith("usage: metal-gpu-trace gate RUN [--budgets FILE]"), (args, proc.stderr)
         assert not proc.stdout, (args, proc.stdout)
+
+
+def test_doctor_names_a_python_below_3_11_and_the_uvx_command(tmp_path):
+    """doctor on an old interpreter (the Python 3.9 of macOS) prints a `missing  python` line with the uvx fix, exits 2."""
+    import contextlib
+    import io
+    from metal_gpu_trace import cli, preflight
+    saved = preflight.python_problem
+    preflight.python_problem = lambda version=None: saved((3, 9, 6))
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            code = cli.doctor([])
+    finally:
+        preflight.python_problem = saved
+    first = out.getvalue().splitlines()[0]
+    assert code == 2 and first.startswith("missing  python:") and "uvx metal-gpu-trace" in first and "3.9.6" in first, out.getvalue()

@@ -23,7 +23,7 @@ Commands:
   doctor                  say what a recording needs that is missing here
   runs [--limit N]        list the recordings, newest first
   compare A B             compare two recordings, A the reference and B after the change (--markdown for a table)
-  import-bench FILE...    read VegaFlow bench.ps1 results as recordings (only the jitter compares)
+  import-bench FILE...    read bench.ps1 results as recordings (only the jitter compares)
   --version               print the version
   --help, -h              print this help
 """

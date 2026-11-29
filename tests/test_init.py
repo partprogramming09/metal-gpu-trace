@@ -7,7 +7,7 @@ import subprocess
 import sys
 import types
 
-from support import ROOT  # noqa: F401  (puts src/ on sys.path)
+from support import ROOT, posix_only  # noqa: F401  (puts src/ on sys.path)
 from metal_gpu_trace import init
 
 
@@ -44,7 +44,7 @@ def test_desktop_writes_absolute_paths_with_spaces(tmp_path):
     code, home, uvx = go(tmp_path, "--client", "claude-desktop")
     data = json.loads(home.joinpath(*DESKTOP).read_text())
     entry = data["mcpServers"]["metal-trace"]
-    assert code == 0 and entry["command"] == str(uvx) and " " in entry["command"]
+    assert code == 0 and os.path.normcase(entry["command"]) == os.path.normcase(str(uvx)) and " " in entry["command"], (code, entry["command"], str(uvx))  # Windows answers uvx.EXE for uvx.exe
     assert entry["args"] == ["metal-gpu-trace"]
     assert entry["env"] == {"METAL_TRACE_OUT": str(home / "perf-runs")}  # no Wine found or given: no key
 
@@ -62,6 +62,7 @@ def test_merge_keeps_other_servers_and_makes_bak(tmp_path):
     assert path.with_name("mcp.json.bak").read_text() == before
 
 
+@posix_only("Windows has no POSIX file mode 0o600")
 def test_keeps_the_file_mode_and_never_overwrites_an_older_bak(tmp_path):
     # found on a real Claude Desktop config: it was 600 and the rewrite left it 644; an older .bak was replaced
     (tmp_path / "home").mkdir()
@@ -162,6 +163,7 @@ def test_init_names_the_missing_xctrace_with_its_real_fix(tmp_path):
     assert code == 0 and "xctrace" in out and "xcode-select --install" not in out, out
 
 
+@posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
 def test_init_says_nothing_when_xctrace_is_found(tmp_path):
     """A report of `ok` prints no note: no invented warning on a machine that can record."""
     stubs = tmp_path / "stubs"
@@ -201,7 +203,7 @@ def test_windows_finds_uvx_exe_in_the_uv_folder(tmp_path):
     uvx = home / ".local" / "bin" / "uvx.exe"
     uvx.write_text("")
     uvx.chmod(0o755)
-    assert init.find_uvx({"PATH": str(tmp_path / "empty")}, home, windows=True) == str(uvx)
+    assert os.path.normcase(init.find_uvx({"PATH": str(tmp_path / "empty")}, home, windows=True)) == os.path.normcase(str(uvx))
 
 
 def test_windows_prefers_uvx_exe_over_a_plain_uvx_shim(tmp_path):
@@ -308,7 +310,7 @@ def test_claude_code_runs_claude_mcp_add_once(tmp_path):
     add = calls[-1]
     # the path `which` returned, not the bare name: on Windows that is claude.cmd, which CreateProcess does not find
     assert add[0] == "/x/claude" and add[1:6] == ["mcp", "add", "--scope", "user", "metal-trace"]
-    assert add[-2:] == [str(uvx), "metal-gpu-trace"]
+    assert [os.path.normcase(a) for a in add[-2:]] == [os.path.normcase(str(uvx)), "metal-gpu-trace"], add  # Windows answers uvx.EXE
     assert not any(a.startswith("~") for a in add)
     calls.clear()
     go(tmp_path, "--client", "claude-code", "--dry-run", run=run, claude=True)
@@ -367,7 +369,7 @@ def test_backups_never_replace_each_other(tmp_path):
 def test_toml_is_not_edited_when_the_block_may_exist_or_the_file_is_not_toml(tmp_path):
     cases = ["[ mcp_servers . metal-trace ]\ncommand = 'x'\n", "[mcp_servers]\nmetal-trace = { command = 'x' }\n",
              "[mcp_servers.metal-trace.env]\nA = 'b'\n"]
-    if init.tomllib:  # Python 3.9 and 3.10 have no TOML parser: there the name check is all there is
+    if init.tomllib:  # below Python 3.11 there is no TOML parser (init and doctor still run there): the name check is all there is
         cases.append("this is [not toml\n")
     for text in cases:
         path = tmp_path / "config.toml"

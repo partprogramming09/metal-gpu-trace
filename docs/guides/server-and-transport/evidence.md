@@ -117,7 +117,7 @@ $ rg -n "daemon_threads|protocol_version = \"" <Command Line Tools>/.../python3.
 623:    protocol_version = "HTTP/1.0"
 ```
 
-Path shortened. It is the Python 3.9 of the macOS command line tools, the project's floor ([ADR-0003](../../adr/0003-python-3-9-floor.md)); other versions were not read.
+Path shortened. It is the Python 3.9 of the macOS command line tools, the floor at the time ([ADR-0003](../../adr/0003-python-3-9-floor.md), now superseded by [ADR-0011](../../adr/0011-python-3-11-floor.md)); other versions were not read.
 
 ## E8 The tests that pin the behaviour described here
 
