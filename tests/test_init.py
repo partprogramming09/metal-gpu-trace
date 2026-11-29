@@ -7,7 +7,7 @@ import subprocess
 import sys
 import types
 
-from support import ROOT  # noqa: F401  (puts src/ on sys.path)
+from support import ROOT, posix_only  # noqa: F401  (puts src/ on sys.path)
 from metal_gpu_trace import init
 
 
@@ -62,6 +62,7 @@ def test_merge_keeps_other_servers_and_makes_bak(tmp_path):
     assert path.with_name("mcp.json.bak").read_text() == before
 
 
+@posix_only("Windows has no POSIX file mode 0o600")
 def test_keeps_the_file_mode_and_never_overwrites_an_older_bak(tmp_path):
     # found on a real Claude Desktop config: it was 600 and the rewrite left it 644; an older .bak was replaced
     (tmp_path / "home").mkdir()
@@ -162,6 +163,7 @@ def test_init_names_the_missing_xctrace_with_its_real_fix(tmp_path):
     assert code == 0 and "xctrace" in out and "xcode-select --install" not in out, out
 
 
+@posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
 def test_init_says_nothing_when_xctrace_is_found(tmp_path):
     """A report of `ok` prints no note: no invented warning on a machine that can record."""
     stubs = tmp_path / "stubs"

@@ -55,6 +55,21 @@ def macos_only(test):
         return test(tmp_path)
     return wrapper
 
+def posix_only(reason):
+    """Skips a test on Windows with `reason` (a POSIX file mode, a `#!/bin/sh` stub that must run); no silent omission."""
+    def mark(test):
+        @functools.wraps(test)
+        def wrapper(*args, **kwargs):
+            if sys.platform == "win32":
+                try:
+                    import pytest
+                except ImportError:
+                    return None
+                pytest.skip(reason)
+            return test(*args, **kwargs)
+        return wrapper
+    return mark
+
 def unique_program(directory, prefix="prog"):
     """Writes an executable shell script whose name only this run uses and returns its path.
 

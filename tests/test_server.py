@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until  # also puts src/ on sys.path
+from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only  # also puts src/ on sys.path
 
 
 def test_perf_panel_is_gone():
@@ -51,6 +51,7 @@ def test_readme_has_plain_words_first():
         assert image in text and (ROOT / "docs" / "guides" / "img" / "readme-flow.png").is_file(), f"{name}: the diagram"
 
 
+@posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
 def test_server(tmp_path):
     """The server answers on stdout with JSON only, pages lists, refuses paths outside its directories and turns
     failures into isError results."""
