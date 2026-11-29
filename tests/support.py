@@ -80,6 +80,8 @@ def unique_program(directory, prefix="prog"):
 
 def hang_stubs(tmp_path):
     """Returns (stubs directory, runs directory, program) for a recording whose xctrace starts and never finishes."""
+    if sys.platform == "win32":
+        raise unittest.SkipTest("the stubs are #!/bin/sh scripts")
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
     out.mkdir()
@@ -99,6 +101,8 @@ def hang_stubs(tmp_path):
 def stubborn_program(path):
     """Builds at `path` a program that ignores SIGTERM and sleeps 60 s; given an argument, it first starts a child of
     the same name. Built, not a copy of /bin/sleep: macOS kills a copied system binary with SIGKILL as it starts."""
+    if sys.platform == "win32":
+        raise unittest.SkipTest("it is built with cc and needs POSIX signals")
     source = path.with_suffix(".c")
     source.write_text("#include <signal.h>\n#include <unistd.h>\nint main(int argc, char **argv) {\n  (void)argv;\n"
                       "  signal(SIGTERM, SIG_IGN);\n  if (argc > 1) fork();\n  sleep(60);\n  return 0;\n}\n")
