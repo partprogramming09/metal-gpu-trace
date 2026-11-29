@@ -1,4 +1,5 @@
-"""The optional telemetry file a recorded program writes: CSV, first column `t_ms`, then named numeric columns. The
+"""The optional telemetry file a recorded program writes: CSV, first column `t_ms`, then named numeric columns and,
+optionally, a text column `phase` that the summary also aggregates by. The
 recording gives its path in METAL_TRACE_APP_METRICS; read() turns it into the summary's `app_metrics` block."""
 import math
 import os
@@ -13,6 +14,8 @@ ENV = "METAL_TRACE_APP_METRICS"
 ENV_MAX_MB = "METAL_TRACE_APP_METRICS_MAX_MB"  # read by the server, not the program: how many MiB of the file to read
 MAX_BYTES = 8 * 2**20  # the default when ENV_MAX_MB is unset
 MAX_COLUMNS = 32
+MAX_PHASES = 16  # distinct values of the optional `phase` column that are summarized apart
+PHASE = "phase"  # an optional text column: the program's own name for what it is doing (loading, steady, ...)
 MAX_T_MS = 1e12  # about 31 years: a larger t_ms is a bug in the program, and 1e308 would overflow the duration
 NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
@@ -78,9 +81,11 @@ def read(path, environ=None):
     if header[0] != "t_ms":
         block["issues"] = dict(issues, header="first column must be t_ms")
         return block
-    keep, ignored = {}, []  # column index -> name
+    keep, ignored, phase_at = {}, [], None  # column index -> name
     for index, name in enumerate(header[1:], 1):
-        if name in keep.values():
+        if name == PHASE and phase_at is None:
+            phase_at = index  # text, not a number: it groups the other columns
+        elif name in keep.values() or name == PHASE:
             ignored.append(name)
         elif NAME.fullmatch(name) and len(keep) < MAX_COLUMNS:
             keep[index] = name
@@ -111,9 +116,33 @@ def read(path, environ=None):
         block["duration_ms"] = round(samples[-1][0] - samples[0][0], 3)
         block["columns"] = {name: dict(metrics.stats(v), min=round(min(v), 3), last=round(v[-1], 3))
                             for name, v in values.items() if v}
+    if phase_at is not None and samples:
+        block["phases"], bad_phase = by_phase(samples, keep, phase_at)
+        if bad_phase:
+            issues["bad_phases"] = bad_phase
     if issues:
         block["issues"] = issues
     return block
+
+
+def by_phase(samples, keep, phase_at):
+    """Returns ({phase: {"samples", "duration_ms", "columns"}}, rows left out) for `samples` ((t, cells) sorted by time):
+    each column aggregated over the rows of one phase, in order of first appearance. A phase name is NAME's characters; a
+    row with another, or past MAX_PHASES distinct names, is counted in the second value and left out."""
+    groups, bad = {}, 0
+    for t, row in samples:
+        name = row[phase_at].strip()
+        if not NAME.fullmatch(name) or (name not in groups and len(groups) >= MAX_PHASES):
+            bad += 1
+            continue
+        groups.setdefault(name, []).append((t, row))
+    out = {}
+    for name, rows in groups.items():
+        values = {column: [v for _, row in rows if (v := number(row[index])) is not None] for index, column in keep.items()}
+        out[name] = {"samples": len(rows), "duration_ms": round(rows[-1][0] - rows[0][0], 3),
+                     "columns": {c: dict(metrics.stats(v), min=round(min(v), 3), last=round(v[-1], 3))
+                                 for c, v in values.items() if v}}
+    return out, bad
 
 
 def safe_read(path):

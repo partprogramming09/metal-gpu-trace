@@ -1279,3 +1279,23 @@ def test_profile_and_layer_kind_functions():
     differs = {"layer": {**wine, "dlls": {"d3d11": {"builtin": {"sha256": "a"}, "prefix": {"sha256": "b"}}}}}
     assert kind(differs)["basis"] == ["prefix_dll_differs"]
     assert kind({}) == {"value": None, "confidence": "low", "basis": []} and kind(None)["value"] is None
+
+
+def test_encoder_kind_switches_and_unlabeled_share():
+    """encoder_switches counts the changes of kind (render, compute, blit) between neighbouring encoders of a frame, and
+    unlabeled_encoder_share the share of encoder GPU time with no label."""
+    from metal_gpu_trace import metrics
+    assert [metrics.encoder_kind(c) for c in ("Vertex", "Fragment", "Compute", "Blit", "Tile Shading", "?", "")] == [
+        "render", "render", "compute", "blit", "render", None, None]
+    kinds = {"e1": "render", "e2": "compute", "e3": "render", "e4": "blit", "e5": "render"}
+    # frame 1: render, compute, render, blit = 3 changes; frame 2: render, render (two ids) = 0; e2 arrives out of order
+    spans = [(1, 30, 5, "e3", "c"), (1, 10, 5, "e1", "c"), (1, 20, 5, "e2", "c"), (1, 40, 5, "e4", "c"),
+             (2, 100, 5, "e1", "c"), (2, 110, 5, "e5", "c"), (2, 111, 5, "e5", "c"), (2, 120, 5, "", "c"), (2, 130, 5, "zz", "c")]
+    got = metrics.encoder_switches(spans, kinds)
+    assert got["count"] == 2 and got["max"] == 3 and got["mean"] == 1.5, got
+    assert metrics.encoder_switches([(1, 0, 5, "x", "c")], kinds) is None and metrics.encoder_switches([], kinds) is None
+    # two encoders: "[1] Shadow 3" with 30 ns and an unlabeled one with 10 ns
+    only = [(1, 0, 30, "a", "c"), (1, 40, 10, "b", "c")]
+    assert metrics.unlabeled_encoder_share(only, {"a": "[1] Shadow 3", "b": ""}) == 0.25
+    assert metrics.unlabeled_encoder_share(only, {"a": "Render Command", "b": "[2] Blit Command 4"}) == 1.0
+    assert metrics.unlabeled_encoder_share(only, {}) == 1.0 and metrics.unlabeled_encoder_share([], {}) is None

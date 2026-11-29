@@ -104,14 +104,26 @@ def counts(capture):
     to the end). Debug markers (push, pop, signpost) are not counted. A label is the first run of 3 or more printable
     ASCII characters after the call, cut at 200: a shorter or empty one is "(unnamed)", so such groups merge. Calls
     outside every group are only in the totals."""
+    totals, groups, _ = counts_with_paths(capture)
+    return totals, groups
+
+
+PATH_SEPARATOR = " / "
+
+
+def counts_with_paths(capture):
+    """Returns (totals, groups, by_path): counts() and, beside it, the same counts by the full path of nested debug groups
+    ("Frame / Shadow / Cascade0": the labels from the outermost group to the innermost, joined by " / "), so two groups
+    with one label under different parents stay apart. A path is cut at 1 000 characters."""
     _, stream = stream_of(capture)
-    totals, groups, open_groups = collections.Counter(), {}, []
+    totals, groups, by_path, open_groups = collections.Counter(), {}, {}, []
     for _, _, call, _, strings in records(stream):
         name, certainty = CALLS.get(call, (None, None))
         if call == PUSH:
             label = strings[0][:200] if strings else "(unnamed)"
             open_groups.append(label)
             groups.setdefault(label, collections.Counter())
+            by_path.setdefault(PATH_SEPARATOR.join(open_groups)[:1000], collections.Counter())
         elif call == POP:
             if open_groups:
                 open_groups.pop()
@@ -119,15 +131,17 @@ def counts(capture):
             totals[name] += 1
             if open_groups:
                 groups[open_groups[-1]][name] += 1
-    return totals, groups
+                by_path[PATH_SEPARATOR.join(open_groups)[:1000]][name] += 1
+    return totals, groups, by_path
 
 
 def diff(a, b):
     """Compares two .gputrace bundles by the confirmed Metal calls in them: `totals` has {a, b, delta} for each call
     either one makes, and `groups` the debug groups whose calls differ (a group is matched by its label, so their
     order does not matter), each with the counts of only the calls that differ. A capture with no debug group is
-    compared as a whole (`aligned_by` is "whole_capture" and `groups` is empty)."""
-    (ta, ga), (tb, gb) = counts(a), counts(b)
+    compared as a whole (`aligned_by` is "whole_capture" and `groups` is empty). When a changed group is nested,
+    `group_paths` adds its full paths ("Frame / Shadow / Cascade0") per label."""
+    (ta, ga, pa), (tb, gb, pb) = counts_with_paths(a), counts_with_paths(b)
     names = sorted(set(ta) | set(tb))
     changed = []
     for label in set(ga) | set(gb):
@@ -137,9 +151,17 @@ def diff(a, b):
             changed.append({"name": label, "a": {n: ca[n] for n in sorted(differ) if ca[n]},
                             "b": {n: cb[n] for n in sorted(differ) if cb[n]}})
     changed.sort(key=lambda g: (-sum(abs(g["b"].get(n, 0) - g["a"].get(n, 0)) for n in set(g["a"]) | set(g["b"])), g["name"]))
-    return {"captures": {"a": pathlib.Path(a).name, "b": pathlib.Path(b).name},
-            "aligned_by": "debug_group" if ga or gb else "whole_capture",
-            "totals": {n: {"a": ta[n], "b": tb[n], "delta": tb[n] - ta[n]} for n in names}, "groups": changed}
+    result = {"captures": {"a": pathlib.Path(a).name, "b": pathlib.Path(b).name},
+              "aligned_by": "debug_group" if ga or gb else "whole_capture",
+              "totals": {n: {"a": ta[n], "b": tb[n], "delta": tb[n] - ta[n]} for n in names}, "groups": changed}
+    nested = {}  # full paths of the changed groups, only for a capture whose groups are nested
+    for group in changed:
+        found = sorted(p for p in set(pa) | set(pb) if p.rsplit(PATH_SEPARATOR, 1)[-1] == group["name"] and p != group["name"])
+        if found:
+            nested[group["name"]] = found
+    if nested:
+        result["group_paths"] = nested
+    return result
 
 
 def main():

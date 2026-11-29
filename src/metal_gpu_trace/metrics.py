@@ -261,3 +261,49 @@ def workload_profile(channel_ms, frames):
     if frames <= 2:
         return {"value": "headless", "confidence": "medium", "basis": basis}
     return {"value": "render", "confidence": "high" if frames >= 30 and compute < 0.2 else "medium", "basis": basis}
+
+
+ENCODER_KINDS = (("compute", "compute"), ("blit", "blit"), ("vertex", "render"), ("fragment", "render"), ("tile", "render"),
+                 ("mesh", "render"), ("object", "render"))  # a GPU channel name contains one of these words
+
+
+def encoder_kind(channel):
+    """Returns "render", "compute" or "blit" for the name of a GPU channel (Vertex, Fragment, Compute, ...), or None for one
+    that is none of them."""
+    name = str(channel).lower()
+    return next((kind for word, kind in ENCODER_KINDS if word in name), None)
+
+
+def encoder_switches(spans, kinds):
+    """Returns the figures of how often the GPU changes kind of work within a frame (Render to Compute to Blit): for each
+    frame, the encoders in the order they started, each with its kind from `kinds` (encoder id -> kind), and the number
+    of times two neighbours differ; stats() over the frames. None when no encoder has a kind. `spans` as in
+    encoder_stats."""
+    first = {}
+    for frame, start, _, encoder, _ in spans:
+        if encoder in kinds:
+            first[(frame, encoder)] = min(first.get((frame, encoder), start), start)
+    per_frame = collections.defaultdict(list)
+    for (frame, encoder), start in first.items():
+        per_frame[frame].append((start, kinds[encoder]))
+    if not per_frame:
+        return None
+    changes = [sum(a[1] != b[1] for a, b in zip(seq, seq[1:])) for seq in (sorted(v) for v in per_frame.values())]
+    return stats(changes)
+
+
+DEFAULT_ENCODER_LABELS = ("render command", "compute command", "blit command")  # what Instruments calls an encoder with no label
+
+
+def unlabeled_encoder_share(spans, labels):
+    """Returns the share (0 to 1, 3 decimals) of the GPU time of encoders that have no label of their own: the encoders
+    list gives none, an empty one, or Instruments' default name (a real drawstress run lists "Render Command" and "Blit
+    Command"; "Compute Command" is the same pattern, not seen). None when there is no encoder time. `spans` and `labels` as in encoder_stats."""
+    busy = collections.Counter()
+    for _, _, duration, encoder, _ in spans:
+        if encoder:
+            busy[encoder] += duration
+    total = sum(busy.values())
+    if not total:
+        return None
+    return round(sum(ns for e, ns in busy.items() if label_name(labels.get(e, "")).lower() in ("?", *DEFAULT_ENCODER_LABELS)) / total, 3)

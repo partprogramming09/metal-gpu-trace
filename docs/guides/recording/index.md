@@ -13,7 +13,7 @@ It does not repeat [How it works](../how-it-works.md) (which layer calls which) 
 ## The pages
 
 [The macOS journey](./macos-journey.md), [Preflight](./preflight.md), [Two rules](./rules.md),
-[The test programs](./test-programs.md), [The Windows engine](./windows-engine.md), [The data files](./data-files.md),
+[The test programs](./test-programs.md), [The Windows engine](./windows-engine.md), [The data files](./data-files.md), [Writing bgfx's own numbers into a recording](./bgfx-telemetry.md),
 [When it fails](./failures.md), [Known limits](./limits.md) (14 limits of today's behaviour, written down and not fixed),
 [Evidence](./evidence.md) and [Evidence: data files](./evidence-data.md) (commands E1 to E10 with their real output; what was not reproduced).
 
