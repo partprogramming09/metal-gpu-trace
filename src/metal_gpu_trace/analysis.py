@@ -407,6 +407,37 @@ def _frames_or_none(run):
         return None
 
 
+MEMORY_RAM_SHARE = 0.35  # a working set above this share of the RAM counts as high memory
+MEMORY_FALLBACK_MIB = 1500.0  # the old fixed limit, kept when the summary does not say the RAM
+
+
+def _ram_mib(summary):
+    """Returns the machine's RAM in MiB from the summary's `device.memory-size` (bytes), or None when it is missing or not a
+    positive whole number."""
+    raw = (summary.get("device") or {}).get("memory-size")
+    try:
+        size = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return size / 1048576 if size > 0 else None
+
+
+def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ram_known, limiter, start_latency):
+    """Returns the sentences that explain a verdict with the numbers behind it, and the counter and start latency when the
+    recording has them."""
+    out = []
+    if idle_share is not None:
+        out.append(f"GPU idle share {idle_share:.0%}; GPU {gpu_ms:.1f} ms against {interval_ms:.1f} ms between frames.")
+    if bottleneck == "MEMORY_PRESSURE_SUSPECTED":
+        basis = f"{MEMORY_RAM_SHARE:.0%} of the RAM" if ram_known else "the fixed limit"
+        out.append(f"Working set {working_set:.0f} MiB is above {limit_mib:.0f} MiB ({basis}) with uneven frame times.")
+    if isinstance(limiter, dict) and limiter.get("name"):
+        out.append(f"The GPU counter that limited most was {limiter['name']} (mean {limiter.get('mean')}).")
+    if isinstance(start_latency, (int, float)) and not isinstance(start_latency, bool):
+        out.append(f"The GPU took a median {start_latency} ms to start a frame after it was submitted.")
+    return out
+
+
 @reads_recordings
 def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     """Says whether a saved recording splits its GPU work into too many short encoders (the pattern of translation layers
@@ -451,10 +482,13 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
                           (s.get("metal_memory_mib") or {}).get("peak") or 0.0)
 
     high_variance = jitter_ms >= 3.0 or (interval_p95 - interval_p50) >= 5.0
-    high_memory = mem_working_set >= 1500.0
+    ram_mib = _ram_mib(s)
+    memory_limit_mib = MEMORY_RAM_SHARE * ram_mib if ram_mib else MEMORY_FALLBACK_MIB  # a share of the machine's RAM
+    high_memory = mem_working_set >= memory_limit_mib
+    gpu_saturated = idle_share is not None and idle_share <= 0.15  # the GPU has almost no idle time: it is the limit
     has_frame_data = bool(frame_gpu_ms.get("count", 0) > 0 or frame_interval_ms.get("count", 0) > 0)
 
-    if has_frame_data and high_variance and high_memory:
+    if has_frame_data and high_variance and high_memory and not gpu_saturated:
         # Inferred from a large working set plus uneven frame times; memory bandwidth itself is not measured.
         bottleneck = "MEMORY_PRESSURE_SUSPECTED"
     elif idle_share is None:
@@ -470,15 +504,15 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
 
     recommendations = []
     if bottleneck == "GPU_BOUND":
-        recommendations.append("Enable FSR if the GPU is saturated at 100%, or use dynamic resolution scaling.")
-        recommendations.append("Lower the internal render resolution, the post-processing quality or the heavy shaders.")
+        recommendations.append("The GPU is the limit: lower the render resolution or use dynamic resolution scaling.")
+        recommendations.append("Lower the cost of the heaviest passes, such as post-processing or heavy shaders, and compare again.")
     elif bottleneck == "CPU_SUBMISSION_BOUND":
         if s.get("template") == "Windows Native Trace":
             recommendations.append("Reduce how many frames the CPU queues ahead of the GPU (the driver's or the game's pre-render queue) to smooth out the submission.")
         recommendations.append("Merge draw calls with instancing, or reduce geometry complexity and dynamic objects.")
     elif bottleneck == "MEMORY_PRESSURE_SUSPECTED":
-        recommendations.append("Hypothesis (bandwidth is not measured): lower the shadow resolution from 2048 to 1024 to ease the UMA bus.")
-        recommendations.append("Hypothesis: limit shadow cascades to 2 outdoors to reduce unified memory use.")
+        recommendations.append("Hypothesis (bandwidth is not measured): shrink the largest render targets or textures to ease the unified memory.")
+        recommendations.append("Hypothesis: check what the program loads or allocates while it runs (perf_memory_breakdown on a recording above tier light).")
     if too_many_short:
         recommendations.append("Merge render passes and reduce short encoders to cut the overhead of the translation layer.")
     if stutter_verdict in ("MICRO_STUTTER", "SEVERE_STUTTER"):
@@ -518,6 +552,10 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
                                   "minimized, or a load that presented nothing): that work does not count as frames and this "
                                   "diagnosis only covers the presented frames; record again with the window visible.")
+    limiter = (s.get("gpu_counters") or {}).get("top_limiter")
+    start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
+    why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
+               limiter, start_latency)
     if bottleneck == "UNKNOWN":
         recommendations.append("No GPU activity data in this recording: there is no bottleneck verdict.")
     elif not recommendations:
@@ -528,7 +566,8 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "encoders_per_frame_p50": per_frame,
             "command_buffers_per_frame_p50": encoders["command_buffers_per_frame"].get("p50"),
             "short_encoder_share": share, "fps": gpu.get("fps_estimate"),
-            "bottleneck": bottleneck,
+            "bottleneck": bottleneck, "why": why,
+            "gpu_limiter": limiter if isinstance(limiter, dict) else None, "gpu_start_latency_ms_p50": start_latency,
             "stutter_analysis": {"stutter_rate_pct": stutter_rate, "worst_spike_ms": worst_spike,
                                  "verdict": stutter_verdict},
             "recommendations": recommendations, "hitches": hitches or None,

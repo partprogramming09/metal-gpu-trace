@@ -30,7 +30,8 @@ OUTPUTS = {
     "perf_diagnose": output({
         "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
         "command_buffers_per_frame_p50": NUM_OR_NULL, "short_encoder_share": NUM_OR_NULL, "fps": NUM_OR_NULL,
-        "bottleneck": N, "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
+        "bottleneck": N, "why": STRINGS, "gpu_limiter": OBJ_OR_NULL, "gpu_start_latency_ms_p50": NUM_OR_NULL,
+        "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
         "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
         "by_label": ARR, "too_short": B, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
     "perf_check": output({

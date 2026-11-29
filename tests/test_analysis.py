@@ -1723,3 +1723,55 @@ def test_recordings_order_is_deterministic_and_skips_what_is_not_a_summary(tmp_p
         assert analysis.resolve_run("latest") == "c"
     finally:
         config.OUT = saved
+
+
+def test_diagnose_memory_is_a_share_of_the_ram_and_gpu_saturation_wins(tmp_path):
+    """high_memory is a share of device.memory-size (the old 1500 MiB when it is missing) and never precedes GPU_BOUND when
+    the GPU has almost no idle time; the verdict says why, with the limiter and the start latency when they exist."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def summary(idle, rss, ram=None, **extra):
+            gpu = {"frames": 500, "frame_gpu_ms": {"count": 500, "mean": 15.5},
+                   "frame_interval_ms": {"count": 499, "mean": 16.6, "p50": 16.0, "p95": 24.0}, "stutter_rate_pct": 3.0,
+                   "frame_jitter_ms": 4.0, "start_latency_ms": {"p50": 0.6}}
+            enc = {"per_frame": {"p50": 2}, "command_buffers_per_frame": {"p50": 1}, "short_share": {"25": 0.0}, "by_label": []}
+            device = {"memory-size": str(ram)} if ram else {}
+            return {"gpu": gpu, "encoders": enc, "gpu_idle": {"idle_share": idle}, "process_rss_mib": {"max": rss},
+                    "device": device, **extra}
+        # (idle, rss MiB, RAM bytes, verdict): 2500 MiB is high on 4 GiB (61 %), not on 64 GiB (4 %); a busy GPU is GPU_BOUND
+        for idle, rss, ram, want in ((0.18, 2500.0, 4 << 30, "MEMORY_PRESSURE_SUSPECTED"), (0.18, 2500.0, 64 << 30, "BALANCED"),
+                                     (0.18, 2500.0, None, "MEMORY_PRESSURE_SUSPECTED"), (0.18, 1400.0, None, "BALANCED"),
+                                     (0.05, 2500.0, 4 << 30, "GPU_BOUND"), (0.05, 2500.0, None, "GPU_BOUND")):
+            (tmp_path / "m.json").write_text(json.dumps(summary(idle, rss, ram)))
+            assert analysis.tool_perf_diagnose("m")["bottleneck"] == want, (idle, rss, ram, want)
+        (tmp_path / "bad.json").write_text(json.dumps(summary(0.18, 2500.0, "lots")))
+        assert analysis.tool_perf_diagnose("bad")["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"  # unreadable RAM: old limit
+        limiter = {"name": "Texture Sample Limiter", "mean": 41.2}
+        (tmp_path / "l.json").write_text(json.dumps(summary(0.05, 100.0, 4 << 30, gpu_counters={"top_limiter": limiter})))
+        got = analysis.tool_perf_diagnose("l")
+        assert got["gpu_limiter"] == limiter and got["gpu_start_latency_ms_p50"] == 0.6, got
+        assert any("Texture Sample Limiter" in w for w in got["why"]) and any("0.6 ms" in w for w in got["why"]), got
+        (tmp_path / "n.json").write_text(json.dumps(summary(0.05, 100.0)))
+        got = analysis.tool_perf_diagnose("n")
+        assert got["gpu_limiter"] is None and not any("limited most" in w for w in got["why"]), got
+        text = " ".join(got["recommendations"])
+        assert not any(w in text for w in ("FSR", "shadow", "cascade")), text  # no advice for a game in any program
+    finally:
+        config.OUT = saved
+
+
+def test_diagnose_keeps_the_verdict_of_a_saved_drawstress_summary(tmp_path):
+    """A real drawstress summary (Metal, 15 s, tier light, recorded on an Apple M1 Pro) keeps its verdict: before this
+    change it was CPU_SUBMISSION_BOUND with the instancing advice (idle 41 %, 103 FPS, not display synced)."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        (tmp_path / "ds.json").write_text((pathlib.Path(__file__).parent / "data" / "drawstress-mtl-summary.json").read_text())
+        got = analysis.tool_perf_diagnose("ds")
+        assert got["bottleneck"] == "CPU_SUBMISSION_BOUND" and not got["too_many_short_encoders"], got
+        assert got["encoders_per_frame_p50"] == 2 and got["display_synced_hz"] is None, got
+        assert got["recommendations"] == ["Merge draw calls with instancing, or reduce geometry complexity and dynamic objects."]
+        assert got["gpu_limiter"] is None and got["why"], got
+    finally:
+        config.OUT = saved

@@ -16,6 +16,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Changed
 
+- 🩺 `perf_diagnose` no longer reads every program as a game: `MEMORY_PRESSURE_SUSPECTED` needs a working set above 35 % of the machine's RAM (`device.memory-size`; the old 1 500 MiB when the summary lacks it) and no longer precedes `GPU_BOUND` when the GPU has almost no idle time (`idle_share` 0.15 or less); the advice is neutral (no FSR or shadow settings), and the answer adds `why` (the numbers behind the verdict), `gpu_limiter` and `gpu_start_latency_ms_p50` when the recording has them. A saved real `drawstress` summary keeps its verdict (a test).
 - 🐍 **Breaking:** Python 3.11 is the new floor (3.9 ended in 2025-10, 3.10 in 2026-10; [ADR-0011](docs/adr/0011-python-3-11-floor.md)). On a Mac the recording script now summarises with the Python that runs the server (`METAL_TRACE_PYTHON`) instead of the system `python3` (3.9), and `doctor`, `preflight` and the script say `uvx metal-gpu-trace` when the Python is too old. Run it with `uvx metal-gpu-trace` and nothing else changes.
 - 🪟 CI's Windows job now also runs `test_analysis`, `test_cli`, `test_init` and `test_server`; the tests that need a POSIX file mode or a `#!/bin/sh` stub say so and skip on Windows.
 - ✂️ The server instructions are 2 799 bytes instead of 3 606: the disk need, the tiers and the read-back time moved into the `seconds` and `tier` arguments of `perf_record`; every usage rule (one recording at a time, 30 s under Wine, 100 frames, repeat a run) stays.
