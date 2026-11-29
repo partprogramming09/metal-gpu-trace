@@ -1697,6 +1697,7 @@ def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
 
 
 
+@support.posix_only("it makes symlinks and sets their times without following them")
 def test_recordings_order_is_deterministic_and_skips_what_is_not_a_summary(tmp_path):
     """Runs with the same mtime are ordered by name, so latest and prev never flip; a link, a folder named *.json and a
     file that is not a JSON object are not recordings."""
