@@ -195,6 +195,12 @@ TOOLS = {
          "skip_s": {"type": "number", "description": SKIP}},
         ["a", "b"]),
         hints("Compare two recordings")),
+    "perf_matrix": (analysis.tool_perf_matrix, schema(
+        {"runs": {"type": "array", "items": S, "minItems": 3, "maxItems": 8,
+                  "description": "3 to 8 run names (latest and prev work); one row each"},
+         "reference": {**S, "description": "the run every ratio is against (1.00x), one of runs; default the first"},
+         "skip_s": {"type": "number", "description": SKIP}}, ["runs"]),
+        hints("Compare three or more recordings")),
     "perf_baseline": (analysis.tool_perf_baseline, schema(
         {"name": {**S, "description": "reference name; alone, shows that reference"},
          "runs": {"type": "array", "items": S, "description": "run names to save as this reference, ideally 3 or more equal runs"},

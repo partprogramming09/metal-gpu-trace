@@ -904,6 +904,51 @@
     },
     {
      "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Compare three or more recordings"
+     },
+     "description": "Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per\nframe (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of\n`runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a\npair and perf_check against a reference. `too_short`, `unpresented` and `noisy_environment` flag runs that do\nnot compare.",
+     "inputSchema": {
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "reference": {
+        "description": "the run every ratio is against (1.00x), one of runs; default the first",
+        "type": "string"
+       },
+       "runs": {
+        "description": "3 to 8 run names (latest and prev work); one row each",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 3,
+        "type": "array"
+       },
+       "skip_s": {
+        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "type": "number"
+       }
+      },
+      "required": [
+       "runs"
+      ],
+      "type": "object"
+     },
+     "name": "perf_matrix",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Compare three or more recordings"
+    },
+    {
+     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
@@ -3183,6 +3228,51 @@
       "type": "object"
      },
      "title": "Compare two recordings"
+    },
+    {
+     "annotations": {
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Compare three or more recordings"
+     },
+     "description": "Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per\nframe (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of\n`runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a\npair and perf_check against a reference. `too_short`, `unpresented` and `noisy_environment` flag runs that do\nnot compare.",
+     "inputSchema": {
+      "properties": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "reference": {
+        "description": "the run every ratio is against (1.00x), one of runs; default the first",
+        "type": "string"
+       },
+       "runs": {
+        "description": "3 to 8 run names (latest and prev work); one row each",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 8,
+        "minItems": 3,
+        "type": "array"
+       },
+       "skip_s": {
+        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "type": "number"
+       }
+      },
+      "required": [
+       "runs"
+      ],
+      "type": "object"
+     },
+     "name": "perf_matrix",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Compare three or more recordings"
     },
     {
      "annotations": {

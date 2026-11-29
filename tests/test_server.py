@@ -11,7 +11,7 @@ from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, po
 def test_perf_panel_is_gone():
     """The panel was removed in 0.25.0: no tool, and no word about it in what clients read first."""
     from metal_gpu_trace import metal_trace_mcp, registry
-    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 29
+    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 30
     assert "panel" not in metal_trace_mcp.INSTRUCTIONS.lower()
 
 
@@ -133,7 +133,7 @@ def test_server(tmp_path):
     assert [x["uriTemplate"] for x in replies[17]["result"]["resourceTemplates"]] == ["metal-trace://runs/{run}"]
     assert json.loads(replies[26]["result"]["contents"][0]["text"]) == {"gpu": {"frames": 100}}
     assert replies[27]["error"]["code"] == replies[28]["error"]["code"] == -32002, "a bad run name is not found"
-    assert len(replies[2]["result"]["tools"]) == 29
+    assert len(replies[2]["result"]["tools"]) == 30
     assert replies[1]["result"]["capabilities"]["resources"] == {}
     assert "KEEP_TRACE=1" in replies[1]["result"]["instructions"]
     hints = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
@@ -331,7 +331,7 @@ def test_http(tmp_path):
         assert post(ping, path="/other")[0] == 404
         assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}) == (202, None)
         code, tools = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert code == 200 and len(tools["result"]["tools"]) == 29 and "perf_panel" not in json.dumps(tools)
+        assert code == 200 and len(tools["result"]["tools"]) == 30 and "perf_panel" not in json.dumps(tools)
         code, runs = post({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                            "params": {"name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "x"}}})
         assert code == 200 and runs["result"]["structuredContent"]["total"] == 0, runs
@@ -726,7 +726,7 @@ def test_tool_shape(tmp_path):
     from metal_gpu_trace import protocol
     from metal_gpu_trace import metal_trace_mcp
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 29
+    assert len(tools) == 30
     info = next(t for t in tools if t["name"] == "project_info")
     assert info["annotations"]["readOnlyHint"] is True and list(info["inputSchema"]["properties"]) == ["fields"] and info["inputSchema"]["additionalProperties"] is False, info
     for tool in tools:
@@ -1432,7 +1432,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 43300  # F3 may add 3 000 at most to the 40 338 above
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 42000  # 41 967 with perf_matrix, the three diagnose fields and suggested_skip_s (+1 629)
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

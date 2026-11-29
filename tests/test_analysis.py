@@ -1836,3 +1836,38 @@ def test_ab_and_sweep_fields_do_not_touch_the_verdict(tmp_path):
         config.OUT = saved
     assert fps["verdict"] == "better" and fps["drift_detected"] == {"a": True, "b": None}, fps
     assert fps["effect_size_pct"] == 22.45 and fps["cv_pct"]["a"] == 2.58 and fps["cv_pct"]["b"] is None, fps
+
+
+def test_perf_matrix_compares_three_or_more_runs_against_a_reference(tmp_path):
+    """perf_matrix gives each run's GPU ms, FPS and encoders per frame with its ratio to the reference (1.00x is the
+    reference), takes latest and prev, flags short runs and refuses fewer than 3 runs, duplicates and a stranger reference."""
+    from metal_gpu_trace import analysis, config, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def put(name, fps, gpu_ms, encoders, frames=500, age=0):
+            path = tmp_path / f"{name}.json"
+            path.write_text(json.dumps({"gpu": {"frames": frames, "fps_estimate": fps, "frame_gpu_ms": {"mean": gpu_ms}},
+                                        "encoders": {"per_frame": {"p50": encoders}}}))
+            os.utime(path, (1_000_000 + age, 1_000_000 + age))
+        put("native", 100.0, 4.0, 2)
+        put("layer", 50.0, 8.0, 7, age=1)
+        put("odd", 75.0, 0.0, None, frames=40, age=2)
+        got = analysis.tool_perf_matrix(["native", "layer", "odd"])
+        assert got["reference"] == "native" and [r["run"] for r in got["runs"]] == ["native", "layer", "odd"], got
+        assert got["runs"][0]["x"] == {"gpu_ms_per_frame": "1.00x", "fps": "1.00x", "encoders_per_frame": "1.00x"}, got
+        assert got["runs"][1]["x"] == {"gpu_ms_per_frame": "2.00x", "fps": "0.50x", "encoders_per_frame": "3.50x"}, got
+        assert got["runs"][2]["x"] == {"gpu_ms_per_frame": "0.00x", "fps": "0.75x", "encoders_per_frame": None}, got
+        assert got["too_short"] == ["odd"] and "measure" not in got, got
+        by_alias = analysis.tool_perf_matrix(["prev", "latest", "native"], reference="layer")
+        assert by_alias["reference"] == "layer" and by_alias["runs"][1]["x"]["fps"] == "1.50x", by_alias
+        for bad, words in (({"runs": ["native", "layer"]}, "3 to 8"), ({"runs": "native"}, "3 to 8"),
+                           ({"runs": ["native", "layer", "layer"]}, "twice"),
+                           ({"runs": ["native", "layer", "odd"], "reference": "other"}, "one of runs"),
+                           ({"runs": ["native", "layer", "ghost"]}, "ghost")):
+            try:
+                analysis.tool_perf_matrix(**bad)
+                raise AssertionError(bad)
+            except paths.ToolError as error:
+                assert words in str(error), (bad, error)
+    finally:
+        config.OUT = saved

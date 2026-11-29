@@ -136,6 +136,38 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
     return {**result, "markdown": markdown_report(result)} if markdown else result
 
 
+MATRIX_MIN_RUNS, MATRIX_MAX_RUNS = 3, 8
+
+
+@reads_recordings
+def tool_perf_matrix(runs, reference=None, skip_s=0):
+    """Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per
+    frame (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of
+    `runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a
+    pair and perf_check against a reference. `too_short`, `unpresented` and `noisy_environment` flag runs that do
+    not compare."""
+    if not isinstance(runs, list) or not MATRIX_MIN_RUNS <= len(runs) <= MATRIX_MAX_RUNS or not all(isinstance(r, str) for r in runs):
+        raise paths.ToolError(f"runs is a list of {MATRIX_MIN_RUNS} to {MATRIX_MAX_RUNS} run names; perf_compare takes two")
+    names = [resolve_run(r) for r in runs]
+    if len(set(names)) != len(names):
+        raise paths.ToolError("runs names the same recording twice (latest and prev count as the recordings they are)")
+    reference = names[0] if reference is None else resolve_run(reference)
+    if reference not in names:
+        raise paths.ToolError("reference is one of runs")
+    summaries = {name: steady_summary(name, skip_s) for name in names}
+    result = {"reference": reference, "runs": analysis_compare.matrix(summaries, reference),
+              "too_short": [n for n, s in summaries.items() if (s.get("gpu") or {}).get("frames", 0) < 100]}
+    if len({analysis_compare.measurement(s) for s in summaries.values()}) > 1:
+        result["measure"] = ("these runs come from Windows and Metal: GPU ms per frame and encoders do not measure the "
+                             "same thing there, so only FPS compares")
+    for key, found in (("unpresented", unpresented(**summaries)), ("noisy_environment", noisy(**summaries))):
+        if found:
+            result[key] = found
+    if paths.check_skip(skip_s):
+        result["skipped_s"] = paths.check_skip(skip_s)
+    return result
+
+
 def load_baselines():
     """Returns the saved references, by name."""
     return paths.read_object(config.BASELINES, config.BASELINES.name) if config.BASELINES.exists() else {}
