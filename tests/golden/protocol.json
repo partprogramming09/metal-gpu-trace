@@ -2099,6 +2099,48 @@
      ],
      "description": "Finds the commit that made a workload slower: git bisect, with a recording and a check at each step. The recordings use a workload, so a commit must change what the workload runs (its arguments or environment)",
      "name": "bisect-regression"
+    },
+    {
+     "arguments": [
+      {
+       "description": "the run to triage, default latest (the newest recording)",
+       "name": "run"
+      },
+      {
+       "description": "a reference name from perf_baseline; without it the run is compared with an earlier run",
+       "name": "baseline"
+      }
+     ],
+     "description": "Decides whether a slower run is a real regression, and where it comes from: checks it against a reference or the run before, diagnoses it and follows the number across runs",
+     "name": "triage-regression"
+    },
+    {
+     "arguments": [
+      {
+       "description": "the API run under Wine: d3d12 (default) or d3d11",
+       "name": "api"
+      }
+     ],
+     "description": "Audits a bgfx program on Metal with the drawstress workload (bgfx's own stress test): native Metal against a translation layer, scaling with draw count, first-seen shader stutter and memory",
+     "name": "audit-bgfx"
+    },
+    {
+     "arguments": [
+      {
+       "description": "a workload from workload_list, default drawstress",
+       "name": "workload"
+      },
+      {
+       "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11",
+       "name": "api"
+      },
+      {
+       "description": "the reference's name, default ci-baseline",
+       "name": "name"
+      }
+     ],
+     "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands a job runs",
+     "name": "setup-ci-gate"
     }
    ]
   }

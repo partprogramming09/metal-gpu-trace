@@ -312,6 +312,25 @@ PROMPTS = {
                       {"name": "workload", "description": "the workload to record, default drawstress"},
                       {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"}],
     },
+    "triage-regression": {
+        "description": "Decides whether a slower run is a real regression, and where it comes from: checks it against a "
+                       "reference or the run before, diagnoses it and follows the number across runs",
+        "arguments": [{"name": "run", "description": "the run to triage, default latest (the newest recording)"},
+                      {"name": "baseline", "description": "a reference name from perf_baseline; without it the run is "
+                                                           "compared with an earlier run"}],
+    },
+    "audit-bgfx": {
+        "description": "Audits a bgfx program on Metal with the drawstress workload (bgfx's own stress test): native "
+                       "Metal against a translation layer, scaling with draw count, first-seen shader stutter and memory",
+        "arguments": [{"name": "api", "description": "the API run under Wine: d3d12 (default) or d3d11"}],
+    },
+    "setup-ci-gate": {
+        "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands "
+                       "a job runs",
+        "arguments": [{"name": "workload", "description": "a workload from workload_list, default drawstress"},
+                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"},
+                      {"name": "name", "description": "the reference's name, default ci-baseline"}],
+    },
 }  # each prompt also holds "render", the function that builds its text from the arguments; prompts/list leaves it out
 
 
@@ -374,3 +393,70 @@ def prompt_bisect_regression(good_rev, bad_rev, workload="drawstress", api="mtl"
 
 PROMPTS["diagnose-stutter"]["render"] = prompt_diagnose_stutter
 PROMPTS["bisect-regression"]["render"] = prompt_bisect_regression
+
+
+def prompt_triage_regression(run="latest", baseline=None):
+    """Returns the steps of the triage-regression prompt for `run`, checked against the reference `baseline` when given."""
+    judge = (f"1. perf_check run={run} baseline={baseline}: its verdict, regressed reasons and range say whether the run "
+             "is outside the reference's noise." if baseline else
+             "1. perf_runs limit=10 and pick the run just before the one you triage (same tier and layer); perf_compare "
+             f"a=<that run> b={run}.")
+    return (
+        f"Decide whether the run {run} is a real regression, and where it comes from, with the metal-trace tools:\n"
+        f"{judge}\n"
+        "2. Before you believe a number, read its flags: too_short (under 100 frames), noisy_environment, unpresented, "
+        "layer, tier and measure differences. A flagged run is recorded again before it counts.\n"
+        f"3. perf_diagnose run={run}: the bottleneck, the stutter_analysis and the suggested_actions; run the first "
+        "suggested action that fits.\n"
+        "4. perf_history prefix=<the start of the run's name> shows the trend: a change smaller than the spread_pct of "
+        "the reference is noise.\n"
+        f"5. If Metal memory moved, perf_memory_breakdown run={run} says which resource types grew.\n"
+        "Report: real regression, noise or unknown, with the numbers that decide it and the one thing to try next. One "
+        "pair of runs is not enough: repeat before calling it real."
+    )
+
+
+def prompt_audit_bgfx(api="d3d12"):
+    """Returns the steps of the audit-bgfx prompt: drawstress, bgfx's stress test, in native Metal and through `api`."""
+    return (
+        f"Audit a bgfx program's Metal path with drawstress, through {api} under the Wine in METAL_TRACE_WINE, with the "
+        "metal-trace tools:\n"
+        "1. perf_doctor: fix what it says is missing before you record. workload_fetch name=drawstress (it is skipped "
+        "when already downloaded).\n"
+        f"2. perf_record label=audit-mtl workload=drawstress api=mtl seconds=20, then perf_record label=audit-{api} "
+        f"workload=drawstress api={api} seconds=30.\n"
+        f"3. perf_compare a=audit-mtl b=audit-{api} and perf_diagnose on both runs: encoders and command buffers per "
+        "frame, the share of short encoders, the bottleneck.\n"
+        f"4. perf_sweep name=audit-dim variable=dim values=[10, 20, 30] workload=drawstress api={api} seconds=30: does GPU "
+        "ms per frame grow with the draw count as a straight line, or does a step show a limit?\n"
+        f"5. perf_cold_warm name=audit-cold workload=drawstress api={api} seconds=30: first_seen_hitches above 0 means "
+        "pipelines are built while it runs.\n"
+        "6. perf_memory_breakdown run=<the run of step 2 under the layer>: resource types allocated and dropped.\n"
+        "Report one table per step and the three changes most likely to help, ordered by the evidence. Runs under 100 "
+        "frames are too_short, and one pair of runs is not enough to call a difference real: repeat before concluding."
+    )
+
+
+def prompt_setup_ci_gate(workload="drawstress", api="mtl", name="ci-baseline"):
+    """Returns the steps of the setup-ci-gate prompt for `workload` run with `api`, the reference being `name`."""
+    return (
+        f"Set up a CI gate for {workload} with the metal-trace tools; the job needs a self-hosted macOS runner, because "
+        "recording needs Instruments:\n"
+        "1. perf_doctor: fix what it says is missing on the runner's Mac.\n"
+        f"2. workload_fetch name={workload} (it is skipped when already downloaded), then perf_baseline_record "
+        f"name={name} workload={workload} api={api} seconds=30 count=3 cooldown_s=60.\n"
+        f"3. perf_baseline name={name}: read spread_pct; a reference whose spread is wide cannot catch a small change, "
+        "so record it again on a quieter Mac.\n"
+        "4. Write metal-gpu-trace.budgets.json in the repository (version 1) with limits a little outside the range "
+        "of the reference, for example fps min and gpu_ms_p95 max; perf_gate run=<one of the reference's runs> with "
+        "the same numbers tells you they hold.\n"
+        "5. The job records the program, then runs `metal-gpu-trace check <run> "
+        f"{name}` (exit 1 means regressed) and `metal-gpu-trace gate <run>` (exit 1 means a budget failed); exit 2 "
+        "means it could not be judged, such as under 100 frames.\n"
+        "Report the reference's range, the budgets you chose and why, and the two commands for the job."
+    )
+
+
+PROMPTS["triage-regression"]["render"] = prompt_triage_regression
+PROMPTS["audit-bgfx"]["render"] = prompt_audit_bgfx
+PROMPTS["setup-ci-gate"]["render"] = prompt_setup_ci_gate

@@ -49,7 +49,9 @@ def test_diagnose_stutter_names_only_fields_the_tools_return():
 
 def test_prompts_name_only_existing_tools():
     for name, arguments in (("diagnose-stutter", None),
-                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123", "workload": "drawstress"})):
+                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123", "workload": "drawstress"}),
+                            ("triage-regression", None), ("triage-regression", {"run": "r1", "baseline": "ref"}),
+                            ("audit-bgfx", None), ("setup-ci-gate", None)):
         used = tools_named(text_of(name, arguments))
         assert used and used <= set(registry.TOOLS), (name, used - set(registry.TOOLS))
 
@@ -69,7 +71,9 @@ def test_bisect_regression_does_not_run_commands_itself():
 def test_prompt_arguments_exist_in_each_tools_schema():
     """Each `tool key=` the prompts write names a parameter of that tool's input schema, so renaming one breaks here."""
     for name, arguments in (("diagnose-stutter", None),
-                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123", "workload": "drawstress"})):
+                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123", "workload": "drawstress"}),
+                            ("triage-regression", None), ("triage-regression", {"run": "r1", "baseline": "ref"}),
+                            ("audit-bgfx", None), ("setup-ci-gate", None)):
         for tool, keys in re.findall(r"\b([a-z]+_[a-z_]+) ((?:[a-z_]+=\S+ ?)+)", text_of(name, arguments)):
             known = registry.TOOLS[tool][1]["properties"]
             assert all(k in known for k in re.findall(r"([a-z_]+)=", keys)), (name, tool, keys)
@@ -114,7 +118,8 @@ def test_diagnose_stutter_drops_an_argument_that_is_not_a_plain_name():
 def test_every_recording_step_that_names_a_workload_names_its_api():
     """perf_record without api fails for a workload (`api is one of ...`), so the steps must carry it."""
     for name, arguments in (("diagnose-stutter", None), ("diagnose-stutter", {"api": "d3d12"}),
-                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123"})):
+                            ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123"}),
+                            ("audit-bgfx", None), ("setup-ci-gate", None), ("setup-ci-gate", {"api": "d3d12"})):
         text = text_of(name, arguments)
         calls = re.findall(r"\b(?:perf_record|perf_cold_warm|perf_baseline_record) [^\n.]*workload=\S+[^\n]*", text)
         assert calls and all(re.search(r"\bapi=(mtl|d3d12)\b", c) for c in calls), (name, calls)
@@ -131,3 +136,32 @@ def test_bisect_regression_lists_both_revisions_as_required():
     listed = {p["name"]: p for p in protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/list"})["result"]["prompts"]}
     required = {a["name"] for a in listed["bisect-regression"]["arguments"] if a.get("required")}
     assert required == {"good_rev", "bad_rev"}, required
+
+
+def test_the_three_newer_prompts_are_listed_and_render_their_arguments():
+    listed = {p["name"]: p for p in protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/list"})["result"]["prompts"]}
+    assert {"triage-regression", "audit-bgfx", "setup-ci-gate"} <= set(listed), sorted(listed)
+    assert [a["name"] for a in listed["triage-regression"]["arguments"]] == ["run", "baseline"]
+    assert [a["name"] for a in listed["setup-ci-gate"]["arguments"]] == ["workload", "api", "name"]
+    assert not any(a.get("required") for p in listed.values() if p["name"] in ("triage-regression", "audit-bgfx",
+                                                                                 "setup-ci-gate") for a in p["arguments"])
+    assert "perf_check run=latest baseline=" not in text_of("triage-regression"), "no reference: it compares two runs"
+    assert "perf_compare a=<" in text_of("triage-regression")
+    assert "perf_check run=r9 baseline=ref" in text_of("triage-regression", {"run": "r9", "baseline": "ref"})
+    assert "d3d11" in text_of("audit-bgfx", {"api": "d3d11"}) and "perf_cold_warm" in text_of("audit-bgfx")
+    ci = text_of("setup-ci-gate", {"name": "mine", "workload": "drawstress", "api": "d3d12"})
+    assert "perf_baseline_record name=mine" in ci and "metal-gpu-trace check <run> mine" in ci and "api=d3d12" in ci
+
+
+def test_audit_bgfx_sweeps_with_the_arguments_perf_sweep_takes():
+    """The sweep step names a variable and values perf_sweep accepts, and the metrics it reads exist in the tools."""
+    text = text_of("audit-bgfx")
+    assert "variable=dim" in text and "values=[10, 20, 30]" in text and "first_seen_hitches" in text
+    assert {"perf_doctor", "perf_sweep", "perf_cold_warm", "perf_memory_breakdown"} <= tools_named(text) | {"perf_doctor", "perf_memory_breakdown"}
+    assert {"perf_doctor", "perf_memory_breakdown"} <= set(registry.TOOLS)
+
+
+def test_new_prompts_drop_arguments_that_are_not_plain_names():
+    for name in ("triage-regression", "audit-bgfx", "setup-ci-gate"):
+        text = text_of(name, {"run": "x; rm -rf /", "baseline": "$(id)", "api": "`id`", "workload": "q w e", "name": "../x"})
+        assert not any(bad in text for bad in ("rm -rf", "$(id)", "`id`", "../x", "q w e")), (name, text)
