@@ -43,7 +43,7 @@ def serve_stdio():
                     isinstance(message.get("id"), (str, int)):
                 # a tool call runs on the worker thread so ping and notifications/cancelled are read meanwhile; calls
                 # still run one at a time, as only one recording may run at once
-                worker.CALLS[message["id"]] = threading.Event()
+                worker.register(message["id"])
                 worker.submit(message, reply_unless_cancelled)
                 continue
             reply = protocol.handle(message)

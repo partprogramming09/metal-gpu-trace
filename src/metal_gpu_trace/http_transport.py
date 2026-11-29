@@ -149,7 +149,7 @@ def http_handler(token):
                         message["params"]["_meta"].pop("progressToken", None)
                     else:
                         message["params"].pop("_meta", None)
-                event = worker.CALLS[message["id"]] = threading.Event()
+                event = worker.register(message["id"])
                 done, box = threading.Event(), []
                 worker.submit(message, lambda reply: (box.append(reply), done.set()), event)
                 if era == "modern":  # closing the connection cancels the request, and nothing is written back

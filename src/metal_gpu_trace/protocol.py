@@ -201,5 +201,5 @@ def answer(message):
         return handle(message)
     except Exception as error:  # a malformed request must not stop the server
         logs.log(f"internal error {type(error).__name__}")
-        worker.CALLS.pop(message.get("id"), None)
+        worker.forget(message.get("id"), getattr(worker.CURRENT, "event", None))
         return {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "internal error"}}

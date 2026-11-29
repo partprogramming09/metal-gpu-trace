@@ -107,3 +107,58 @@ def test_cancel_with_reads_in_flight(tmp_path):
         del registry.TOOLS["slow_read"]
         os.environ.pop("METAL_TRACE_LOG")
         reset(worker)
+
+
+def slow_tool(registry, gate):
+    """Registers a writing tool `slow` that waits on `gate`, and returns nothing to undo: the caller deletes it."""
+    registry.TOOLS["slow"] = (lambda: gate.wait(20) and {}, {"type": "object"}, {})
+
+
+def test_same_id_from_two_http_clients_keeps_each_entry(tmp_path):
+    """Two HTTP clients may share a request id (each has its own cancel event). A rejected call (queue full, or an
+    answer that failed) removes only its own CALLS entry, and a finished call forgets a cancel only when no other call
+    holds the id."""
+    from metal_gpu_trace import config, metal_trace_mcp, protocol, registry, worker  # noqa: F401
+    gate, replies, other = threading.Event(), {}, threading.Event()
+    slow_tool(registry, gate)
+    os.environ["METAL_TRACE_LOG"], saved_log = "off", os.environ.get("METAL_TRACE_LOG")
+
+    def message(i):
+        return {"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": "slow", "arguments": {}}}
+    try:
+        # (a) queue full: the rejected call leaves the other client's entry
+        first = worker.CALLS["first"] = threading.Event()
+        worker.submit(message("first"), lambda r: replies.__setitem__("first", r), first)
+        wait_until(lambda: not worker.QUEUE)  # taken, waiting on the gate
+        for i in range(config.MAX_QUEUE):
+            call(f"q{i}", "slow", {}, replies)
+        mine = threading.Event()
+        worker.CALLS["dup"] = other  # the other client registered the id after this one
+        worker.submit(message("dup"), lambda r: replies.__setitem__("dup", r), mine)
+        assert "waiting" in replies["dup"]["result"]["content"][0]["text"], replies.get("dup")
+        assert worker.CALLS.get("dup") is other, "a rejected call took the other client's entry"
+        # (b) an answer that failed removes only its own entry
+        original, protocol.handle = protocol.handle, lambda m: (_ for _ in ()).throw(RuntimeError("boom"))
+        worker.CURRENT.event = mine
+        try:
+            assert protocol.answer(message("dup"))["error"]["code"] == -32603
+        finally:
+            protocol.handle, worker.CURRENT.event = original, None
+        assert worker.CALLS.get("dup") is other, "a failed answer took the other client's entry"
+        for i in range(config.MAX_QUEUE):
+            worker.cancel_call(f"q{i}")
+        # (c) a call that finishes keeps the cancel aimed at the other call with its id
+        worker.CALLS["first"] = other  # another client's call now holds the id the running call used
+        worker.cancel_call("first")  # marks the other client's call
+        assert "first" in worker.CANCELLED and other.is_set()
+        gate.set()
+        wait_until(lambda: "first" in replies)
+        assert "first" in worker.CANCELLED, "the finished call forgot a cancel that was not its own"
+    finally:
+        gate.set()
+        del registry.TOOLS["slow"]
+        if saved_log is None:
+            os.environ.pop("METAL_TRACE_LOG", None)
+        else:
+            os.environ["METAL_TRACE_LOG"] = saved_log
+        reset(worker)

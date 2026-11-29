@@ -39,6 +39,23 @@ IDLE = [0]  # reader threads waiting for a call
 CURRENT = threading.local()  # the cancel event of the call the thread runs, when its transport gave one
 
 
+def register(request_id, event=None):
+    """Registers the cancel event of the call `request_id` (a new one unless `event` is given) and returns it. Every
+    change of CALLS happens under WAKE, so a cancel, a finish and a rejection never see it half done."""
+    event = threading.Event() if event is None else event
+    with WAKE:
+        CALLS[request_id] = event
+    return event
+
+
+def forget(request_id, event=None):
+    """Removes the entry of `request_id` from CALLS. With `event` only if it is still that one: another client's call
+    may have taken the id since (HTTP clients share ids); without, whatever is there (stdio ids are unique)."""
+    with WAKE:
+        if event is None or CALLS.get(request_id) is event:
+            CALLS.pop(request_id, None)
+
+
 def error_result(request_id, text):
     """Returns a tools/call reply that failed with `text`."""
     return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": text}], "isError": True}}
@@ -72,7 +89,7 @@ def submit(message, reply, event=None):
                 WORKER.append(threading.Thread(target=work, args=(QUEUE, False), daemon=True))
                 WORKER[0].start()
             WAKE.notify_all()
-        else:
+        elif event is None or CALLS.get(message["id"]) is event:  # not another client's entry under the same id
             CALLS.pop(message["id"], None)
     if full:
         reply(_finish(message, error_result(message["id"],
@@ -104,7 +121,8 @@ def work(queue, reader):
             with WAKE:  # under the lock cancel_call holds from its check of CALLS to its add: no id is left behind
                 if entry is not None and CALLS.get(message["id"]) is entry:
                     CALLS.pop(message["id"], None)
-                CANCELLED.discard(message["id"])
+                if CALLS.get(message["id"]) is None:  # a cancel aimed at another call that holds the id stays
+                    CANCELLED.discard(message["id"])
 
 
 def stop_worker():
@@ -225,7 +243,8 @@ def call(name, arguments, request_id=None, token=None):
     notifications/cancelled for `request_id` stops it; `token` is the client's progressToken, if it sent one."""
     started = time.monotonic()
     own = getattr(CURRENT, "event", None)
-    recording.RUN.cancel = own or (CALLS.setdefault(request_id, threading.Event()) if request_id is not None else None)
+    with WAKE:
+        recording.RUN.cancel = own or (CALLS.setdefault(request_id, threading.Event()) if request_id is not None else None)
     recording.RUN.last_run = None
     recording.RUN.progress = None if token is None else lambda done, total, message: request_id in CANCELLED or _send(
         {"jsonrpc": "2.0", "method": "notifications/progress",
