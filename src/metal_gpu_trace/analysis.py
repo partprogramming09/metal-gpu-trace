@@ -540,6 +540,7 @@ def tool_perf_memory_breakdown(run, top=10):
     stall. Also totals, live memory by mode, allocation rate and peak. Needs a Metal recording above tier light."""
     if type(top) is not int or top < 1:
         raise paths.ToolError("top is a whole number of 1 or more")
+    run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
     found = s.get("resource_allocations")
     if not found or not found.get("events"):

@@ -1676,3 +1676,22 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
     assert any("markdown" in r for r in answers["perf_compare"])
     assert conforms({"pass": "yes"}, advertised["perf_gate"]) is not None, "the checker does fail on a wrong type"
     assert conforms({"verdict": "meh"}, advertised["perf_check"]) is not None
+
+
+def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
+    """perf_memory_breakdown and perf_export_trace advertise latest and prev, so they resolve them: the error they give
+    for these summaries (no allocations, no frames file) names the real run, never `no run latest`."""
+    from metal_gpu_trace import analysis, paths, traces
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        _runs_folder(tmp_path)  # newest xx-c? no: pm-d is the newest, xx-c the one before
+        for tool in (analysis.tool_perf_memory_breakdown, traces.tool_perf_export_trace):
+            for alias, real in (("latest", "pm-d"), ("prev", "xx-c")):
+                try:
+                    tool(alias)
+                    raise AssertionError("these summaries have nothing to break down or export")
+                except paths.ToolError as error:
+                    assert real in str(error) and "no run" not in str(error), (tool.__name__, alias, error)
+    finally:
+        config.OUT = saved
+
