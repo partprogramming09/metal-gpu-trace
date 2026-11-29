@@ -72,11 +72,22 @@ started (never an attached one), deletes every file starting with the run's name
 
 ## Hardware facts for the `device` block
 
-It reads Win32 for the processor, RAM and OS version, and when a `vegaflow_daemon.exe` is found next to the clone, a
-`--system-info` call with a 1 s timeout that adds CPU and GPU architecture names (`collect_device_info`, `daemon_info`,
-`daemon_candidates`). VegaFlow is a separate, optional Windows daemon for AMD APUs: this package only runs its
-`--system-info` and answers nothing else of it ([limit 14](./limits.md)). Set `METAL_TRACE_DAEMON_NAMES` (comma-separated
-file names, no paths) to look for a daemon with another name too.
+It reads Win32 for the processor, RAM and OS version, and when you point it at a hardware daemon, a `--system-info` call
+with a 1 s timeout that adds CPU and GPU architecture names (`collect_device_info`, `daemon_info`, `daemon_candidates`).
+The daemon is optional and is not part of this package: set `METAL_TRACE_HW_DAEMON` to the path of an executable. The
+package only runs `<daemon> --system-info` and reads what it prints. Set `METAL_TRACE_DAEMON_NAMES` (comma-separated file
+names, no paths) to also look for a daemon with that name in `build/` beside the clone and its parent.
+
+The executable prints one JSON object on stdout and exits 0. Every key is optional; text keys are stripped and a null,
+blank or non-text value is ignored:
+
+```json
+{"cpu_architecture": "Zen 2 Renoir 7nm", "gpu_architecture": "Vega 6 / GCN 5.0, bus dual-channel 128-bit"}
+```
+
+Or, when it has no ready-made names, the blocks the package builds them from (`cpu.microarchitecture`, `cpu.brand_string`,
+`gpu.adapter_name`, `gpu.architecture`, `ram.channel_topology`, `ram.memory_bus_width_bits`). The same names are what
+`device` shows: `cpu_architecture` and `gpu_architecture`.
 
 A null, blank or non-text architecture adds no key. When a daemon was found but gave no usable answer, the `device` block
 gets `daemon_info_error`: `timeout`, `invalid_json` (not JSON, or not an object) or `missing` (it would not run, exited

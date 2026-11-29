@@ -1,10 +1,10 @@
-"""`metal-gpu-trace import-bench FILE...`: turns the result `bench.ps1` (VegaFlow) leaves for a run into a schema 3
+"""`metal-gpu-trace import-bench FILE...`: turns the result `bench.ps1` leaves for a run into a schema 3
 summary in the runs folder, so `perf_runs`, `perf_compare` and `perf_history` read it.
 
 Only the frame-time jitter means the same in both tools (the same standard deviation of the same intervals). FPS, the
-1 % and 0.1 % lows and the hitches use other formulas under the same names (VegaFlow averages the slowest 1 %, this
+1 % and 0.1 % lows and the hitches use other formulas under the same names (`bench.ps1` averages the slowest 1 %, this
 project takes the 99th percentile), so they stay null in `gpu` and `common` and keep their own names in
-`vegaflow_bench`: a number is never invented to fill a shared key. The importer reads the file; it never records,
+`vegaflow_bench` (a key name kept so earlier summaries keep reading): a number is never invented to fill a shared key. The importer reads the file; it never records,
 never calls git and never copies `system_info`, so the summary names no machine."""
 import datetime
 import json
@@ -36,8 +36,8 @@ def _number(value):
 
 
 def _seconds(stamp):
-    """Returns the Unix time of a PowerShell timestamp. `bench.ps1` writes 7 fraction digits, which Python 3.9's
-    `fromisoformat` rejects (it takes exactly 3 or 6), so the fraction is padded or cut to 6; a trailing `Z` is UTC."""
+    """Returns the Unix time of a PowerShell timestamp. `bench.ps1` writes 7 fraction digits, which older Pythons'
+    `fromisoformat` reject (it takes exactly 3 or 6), so the fraction is padded or cut to 6; a trailing `Z` is UTC."""
     if not isinstance(stamp, str):
         raise ValueError
     text = re.sub(r"\.(\d+)", lambda m: "." + m.group(1).ljust(6, "0")[:6], stamp.strip(), count=1)

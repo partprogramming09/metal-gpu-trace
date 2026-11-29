@@ -887,19 +887,26 @@ def test_workload_example(tmp_path):
 
 
 def test_daemon_candidates():
-    """The Windows recorder looks for vegaflow_daemon.exe in build/ beside the clone and beside its parent, wherever
-    the server was started from (the paths it used before the code moved into src/)."""
+    """The Windows recorder looks for no daemon by default; METAL_TRACE_HW_DAEMON names one by path, and the names in
+    METAL_TRACE_DAEMON_NAMES are searched in build/ beside the clone and beside its parent."""
     from metal_gpu_trace import perf_record_windows as prw
-    exe = "vegaflow_daemon.exe"
+    exe = "hw_daemon.exe"
     expected = [pathlib.Path("..") / "build" / exe, pathlib.Path("build") / exe, ROOT.parent / "build" / exe,
                 ROOT / "build" / exe]
-    saved = os.environ.pop("METAL_TRACE_DAEMON_NAMES", None)  # a name set in the environment would add candidates
+    saved = {k: os.environ.pop(k, None) for k in ("METAL_TRACE_DAEMON_NAMES", "METAL_TRACE_HW_DAEMON")}
     try:
+        assert prw.daemon_candidates() == [], prw.daemon_candidates()
+        assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe")]
+        os.environ["METAL_TRACE_HW_DAEMON"] = " /opt/hw/daemon "
+        assert prw.daemon_candidates("x.exe") == [pathlib.Path("x.exe"), pathlib.Path("/opt/hw/daemon")]
+        os.environ.pop("METAL_TRACE_HW_DAEMON")
+        os.environ["METAL_TRACE_DAEMON_NAMES"] = exe
         assert prw.daemon_candidates() == expected, prw.daemon_candidates()
-        assert prw.daemon_candidates("x.exe")[0] == pathlib.Path("x.exe")
     finally:
-        if saved is not None:
-            os.environ["METAL_TRACE_DAEMON_NAMES"] = saved
+        for k, v in saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
 
 
 def test_record_new_summary(tmp_path):
@@ -1742,10 +1749,10 @@ def test_daemon_architecture_empty_or_null_is_an_absent_key():
                     {"cpu": None, "gpu": None, "ram": None}, {"cpu": [], "gpu": "x", "ram": 3},
                     {"cpu_architecture": 5, "gpu_architecture": {"a": 1}}, {}):
         device = {"platform": "Windows"}
-        prw._enrich_device_with_vegaflow(device, payload)
+        prw._enrich_device_with_hw_daemon(device, payload)
         assert device == {"platform": "Windows"}, (payload, device)
     device = {}
-    prw._enrich_device_with_vegaflow(device, {"cpu_architecture": " Zen 2 ", "gpu_architecture": None,
+    prw._enrich_device_with_hw_daemon(device, {"cpu_architecture": " Zen 2 ", "gpu_architecture": None,
                                               "gpu": {"adapter_name": "AMD (Vega 6 / GCN 5.0)"}})
     assert device == {"cpu_architecture": "Zen 2", "gpu_architecture": "Vega 6 / GCN 5.0"}, device
 
@@ -1790,10 +1797,10 @@ def test_daemon_bus_width_must_be_a_positive_number():
     from metal_gpu_trace import perf_record_windows as prw
     for bad in (True, "   ", "None", {"a": 1}, 0, -64, None):
         device = {}
-        prw._enrich_device_with_vegaflow(device, {"ram": {"memory_bus_width_bits": bad}})
+        prw._enrich_device_with_hw_daemon(device, {"ram": {"memory_bus_width_bits": bad}})
         assert device == {}, (bad, device)
     device = {}
-    prw._enrich_device_with_vegaflow(device, {"ram": {"memory_bus_width_bits": 128}})
+    prw._enrich_device_with_hw_daemon(device, {"ram": {"memory_bus_width_bits": 128}})
     assert device == {"gpu_architecture": "bus 128-bit"}, device
 
 
@@ -1812,7 +1819,7 @@ def test_daemon_that_does_not_answer_says_why_without_its_path(tmp_path):
     """`--system-info` that times out, prints no JSON, a JSON that is not an object, nothing, or exits non-zero says
     a short reason in the device block; the daemon's path is never in it."""
     from metal_gpu_trace import perf_record_windows as prw
-    exe = tmp_path / "secret-dir" / "vegaflow_daemon.exe"
+    exe = tmp_path / "secret-dir" / "hw_daemon.exe"
     exe.parent.mkdir()
     exe.write_text("x")
 
@@ -1855,4 +1862,4 @@ def test_daemon_names_are_configurable():
             os.environ.pop("METAL_TRACE_DAEMON_NAMES")
         else:
             os.environ["METAL_TRACE_DAEMON_NAMES"] = saved
-    assert names == {"vegaflow_daemon.exe", "other.exe"}, names
+    assert names == {"other.exe"}, names

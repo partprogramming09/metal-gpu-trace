@@ -1,4 +1,4 @@
-"""The Windows machine for the Windows recording engine: its RAM, description (VegaFlow daemon included), graphics API
+"""The Windows machine for the Windows recording engine: its RAM, description (an optional hardware daemon included), graphics API
 and loaded graphics modules, and the GPU engine load of other processes. Part of perf_record_windows, which re-exports
 these names."""
 import csv
@@ -40,8 +40,8 @@ def system_ram_bytes():
     return 0
 
 
-def _enrich_device_with_vegaflow(device, vf_data):
-    """Enriches device dict with VegaFlow low-level hardware telemetry."""
+def _enrich_device_with_hw_daemon(device, vf_data):
+    """Enriches the device dict with the hardware telemetry an optional daemon printed (docs/guides/recording/windows-engine.md)."""
     if not isinstance(vf_data, dict):
         return
 
@@ -202,17 +202,20 @@ def sample_gpu_engines(stop, samples, every=2.0):
 
 
 def daemon_names():
-    """Returns the file names to look for: vegaflow_daemon.exe and those in METAL_TRACE_DAEMON_NAMES (comma-separated;
-    an entry with a path in it, `.` or `..` is ignored, so the variable cannot point outside build/)."""
+    """Returns the file names to look for in build/: those in METAL_TRACE_DAEMON_NAMES (comma-separated; an entry with a
+    path in it, `.` or `..` is ignored, so the variable cannot point outside build/). None by default."""
     extra = [n.strip() for n in os.environ.get("METAL_TRACE_DAEMON_NAMES", "").split(",")]
-    return ["vegaflow_daemon.exe"] + [n for n in extra if n and n not in (".", "..") and not set(n) & set("/\\")]
+    return [n for n in extra if n and n not in (".", "..") and not set(n) & set("/\\")]
 
 
 def daemon_candidates(daemon_path=None):
-    """Returns where a daemon (see `daemon_names`) may be, in order: the given path, build/ under the working directory
-    and its parent, then build/ in the clone root and its parent (the package lives in <clone>/src/metal_gpu_trace)."""
+    """Returns where a daemon may be, in order: the given path, the file METAL_TRACE_HW_DAEMON names, then the names of
+    `daemon_names` in build/ under the working directory and its parent and in the clone root and its parent (the
+    package lives in <clone>/src/metal_gpu_trace)."""
     clone = pathlib.Path(__file__).resolve().parents[2]
     candidates = [pathlib.Path(daemon_path)] if daemon_path is not None else []
+    if os.environ.get("METAL_TRACE_HW_DAEMON", "").strip():
+        candidates.append(pathlib.Path(os.environ["METAL_TRACE_HW_DAEMON"].strip()))
     for build in (pathlib.Path("..") / "build", pathlib.Path("build"), clone.parent / "build", clone / "build"):
         candidates += [build / name for name in daemon_names()]
     return candidates
@@ -238,11 +241,11 @@ def daemon_info(exe):
 
 
 def collect_device_info(daemon_path=None):
-    """Collects system and hardware device info, optionally enriched via VegaFlow telemetry.
+    """Collects system and hardware device info, optionally enriched by a hardware daemon.
 
-    Queries VegaFlow low-level hardware telemetry if vegaflow_daemon.exe is available,
-    enriching the device block with detailed CPU/GPU architecture while preserving
-    standard schema fields. Gracefully falls back to native Win32 on any failure.
+    Runs `<daemon> --system-info` when METAL_TRACE_HW_DAEMON (or a build/ file named in METAL_TRACE_DAEMON_NAMES)
+    points at one, enriching the device block with CPU/GPU architecture while preserving the standard schema fields.
+    Falls back to native Win32 on any failure.
     """
     device = {
         "platform": "Windows",
@@ -267,6 +270,6 @@ def collect_device_info(daemon_path=None):
         if reason:
             device["daemon_info_error"] = reason  # a short word, never the daemon's path
         else:
-            _enrich_device_with_vegaflow(device, vf_data)
+            _enrich_device_with_hw_daemon(device, vf_data)
 
     return device

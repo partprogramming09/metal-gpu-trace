@@ -1,6 +1,7 @@
 """Unit tests for perf_record_windows.py."""
 import csv
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -304,8 +305,8 @@ def test_timeout_and_cleanup(tmp_path):
     assert not leftover, f"Leftover files found: {leftover}"
 
 
-def test_vegaflow_telemetry_bridge(tmp_path):
-    """Mejora 8: VegaFlow Hardware Telemetry Bridge integration and fallback."""
+def test_hw_daemon_telemetry_bridge(tmp_path):
+    """Hardware daemon telemetry bridge: enrichment and fallback."""
     # 1. Test live collect_device_info() preserves mandatory schema fields
     dev = prw.collect_device_info()
     assert dev["platform"] == "Windows"
@@ -313,14 +314,8 @@ def test_vegaflow_telemetry_bridge(tmp_path):
     assert "memory-size" in dev and int(dev["memory-size"]) > 0
     assert "os-version" in dev and dev["os-version"]
 
-    # If vegaflow_daemon is built and present on this system, verify enrichment
-    vf_bin_exists = any(
-        p.is_file() for p in (
-            pathlib.Path("../build/vegaflow_daemon.exe"),
-            pathlib.Path("build/vegaflow_daemon.exe"),
-            pathlib.Path(__file__).resolve().parent.parent / "build" / "vegaflow_daemon.exe",
-        )
-    )
+    # If a daemon is configured on this system, verify enrichment
+    vf_bin_exists = pathlib.Path(os.environ.get("METAL_TRACE_HW_DAEMON", "")).is_file()
     if vf_bin_exists:
         assert "cpu_architecture" in dev, f"Expected cpu_architecture in enriched device: {dev}"
         assert "gpu_architecture" in dev, f"Expected gpu_architecture in enriched device: {dev}"
@@ -348,7 +343,7 @@ def test_vegaflow_telemetry_bridge(tmp_path):
         "memory-size": "16000000000",
         "os-version": "10.0.0",
     }
-    prw._enrich_device_with_vegaflow(mock_dev, mock_vf)
+    prw._enrich_device_with_hw_daemon(mock_dev, mock_vf)
     assert mock_dev["cpu_architecture"] == "Zen 2 Renoir 7nm"
     assert mock_dev["gpu_architecture"] == "Vega 6 / GCN 5.0, bus dual-channel 128-bit"
     # Mandatory fields intact
@@ -358,7 +353,7 @@ def test_vegaflow_telemetry_bridge(tmp_path):
     assert mock_dev["os-version"] == "10.0.0"
 
     # 3. Test fallback when daemon executable does not exist
-    fallback_dev = prw.collect_device_info(daemon_path=tmp_path / "nonexistent_vegaflow.exe")
+    fallback_dev = prw.collect_device_info(daemon_path=tmp_path / "nonexistent_daemon.exe")
     assert fallback_dev["platform"] == "Windows"
     assert "model" in fallback_dev and fallback_dev["model"]
     assert "memory-size" in fallback_dev and int(fallback_dev["memory-size"]) > 0
@@ -410,13 +405,13 @@ def test_diagnose_bottlenecks_and_recommendations(tmp_path):
         diag_cpu = analysis.tool_perf_diagnose("cpu_bound")
         assert diag_cpu["bottleneck"] == "CPU_SUBMISSION_BOUND"
         assert diag_cpu["stutter_analysis"]["verdict"] == "MICRO_STUTTER"
-        assert any("FlipQueueSize=3" in r for r in diag_cpu["recommendations"])
+        assert any("queues ahead" in r for r in diag_cpu["recommendations"])
 
         # 2b. same idle at 60 Hz with regular intervals: DISPLAY_SYNCED, no CPU advice
         (tmp_path / "vsync.json").write_text(json.dumps(make_summary(8.0, 16.6, 0.45, 800.0, 4.0, 2.0)))
         diag_vs = analysis.tool_perf_diagnose("vsync")
         assert diag_vs["bottleneck"] == "DISPLAY_SYNCED" and diag_vs["display_synced_hz"] == 60, diag_vs
-        assert not any("FlipQueueSize" in r or "instancing" in r for r in diag_vs["recommendations"]), diag_vs
+        assert not any("queues ahead" in r or "instancing" in r for r in diag_vs["recommendations"]), diag_vs
 
         # 3. MEMORY_PRESSURE_SUSPECTED (a hypothesis: bandwidth is not measured)
         (tmp_path / "mem_bound.json").write_text(json.dumps(make_summary(12.0, 16.6, 0.18, 2500.0, 8.5, 5.5)))
