@@ -2,12 +2,14 @@
 import json
 import os
 import pathlib
+import re
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 from support import PKG, golden, unique_program  # also puts src/ on sys.path
-from metal_gpu_trace import config, perf_report, traces  # noqa: E402
+from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
 from test_tabledb import use, xml_table  # noqa: E402
 
 
@@ -1314,3 +1316,38 @@ def test_layer_kind_trusts_the_recorded_layer_over_an_inherited_variable():
     assert metrics.layer_kind({"layer": {"moltenvk": "x"}, **env})["value"] == "moltenvk"
     assert metrics.layer_kind({"layer": {"none": "x"}, "graphics_api": {"translation_layer": "dxvk"}, **env})["value"] == "dxvk"
     assert metrics.layer_kind({"layer": {"wine": "w"}, **env})["value"] == "dxmt"
+
+
+def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
+    """summarize() over the real Metal System Trace export in tests/data/mac_trace, trimmed to three tables and
+    anonymized: no xcrun and no GPU; toc_and_tables is faked because rows() deletes each table it reads."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+
+    def fake(trace, schemas, optional=()):
+        copied = {}
+        for schema in schemas:
+            if (source := fixture / f"{schema}.xml").is_file():
+                shutil.copyfile(source, copied.setdefault(schema, tmp_path / source.name))
+        return ET.parse(fixture / "toc.xml").getroot(), copied
+
+    if monkeypatch is None:  # tests/run.py hands its tests no fixtures: patched and restored by hand
+        saved = perf_report.toc_and_tables
+        perf_report.toc_and_tables = fake
+    else:
+        monkeypatch.setattr(perf_report, "toc_and_tables", fake)
+    try:
+        summary = perf_report.summarize(tmp_path / "drawstress.trace", "drawstress", tmp_path, tables_db=False)
+    finally:
+        if monkeypatch is None:
+            perf_report.toc_and_tables = saved
+
+    assert summary["process"]["name"] == "drawstress" and summary["process"]["pid"] == "56402"
+    assert summary["gpu"]["intervals"] == 150 and summary["gpu"]["frames"] == 50
+    assert summary["gpu"]["frame_gpu_ms"]["count"] == 50
+    assert set(summary["gpu"]["per_channel_ms"]) == {"Compute", "Fragment", "Vertex"}
+    assert summary["common"]["memory_pressure"]["peak_mib"] == 27.55
+    assert summary["schema_version"] == metrics.SCHEMA_VERSION
+    shared = json.dumps(summary)
+    assert "/Users" not in shared and "admin" not in shared
+    uuids = re.findall(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", shared)
+    assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
