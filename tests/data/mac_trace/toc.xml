@@ -40,52 +40,7 @@
             </summary>
         </info>
         <processes>
-            <process name="com.apple.CoreSimulator.CoreSim" pid="55827" path="/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/XPCServices/com.apple.CoreSimulator.CoreSimulatorService.xpc/Contents/MacOS/com.apple.CoreSimulator.CoreSimulatorService"/>
-            <process name="Google Chrome Helper (Aperitif)" pid="69568" path="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.107/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)"/>
-            <process name="SystemUIServer" pid="492" path="/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer"/>
-            <process name="ControlCenter" pid="490" path="/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter"/>
-            <process name="CursorUIViewService" pid="1706" path="/System/Library/PrivateFrameworks/TextInputUIMacHelper.framework/Versions/A/XPCServices/CursorUIViewService.xpc/Contents/MacOS/CursorUIViewService"/>
-            <process name="DockHelper" pid="44186" path="/System/Library/CoreServices/Dock.app/Contents/XPCServices/DockHelper.xpc/Contents/MacOS/DockHelper"/>
             <process name="drawstress" pid="56402" path="/opt/x/drawstress"/>
-            <process name="com.apple.dt.instruments.dtsecur" pid="56388" path="com.apple.dt.ins"/>
-            <process name="com.apple.dock.extra" pid="562" path="/System/Library/CoreServices/Dock.app/Contents/XPCServices/com.apple.dock.extra.xpc/Contents/MacOS/com.apple.dock.extra"/>
-            <process name="WindowServer" pid="168" path="WindowServer"/>
-            <process name="DBngin" pid="475" path="/Applications/DBngin.app/Contents/MacOS/DBngin"/>
-            <process name="Google Chrome Helper (Aperitif)" pid="69819" path="/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/158.0.8127.107/Helpers/Google Chrome Helper (Aperitif).app/Contents/MacOS/Google Chrome Helper (Aperitif)"/>
-            <process name="CoreDeviceService" pid="67012" path="/Library/Developer/PrivateFrameworks/CoreDevice.framework/Versions/A/XPCServices/CoreDeviceService.xpc/Contents/MacOS/CoreDeviceService"/>
-            <process name="com.apple.cmio.registerassistan" pid="166" path="com.apple.cmio.r"/>
-            <process name="GeForceNOW Helper (GPU)" pid="99589" path="/Applications/GeForceNOW.app/Contents/Frameworks/GeForceNOW Helper (GPU).app/Contents/MacOS/GeForceNOW Helper (GPU)"/>
-            <process name="mediaanalysisd" pid="26263" path="/System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd"/>
-            <process name="CoreServicesUIAgent" pid="50265" path="/System/Library/CoreServices/CoreServicesUIAgent.app/Contents/MacOS/CoreServicesUIAgent"/>
-            <process name="VTDecoderXPCService" pid="30664" path="/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Contents/MacOS/VTDecoderXPCService"/>
-            <process name="GitHub Desktop" pid="70344" path="/Applications/GitHub Desktop.app/Contents/MacOS/GitHub Desktop"/>
-            <process name="VTDecoderXPCService" pid="50553" path="/System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTDecoderXPCService.xpc/Contents/MacOS/VTDecoderXPCService"/>
-            <process name="GeForceNOW" pid="99524" path="/Applications/GeForceNOW.app/Contents/MacOS/GeForceNOW"/>
-            <process name="TextInputMenuAgent" pid="944" path="/System/Library/CoreServices/TextInputMenuAgent.app/Contents/MacOS/TextInputMenuAgent"/>
-            <process name="AquaAppearanceHelper" pid="16434" path="/System/Library/PrivateFrameworks/SkyLight.framework//Versions/A/Resources/AquaAppearanceHelper.app/Contents/MacOS/AquaAppearanceHelper"/>
-            <process name="MenuBarAgent" pid="427" path="/System/Library/CoreServices/MenuBarAgent.app/Contents/MacOS/MenuBarAgent"/>
-            <process name="com.apple.SafariPlatformSupport" pid="69717" path="/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/Versions/A/XPCServices/com.apple.SafariPlatformSupport.Helper.xpc/Contents/MacOS/com.apple.SafariPlatformSupport.Helper"/>
-            <process name="UserNotificationCenter" pid="58223" path="/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter"/>
-            <process name="Finder" pid="496" path="/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"/>
-            <process name="Google Chrome" pid="69488" path="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"/>
-            <process name="GitHub Desktop Helper" pid="70429" path="/Applications/GitHub Desktop.app/Contents/Frameworks/GitHub Desktop Helper.app/Contents/MacOS/GitHub Desktop Helper"/>
-            <process name="kernel" pid="0" path="/System/Library/Kernels/kernel.release.t6000"/>
-            <process name="com.apple.SafariPlatformSupport" pid="40348" path="/System/Library/PrivateFrameworks/SafariPlatformSupport.framework/Versions/A/XPCServices/com.apple.SafariPlatformSupport.Helper.xpc/Contents/MacOS/com.apple.SafariPlatformSupport.Helper"/>
-            <process name="replayd" pid="11501" path="/usr/libexec/replayd"/>
-            <process name="Siri AI" pid="526" path="/System/Applications/Siri AI.app/Contents/MacOS/Siri AI"/>
-            <process name="Orca" pid="40130" path="/Applications/Orca.app/Contents/MacOS/Orca"/>
-            <process name="SimStreamProcessorService" pid="55903" path="/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Versions/A/Resources/SimStreamProcessorServices.simdeviceio/Contents/XPCServices/SimStreamProcessorService.xpc/Contents/MacOS/SimStreamProcessorService"/>
-            <process name="NotificationCenter" pid="487" path="/System/Library/CoreServices/NotificationCenter.app/Contents/MacOS/NotificationCenter"/>
-            <process name="DTServiceHub" pid="56382" path="/Applications/Xcode.app/Contents/SharedFrameworks/DVTInstrumentsFoundation.framework/Versions/A/Resources/DTServiceHub"/>
-            <process name="xctrace" pid="56246" path="/Applications/Xcode.app/Contents/Developer/usr/bin/xctrace"/>
-            <process name="avconferenced" pid="583" path="/usr/libexec/avconferenced"/>
-            <process name="GamePolicyAgent" pid="50734" path="/usr/libexec/GamePolicyAgent"/>
-            <process name="loginwindow" pid="173" path="/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"/>
-            <process name="WallpaperAerialsExtension" pid="447" path="/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension"/>
-            <process name="Orca Helper" pid="40163" path="/Applications/Orca.app/Contents/Frameworks/Orca Helper.app/Contents/MacOS/Orca Helper"/>
-            <process name="Tailscale" pid="484" path="/Applications/Tailscale.app/Contents/MacOS/Tailscale"/>
-            <process name="ThemeWidgetControlViewService" pid="75171" path="/System/Library/Frameworks/AppKit.framework/Versions/C/XPCServices/ThemeWidgetControlViewService.xpc/Contents/MacOS/ThemeWidgetControlViewService"/>
-            <process name="appleh13camerad" pid="296" path="appleh13camerad"/>
         </processes>
         <data>
             <table swift-table="&quot;any_AnalysisCoreTable(value: InstrumentsPlugIn.ThreadCPUUsage(dataSource: InstrumentsPlugIn.CPUUsageModeling(profileTable: LegacyTableBridge.LegacyTables.Sampling.TimeProfiles(mustTargetAllProcesses: false, highFrequencySampling: false, needsKernelCallstack: false, recordWaitingThreads: false, contextSwitchSampling: false), bucketStart: 0, systemWeight: 0, processWeight: [:], threadWeight: [:], threadProcess: [:])))&quot;" schema="ThreadCPUUsage"/>
