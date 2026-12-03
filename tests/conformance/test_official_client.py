@@ -5,14 +5,18 @@ Needs the SDK, so tests/run.py leaves it out. Run it with:
     uvx --python 3.13 --with-requirements tests/conformance/requirements.txt --with pytest pytest -q -p no:cacheprovider tests/conformance
 Client API used (mcp 2.3.0): mcp.client.stdio.stdio_client, mcp.ClientSession.discover() for 2026-07-28 and
 ClientSession.initialize() for the initialize handshake, mcp.client.streamable_http.streamable_http_client with an
-httpx2.AsyncClient that carries the bearer token."""
+httpx2.AsyncClient that carries the bearer token. test_every_tool_meets_its_output_schema calls every tool that runs
+without hardware or network, and the SDK checks each answer against the outputSchema the tool declared."""
+import json
 import os
 import pathlib
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 import pytest
 
@@ -26,7 +30,7 @@ import httpx2  # noqa: E402  (installed with mcp)
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SERVER = ROOT / "src" / "metal_gpu_trace" / "metal_trace_mcp.py"
 sys.path.insert(0, str(ROOT / "src"))
-from metal_gpu_trace import metal_trace_mcp, registry  # noqa: E402,F401  (metal_trace_mcp configures the registry)
+from metal_gpu_trace import metal_trace_mcp, perf_report, registry, tabledb  # noqa: E402,F401  (metal_trace_mcp configures the registry)
 
 
 def session_run(tmp_path, handshake):
@@ -106,3 +110,177 @@ def test_official_client_http(tmp_path):
     assert version == "2026-07-28", version
     assert sorted(names) == sorted(registry.TOOLS), names
     assert not result.is_error, result
+
+
+# The tools that answer from the sample files prepare() writes, with their arguments; "{tmp}" is the temporary runs
+# folder. perf_baseline saves the reference perf_check reads, so it comes before perf_check.
+SAMPLED = {
+    "project_info": {},
+    "perf_doctor": {},
+    "gpu_family": {"name": "M3"},
+    "workload_list": {},
+    "perf_runs": {},
+    "perf_compare": {"a": "r1_x", "b": "r2_x", "markdown": True},
+    "perf_matrix": {"runs": ["r1_x", "r2_x", "r3_x"]},
+    "perf_baseline": {"name": "base", "runs": ["r1_x", "r2_x", "r3_x"]},
+    "perf_check": {"run": "r2_x", "baseline": "base"},
+    "perf_gate": {"run": "r2_x", "fps_min": 30, "fps_1pct_low_min": 30, "stutter_rate_pct_max": 5,
+                  "gpu_ms_p95_max": 20, "hitches_max": 5, "metal_mib_max": 1024},
+    "perf_history": {"prefix": "r"},
+    "perf_diagnose": {"run": "r1_x"},
+    "perf_memory_breakdown": {"run": "r1_x"},
+    "perf_export_trace": {"run": "r1_x"},
+    "trace_tables": {"trace": "r1_x"},
+    "trace_count": {"trace": "r1_x"},
+    "trace_query": {"trace": "r1_x", "schema": "metal-gpu-intervals", "limit": 2},
+    "capture_summary": {"capture": "{tmp}/frame.gputrace"},
+    "capture_diff": {"a": "{tmp}/frame.gputrace", "b": "{tmp}/frame2.gputrace"},
+    "capture_records": {"capture": "{tmp}/frame.gputrace"},
+    "screenshots_check": {"path": "{tmp}/shot.png"},
+    "wine_log_census": {"path": "{tmp}/wine.log"},
+}
+
+# The tools this test cannot call: each records a program on real hardware or downloads something. One line of reason
+# each.
+NEEDS_HARDWARE_OR_NETWORK = {
+    "perf_record": "starts xctrace or the Windows engine on a real program",
+    "perf_baseline_record": "records 3 runs on real hardware",
+    "perf_sweep": "records one run per value of a variable",
+    "perf_ab": "records A B B A on real hardware",
+    "perf_cold_warm": "records the same program twice",
+    "perf_attach": "attaches to a program that is already running",
+    "workload_fetch": "downloads a test program over https",
+    "presentmon_install": "downloads PresentMon over https",
+}
+
+
+def summary(label, fps):
+    """Returns a saved summary shaped like a real recording's: the numbers compare, check, gate, history, diagnose and
+    the memory breakdown read."""
+    return {
+        "schema_version": 3, "label": label, "tier": "standard", "template": "Metal System Trace",
+        "layer": {"none": "native Metal, no translation layer"},
+        "device": {"platform": "macOS", "model": "MacBook Pro", "memory-size": "17179869184"},
+        "process": {"name": "drawstress", "pid": "4242", "arguments": "--mtl"},
+        "machine": {"chip": "Apple M1 Pro", "ram_gib": 16, "screen_locked": False,
+                    "power": {"start": {"low_power_mode": False, "thermal_warning": False},
+                              "end": {"low_power_mode": False, "thermal_warning": False}, "changed": False}},
+        "duration_s": 15.8,
+        "gpu": {"frames": 120, "intervals": 120, "fps_estimate": fps, "fps_1pct_low": round(fps - 4, 1),
+                "fps_01pct_low": round(fps - 8, 1), "stutter_rate_pct": 0.0, "frame_jitter_ms": 0.4,
+                "frame_gpu_ms": {"count": 120, "mean": 16.0, "p50": 15.9, "p95": 17.2, "max": 24.0},
+                "frame_interval_ms": {"count": 119, "mean": round(1000 / fps, 2), "p50": round(1000 / fps, 2),
+                                      "p95": round(1000 / fps + 1.0, 2), "max": 30.0},
+                "start_latency_ms": {"count": 120, "p50": 1.2}},
+        "gpu_idle": {"idle_ms_per_frame": {"count": 120, "mean": 4.0, "p50": 3.8, "p95": 5.2, "max": 9.3},
+                     "gaps_over_1ms": 12, "idle_share": 0.25},
+        "encoders": {"per_frame": {"count": 120, "p50": 2},
+                     "command_buffers_per_frame": {"count": 120, "p50": 1},
+                     "short_share": {"10": 0.0, "25": 0.1, "50": 0.2, "100": 0.3, "250": 0.4, "500": 0.5,
+                                     "1000": 0.5},
+                     "by_label": [{"label": "Render", "per_frame": 2, "total_ms": 12.0}]},
+        "hitches": {"count": 0, "causes": {}, "worst": []},
+        "metal_memory_mib": {"peak": 512.0},
+        "process_rss_mib": {"count": 21, "mean": 171.2, "p50": 230.0, "p95": 232.4, "max": 232.4},
+        "resource_allocations": {
+            "events": 455, "mib": 605.1, "per_frame": 3.05,
+            "by_type": {"Buffer": {"count": 305, "mib": 34.9}, "Texture": {"count": 149, "mib": 570.1}},
+            "live": {"count": 6, "mib": 78.1, "by_mode": {"Shared": {"count": 5, "mib": 68.5}},
+                     "by_type": {"Buffer": {"count": 6, "mib": 69.1}, "Texture": {"count": 4, "mib": 9.0}}},
+            "freed": {"count": 448, "mib": 527.0}, "freed_before_recording": 1,
+            "after_3s": {"count": 391, "mib": 522.0}, "per_second": [0, 330, 304, 300, 309, 306, 309, 309]},
+    }
+
+
+def write_capture(path, draws):
+    """Writes a .gputrace holding `draws` drawPrimitives records: the smallest capture gputrace_read reads."""
+    body = bytes(0x24 - 8) + b"Cuu\0" + bytes(8)
+    record = struct.pack("<Ii", 8 + len(body), -16218) + body
+    path.mkdir()
+    (path / "capture").write_bytes(b"MTSP" + bytes(4) + record * draws)
+
+
+def write_tables(tmp_path, run):
+    """Writes the tables file of `run` as a recording does, with one table of three GPU intervals."""
+    cells = lambda start: [f'<start fmt="{start / 1e6} ms">{start}</start>',
+                           '<duration fmt="100.0 us">100000</duration>', "<channel-name>Fragment</channel-name>",
+                           '<process fmt="drawstress (4242)"><pid fmt="4242">4242</pid></process>']
+    columns = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in ("start", "duration", "channel-name", "process"))
+    rows = "".join("<row>" + "".join(cells(1_000_000 * (i + 1))) + "</row>" for i in range(3))
+    export = tmp_path / f"{run}.xml"
+    export.write_text(f"<trace-query-result><node><schema>{columns}</schema>{rows}</node></trace-query-result>")
+    writer = tabledb.Writer(tmp_path / f"{run}.tables.sqlite")
+    try:
+        for _ in perf_report.rows(str(export), sink=writer.table("metal-gpu-intervals")):
+            pass
+    except BaseException:
+        writer.abort()
+        raise
+    assert writer.commit(), writer.failed
+
+
+def write_png(path):
+    """Writes a 4x4 8-bit RGB PNG: screenshots_check decodes it without Xcode or hardware."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+    raw = b"".join(b"\x00" + bytes((32, 64, 128)) * 4 for _ in range(4))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def prepare(tmp_path):
+    """Writes the recordings, tables file, captures, screenshot and Wine log the SAMPLED tools read, offline."""
+    for label, fps in (("r1_x", 60.0), ("r2_x", 61.0), ("r3_x", 59.5)):
+        (tmp_path / f"{label}.json").write_text(json.dumps(summary(label, fps)))
+    (tmp_path / "r1_x.frames.csv").write_text("frame,start_ms,gpu_ms_total\n"
+                                              + "".join(f"{i},{round(i * 1000 / 60, 3)},16.0\n" for i in range(120)))
+    write_tables(tmp_path, "r1_x")
+    write_capture(tmp_path / "frame.gputrace", 3)
+    write_capture(tmp_path / "frame2.gputrace", 5)
+    write_png(tmp_path / "shot.png")
+    (tmp_path / "wine.log").write_text("0009:fixme:dxgi:dxgi_factory_EnumAdapterByLuid Unsupported adapter\n"
+                                       "0.250:0009:err:d3d:wined3d_debug_callback Missing feature\n"
+                                       "1.500:0009:warn:d3d:shader_parse Ignoring shader version\n")
+
+
+def arguments_of(name, tmp_path):
+    """Returns the sample arguments of `name`, with "{tmp}" replaced by the temporary runs folder."""
+    def fill(value):
+        if isinstance(value, str):
+            return value.replace("{tmp}", str(tmp_path))
+        if isinstance(value, list):
+            return [fill(v) for v in value]
+        if isinstance(value, dict):
+            return {k: fill(v) for k, v in value.items()}
+        return value
+    return fill(SAMPLED[name])
+
+
+def test_every_tool_meets_its_output_schema(tmp_path):
+    """Calls every tool that runs without hardware or network once with sample data: the SDK checks each answer's
+    structuredContent against the outputSchema the tool declared and raises when it does not match."""
+    assert not set(SAMPLED) & set(NEEDS_HARDWARE_OR_NETWORK), "a tool is in both lists"
+    assert set(SAMPLED) | set(NEEDS_HARDWARE_OR_NETWORK) == set(registry.TOOLS), \
+        "every tool belongs to SAMPLED or NEEDS_HARDWARE_OR_NETWORK; a new tool goes in one of them"
+    prepare(tmp_path)
+
+    async def main():
+        params = StdioServerParameters(command=sys.executable, args=["-I", str(SERVER)],
+                                       env={**os.environ, "METAL_TRACE_OUT": str(tmp_path), "METAL_TRACE_LOG": "off"})
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.discover()
+                bad = []
+                for name in SAMPLED:
+                    try:
+                        result = await session.call_tool(name, arguments_of(name, tmp_path))
+                    except RuntimeError as error:  # the SDK's outputSchema check
+                        bad.append(f"{name}: {error}")
+                        continue
+                    if result.is_error:
+                        bad.append(f"{name}: is_error: {result.content}")
+                    elif result.structured_content is None:
+                        bad.append(f"{name}: no structuredContent to check")
+                return bad
+    bad = anyio.run(main)
+    assert not bad, "\n".join(bad)

@@ -1,6 +1,9 @@
 """Tests of the Windows engine's pure parts (no ctypes, no Windows, no pytest): they run on every system through
 tests/run.py. What needs Windows stays in test_perf_record_windows.py."""
+import pathlib
+
 from metal_gpu_trace import perf_record_windows as prw
+from metal_gpu_trace import perf_record_windows_presentmon as pm
 
 
 def test_precision_telemetry_calculation():
@@ -54,3 +57,23 @@ def test_read_presentmon_csv_keeps_valid_frames_and_marks_missing_gpu_time(tmp_p
     csv_path.write_text("Application,MsGPUTime\r\na.exe,3\r\n")
     assert prw.read_presentmon_csv(csv_path) == ([], [])
     assert prw.read_presentmon_csv(tmp_path / "missing.csv") == ([], [])
+
+
+def test_presentmon_csv_fixture():
+    """A synthetic PresentMon 1.x CSV (tests/data/presentmon/sample.csv), faithful to the real format: a utf-8 BOM,
+    the 1.x header and 72 rows of game.exe. 70 frames survive, exactly two carry no GPU time (one empty, one zero),
+    three injected spikes show, and the telemetry reads ~60 FPS with a stutter rate."""
+    csv_path = pathlib.Path(__file__).parent / "data" / "presentmon" / "sample.csv"
+    raw = csv_path.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert raw.decode("utf-8-sig").splitlines()[0] == (
+        "Application,ProcessID,SwapChainAddress,Runtime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,"
+        "TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,MsInPresentAPI,MsUntilRenderComplete,"
+        "MsUntilDisplayed,MsGPUTime")
+    intervals, gpu = pm.read_presentmon_csv(csv_path)
+    assert len(intervals) == 70 and len(gpu) == 70
+    assert gpu.count(None) == 2
+    assert len([gap for gap in intervals if 33.0 <= gap <= 50.0]) == 3
+    telemetry = pm.compute_precision_telemetry(intervals, [time or 0.0 for time in gpu])
+    assert 55.0 <= telemetry["fps_estimate"] <= 62.0
+    assert telemetry["stutter_rate_pct"] is not None
