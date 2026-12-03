@@ -140,8 +140,8 @@ SAMPLED = {
     "wine_log_census": {"path": "{tmp}/wine.log"},
 }
 
-# The tools this test cannot call: each records a program on real hardware, downloads something, or reads a per-frame
-# table only a recording writes. One line of reason each.
+# The tools this test cannot call: each records a program on real hardware or downloads something. One line of reason
+# each.
 NEEDS_HARDWARE_OR_NETWORK = {
     "perf_record": "starts xctrace or the Windows engine on a real program",
     "perf_baseline_record": "records 3 runs on real hardware",
@@ -279,6 +279,8 @@ def test_every_tool_meets_its_output_schema(tmp_path):
                         continue
                     if result.is_error:
                         bad.append(f"{name}: is_error: {result.content}")
+                    elif result.structured_content is None:
+                        bad.append(f"{name}: no structuredContent to check")
                 return bad
     bad = anyio.run(main)
     assert not bad, "\n".join(bad)
