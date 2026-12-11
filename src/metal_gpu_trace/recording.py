@@ -515,10 +515,15 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
             if left > 0:
                 raise paths.ToolError("the recording was cancelled; nothing was saved")
-            raise paths.ToolError(f"the recording took over {limit} s and was stopped; nothing was saved. The likely "
-                                  "cause is a hidden window: the program stops presenting, renders without the "
-                                  "display's pace, and Instruments takes minutes to close that much data; record "
-                                  "again with the program's window visible, or for fewer seconds")
+            # a .trace cut by SIGKILL has no template and Instruments cannot export it, so no partial summary exists
+            recorded = int(time.monotonic() - started)
+            raise paths.ToolError(f"the recording took over {limit} s and was stopped after {recorded} s; nothing was "
+                                  f"saved, because Instruments cannot read a recording that was cut short. Record "
+                                  f"for fewer seconds (the limit is about {limit // max(int(seconds), 1)} s per "
+                                  "recorded second plus 180 s) and, if the program has a window, keep it visible: "
+                                  "a hidden window makes the program stop presenting, render without the display's "
+                                  "pace, and Instruments take minutes to close that much data. This only explains "
+                                  "the loss; the recording itself is still lost")
         try:
             _, stderr = proc.communicate(timeout=min(1, left))
             break
