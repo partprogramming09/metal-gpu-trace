@@ -21,6 +21,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - 🧪 A test summarizes the real Metal System Trace export kept in `tests/data/mac_trace/` (trimmed to three tables and anonymized): the `drawstress` recording's process, its 150 GPU intervals in 50 frames, its three channels and its 27.55 MiB memory peak prove the parser on Linux, macOS and Windows with no xcrun and no GPU.
 - 🧪 A synthetic PresentMon 1.x CSV fixture (`tests/data/presentmon/sample.csv`, utf-8 BOM and the full 1.x header) proves `read_presentmon_csv` and `compute_precision_telemetry` on Linux, macOS and Windows with no PresentMon and no GPU: 70 of its 72 rows survive, exactly 2 carry no GPU time and 3 injected spikes show, at ~60 FPS.
 
+### Fixed
+
+- 🗂️ `perf_report.export` now writes temporary `xctrace export` XML files inside `config.OUT / ".tmp"` instead of the system temp directory (mitigates a disappearing-XML failure observed in real use, whose root cause was an unreproduced suspicion).
+
 ### Changed
 
 - 💬 `SCREEN_LOCKED` now explains that `METAL_TRACE_ALLOW_LOCKED=1` belongs in the MCP server environment (not the tool call), and a `"the program did no GPU work"` failure appends up to 5 normalized lines from the run's `.validation.log` when present.
