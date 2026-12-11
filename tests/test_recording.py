@@ -1377,11 +1377,48 @@ def test_keep_trace_argument_keeps_the_trace_of_an_empty_run(tmp_path):
             raise AssertionError("a run without GPU work must fail")
         except paths.ToolError as error:
             assert "k_1.trace is kept" in str(error), error
+            assert "validation log" not in str(error), error
         assert [p.name for p in out.iterdir()] == ["k_1.trace"]
     finally:
         config.PACKAGE_DIR, config.OUT = saved[:2]
         if saved[2] is not None:
             os.environ["KEEP_TRACE"] = saved[2]
+
+
+@macos_only
+def test_empty_run_includes_normalized_validation_log_hints(tmp_path):
+    """When a run with no GPU work leaves a .validation.log, up to 5 normalized lines appear without absolute paths."""
+    from metal_gpu_trace import config, paths, recording
+    package, out = tmp_path / "package", tmp_path / "runs"
+    package.mkdir()
+    out.mkdir()
+    (package / "perf_record.sh").write_text(
+        '#!/bin/zsh\n'
+        'print -r -- \'{"gpu": {"intervals": 0}}\' > "$PERF_OUT/${1}_1.json"\n'
+        'cat <<\'EOF\' > "$PERF_OUT/${1}_1.validation.log"\n'
+        '-[MTLDebugDevice newBufferWithLength:0] failed at /Users/alice/app/main.mm\n'
+        '-[MTLDebugDevice newBufferWithLength:0] failed at /Users/alice/app/main.mm\n'
+        'shader compile error 1\n'
+        'shader compile error 2\n'
+        'shader compile error 3\n'
+        'shader compile error 4\n'
+        'shader compile error 5\n'
+        'EOF\n'
+    )
+    saved = config.PACKAGE_DIR, config.OUT
+    config.PACKAGE_DIR, config.OUT = package, out
+    try:
+        try:
+            recording.record_run("v", 5, "native", "-", str(tmp_path), ["prog"], layer={"none": "x"})
+            raise AssertionError("a run without GPU work must fail")
+        except paths.ToolError as error:
+            msg = str(error)
+            assert "validation log:" in msg, msg
+            assert "/Users/alice" not in msg, msg
+            assert "<path>" in msg, msg
+            assert "shader compile error 5" not in msg, msg
+    finally:
+        config.PACKAGE_DIR, config.OUT = saved
 
 
 def test_resolve_tier_table():

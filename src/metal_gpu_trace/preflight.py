@@ -26,7 +26,9 @@ PRESENTMON_MISSING = ("PresentMon is not installed: run the presentmon_install t
 PERMISSIONS_MISSING = ("not elevated: PresentMon needs administrator rights or membership of the Performance Log Users "
                        "group; if your user is in that group, ignore this note")
 SCREEN_LOCKED = ("the screen is locked: a locked session leaves the program's frames unpaced by the display, "
-                 "so the numbers do not compare; unlock the Mac, or set METAL_TRACE_ALLOW_LOCKED=1 to record anyway")
+                 "so the numbers do not compare; unlock the Mac, or set METAL_TRACE_ALLOW_LOCKED=1 in the MCP "
+                 "server environment (not in the tool call; retrying the call while the screen is locked will "
+                 "not help)")
 GPU_BUSY = ("the GPU is {pct:g} % busy before the recording starts: something else is using it (a game, a browser "
             "tab, a render), and its load lands in the numbers; close it, or record anyway and read the summary's "
             "noisy_environment flag")
