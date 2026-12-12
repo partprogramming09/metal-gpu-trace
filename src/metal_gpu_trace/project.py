@@ -6,13 +6,15 @@ and a mark with another project's name refuses it."""
 import json
 import os
 import pathlib
+import re
 
 from metal_gpu_trace import config, paths
 
 FILE_NAME = "metal-gpu-trace.json"
 RUNS_MARK = ".metal-gpu-trace-runs"
 FORMATS = ("metal-gpu-trace",)
-KEYS = ("name", "runs", "baseline", "format")
+KEYS = ("name", "runs", "baseline", "format", "sources")
+MAX_SOURCES = 8
 # files a desktop leaves in a folder on its own: a folder holding only these counts as empty
 LITTER = {".DS_Store", "desktop.ini", "Thumbs.db"}
 
@@ -28,8 +30,9 @@ def unique_keys(pairs):
 
 
 def load(path, home=None):
-    """Reads the project file at `path` and returns {"name", "baseline", "format", "runs", "root"}, with
-    "runs" resolved and "root" the file's folder; raises ToolError naming the field when the file is wrong."""
+    """Reads the project file at `path` and returns {"name", "baseline", "format", "runs", "root", "sources"}, with
+    "runs" and each entry of "sources" resolved and "root" the file's folder; raises ToolError naming the field when
+    the file is wrong."""
     path = pathlib.Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_keys)
@@ -57,9 +60,41 @@ def load(path, home=None):
     if fmt not in FORMATS:
         raise paths.ToolError(f"{FILE_NAME}: \"format\" is one of {', '.join(FORMATS)}; other formats come with their reader")
     root = path.resolve().parent
+    resolved_home = pathlib.Path(home) if home else pathlib.Path.home()
     return {"name": name, "baseline": baseline, "format": fmt,
-            "runs": runs_folder(data["runs"], root, pathlib.Path(home) if home else pathlib.Path.home(), name),
-            "root": root}
+            "runs": runs_folder(data["runs"], root, resolved_home, name),
+            "root": root,
+            "sources": parse_sources(data["sources"], root, resolved_home) if "sources" in data else {}}
+
+
+def parse_sources(raw, root, home):
+    """Validates the optional `sources` mapping {name: path} and resolves each path against `root` or `home`; a
+    missing folder is allowed so a project file stays valid on machines without every extra checkout."""
+    if not isinstance(raw, dict):
+        raise paths.ToolError(f'{FILE_NAME}: "sources" must be a JSON object mapping repo names to paths')
+    if len(raw) > MAX_SOURCES:
+        raise paths.ToolError(f'{FILE_NAME}: "sources" takes at most {MAX_SOURCES} entries; remove extra ones')
+    out = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or not paths.name_ok(key):
+            raise paths.ToolError(f'{FILE_NAME}: "sources" keys hold only letters, digits, ".", "_" and "-"')
+        if not isinstance(value, str) or not value.strip():
+            raise paths.ToolError(f'{FILE_NAME}: "sources" values must be non-empty paths relative to the project or ~/')
+        if value.startswith("~"):
+            if value != "~" and not value.startswith(("~/", "~\\")):
+                raise paths.ToolError(f'{FILE_NAME}: "sources" paths may start with ~/ but not with ~name')
+            written = home / value[2:].lstrip("/\\")
+        # A drive letter is checked by hand so one project file is refused alike on POSIX and Windows.
+        elif pathlib.Path(value).is_absolute() or value.startswith("\\") or re.match(r"[A-Za-z]:", value):
+            raise paths.ToolError(f'{FILE_NAME}: "sources" paths must be relative to the project or start with ~/')
+        else:
+            written = root / value
+        try:
+            value.encode("utf-8")
+            out[key] = written.resolve()
+        except (OSError, RuntimeError, ValueError):
+            raise paths.ToolError(f'{FILE_NAME}: "sources" entry "{key}" is not a valid path; use a plain relative or ~/ path') from None
+    return out
 
 
 def runs_folder(runs, root, home, name):

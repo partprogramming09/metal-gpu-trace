@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Added
+
+- ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`, with `unknown` for a source whose commit is missing on either side.
+
 ### Changed
 
 - 📝 How numbers are computed: `cpu_or_wait` stays one cause, because no Metal System Trace table tells waiting for the GPU from other stalls (two 30 s `drawstress` runs checked against `ca-client-buffer-wait-interval`, the only table of main-thread waits).

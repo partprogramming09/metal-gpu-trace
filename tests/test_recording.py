@@ -1260,6 +1260,57 @@ def test_context_change_says_whether_two_runs_share_a_context():
     assert mixed["same"] is False and mixed["unknown_in"] == ["b"], mixed
 
 
+def test_context_records_extra_sources_without_paths(tmp_path):
+    from subprocess import CalledProcessError
+    from metal_gpu_trace import config, recording
+    dxmt = (tmp_path / ".." / "dxmt").resolve()
+    missing = (tmp_path / "missing").resolve()
+
+    def read(argv, env=None):
+        if argv[0] != "git":
+            return ""
+        folder = pathlib.Path(argv[3])
+        if folder == missing:
+            raise CalledProcessError(128, "git")
+        if "rev-parse" in argv:
+            return "111111111111\n" if folder == tmp_path else "222222222222\n"
+        return " M src/a.cpp\n" if folder == dxmt else ""
+
+    saved = config.PROJECT
+    try:
+        config.PROJECT = {"name": "p", "root": tmp_path, "sources": {}}
+        assert "sources" not in recording.run_context(read)
+        config.PROJECT = {"name": "p", "root": tmp_path, "sources": {"dxmt": dxmt, "other": missing}}
+        got = recording.run_context(read)
+        assert got["sources"] == {"dxmt": {"commit": "222222222222", "dirty": True}, "other": None}, got
+        text = json.dumps(got)
+        assert str(dxmt) not in text and str(missing) not in text and "/" not in text, text
+    finally:
+        config.PROJECT = saved
+
+
+def test_context_change_compares_sources():
+    from metal_gpu_trace import recording
+    base = {"git": {"commit": "abc1234", "dirty": False}, "instruments": "27.2"}
+    a = {"context": {**base, "sources": {"dxmt": {"commit": "111111111111", "dirty": False}}}}
+    b = {"context": {**base, "sources": {"dxmt": {"commit": "222222222222", "dirty": False}}}}
+    plain = {"context": dict(base)}
+    diff = recording.context_change(a, b, "a", "b")
+    assert diff["same"] is True
+    assert diff["sources"] == {"same": False, "changed": ["dxmt"], "only_a": [], "only_b": [], "unknown": []}, diff
+    same = recording.context_change(a, dict(a), "a", "b")
+    assert same["sources"] == {"same": True, "changed": [], "only_a": [], "only_b": [], "unknown": []}, same
+    only_a = recording.context_change(a, plain, "a", "b")
+    assert only_a["sources"] == {"same": False, "changed": [], "only_a": ["dxmt"], "only_b": [], "unknown": []}, only_a
+    only_b = recording.context_change(plain, b, "a", "b")
+    assert only_b["sources"] == {"same": False, "changed": [], "only_a": [], "only_b": ["dxmt"], "unknown": []}, only_b
+    gone = {"context": {**base, "sources": {"dxmt": None}}}
+    unknown = recording.context_change(gone, dict(gone), "a", "b")
+    assert unknown["sources"] == {"same": None, "changed": [], "only_a": [], "only_b": [], "unknown": ["dxmt"]}, unknown
+    mixed = recording.context_change(a, gone, "a", "b")
+    assert mixed["sources"]["same"] is None and mixed["sources"]["unknown"] == ["dxmt"], mixed
+
+
 def test_perf_compare_carries_the_context_change(tmp_path):
     from metal_gpu_trace import analysis, config
     base = {"gpu": {"frames": 300, "fps_estimate": 60.0}}

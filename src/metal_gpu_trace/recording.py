@@ -207,9 +207,10 @@ layer_label = metrics.layer_label  # one copy, shared with the engines (metrics 
 def run_context(read=perf_report.read_command):
     """Returns where a run came from: `git` (the 12-character commit and whether any tracked file of the whole
     repository had changes; new untracked files do not count) of the repository that holds the project file, null when
-    there is no project file or its folder is not a git repository, and `instruments` (xctrace's version), null where
-    xctrace is missing. The GIT_* variables of the environment are dropped so they cannot point at another repository.
-    No branch, path, user or machine name: summaries are shared."""
+    there is no project file or its folder is not a git repository, `instruments` (xctrace's version), null where
+    xctrace is missing, and, when the project declares `sources`, a `sources` map of `{name: {commit, dirty} | null}`.
+    The GIT_* variables of the environment are dropped so they cannot point at another repository. No branch, path,
+    user or machine name: summaries are shared."""
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
     def ask(*argv):
@@ -217,22 +218,31 @@ def run_context(read=perf_report.read_command):
             return read(argv, env=clean_env).strip()
         except (OSError, subprocess.SubprocessError):
             return None
-    root = (config.PROJECT or {}).get("root")
-    git = ("git", "--no-optional-locks", "-C", str(root))
-    commit = ask(*git, "rev-parse", "--short=12", "HEAD") if root else None
-    changes = ask(*git, "status", "--porcelain", "--untracked-files=no") if commit else None
+
+    def git_state(folder):
+        git = ("git", "--no-optional-locks", "-C", str(folder))
+        commit = ask(*git, "rev-parse", "--short=12", "HEAD")
+        changes = ask(*git, "status", "--porcelain", "--untracked-files=no") if commit else None
+        return {"commit": commit, "dirty": bool(changes)} if commit and changes is not None else None
+
+    project = config.PROJECT or {}
+    root = project.get("root")
     xctrace = ask("xcrun", "xctrace", "version") or ""
     version = re.search(r"version (\S+(?: \(\w+\))?)", xctrace)
-    return {"git": {"commit": commit, "dirty": bool(changes)} if commit and changes is not None else None,
-            "instruments": version.group(1) if version else None}
+    out = {"git": git_state(root) if root else None,
+           "instruments": version.group(1) if version else None}
+    sources = project.get("sources")
+    if sources:
+        out["sources"] = {name: git_state(folder) for name, folder in sources.items()}
+    return out
 
 
 def context_change(sa, sb, a, b):
     """Returns whether two runs share a context (commit, dirty flag, Instruments version); a run recorded before
     0.26.0 is named in missing_in, and a run whose commit is unknown (no project file or no git repository) in
     unknown_in: `same` is then null, because nothing says the code is the same. `same` keeps that meaning; when both
-    runs name their declared files (`fingerprint`) or variable names (`env_keys`), the answer adds a `fingerprint` and
-    an `env_keys` block of its own."""
+    runs name their declared files (`fingerprint`) or variable names (`env_keys`), or when either run records extra
+    `sources`, the answer adds a `fingerprint`, `env_keys` or `sources` block of its own."""
     ca, cb = sa.get("context"), sb.get("context")
     missing = [r for r, context in ((a, ca), (b, cb)) if not context]
     if missing:
@@ -251,6 +261,16 @@ def context_change(sa, sb, a, b):
     if "env_keys" in ca and "env_keys" in cb:
         ka, kb = set(ca["env_keys"]), set(cb["env_keys"])
         out["env_keys"] = {"same": ka == kb, "only_a": sorted(ka - kb), "only_b": sorted(kb - ka)}
+    if "sources" in ca or "sources" in cb:
+        sa_src, sb_src = ca.get("sources") or {}, cb.get("sources") or {}
+        ka, kb = set(sa_src), set(sb_src)
+        # A source with no commit on either side (folder missing, not a repository) is unknown, not the same.
+        unknown = sorted(name for name in ka & kb if sa_src[name] is None or sb_src[name] is None)
+        changed = sorted(name for name in ka & kb if name not in unknown and sa_src[name] != sb_src[name])
+        only_a, only_b = sorted(ka - kb), sorted(kb - ka)
+        differs = bool(changed or only_a or only_b)
+        out["sources"] = {"same": False if differs else (None if unknown else True),
+                          "changed": changed, "only_a": only_a, "only_b": only_b, "unknown": unknown}
     return out
 
 
