@@ -12,7 +12,7 @@ The server's instructions say it ("One recording runs at a time", `metal_trace_m
 
 | Level | What it stops | Where |
 |---|---|---|
-| The worker thread | Two tool calls of one server running at once | `worker.py:1` |
+| The worker thread | Two tool calls of one server running at once | the module docstring of `worker.py` |
 | The lock folder, read by preflight | A recording starting while another one, from any server or by hand, holds the lock | `preflight.py::lock_owner_alive`, `preflight.py::recording_running`, `preflight.py::check` |
 | The lock folder, taken by the script (or the Windows engine) | The same, at the moment that matters: `mkdir` is atomic, so only one process can create it | `perf_record.sh:52-62`, `perf_record_windows.py::record_windows` |
 

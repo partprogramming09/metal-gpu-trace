@@ -25,7 +25,7 @@ description: The documentation habits of metal-gpu-trace, which ones a test enfo
 | **A reader line** | Every page starts with `**Reader:**`, naming who it is for (people, or a more specific reader). The page is written for that reader only. |
 | **A review date** | `Reviewed YYYY-MM-DD` says when someone last checked the page against the code. Update it when you change the code the page describes. |
 | **Evidence labels** | A technical claim is **confirmed** (checked with a command, today), **probable** (read in code, not run) or **speculation**. A fact from outside the repository that was not checked is marked **not verified**. Never state a number you did not measure. |
-| **Names, not line numbers** | Cite a function or a test by name: names stay, line numbers drift. [HTTP in detail](./server-and-transport/http.md) is the model. |
+| **Names, not line numbers** | Cite a function or a test by name: names stay, line numbers drift. [HTTP in detail](./server-and-transport/http.md) is the model. The shell scripts (`perf_record.sh`, `prune_runs.sh`) have no function to name for most of what a page cites, so those citations keep their line numbers and are re-checked when the script changes; a module's opening comment is cited as "the module docstring of `x.py`". |
 
 ## Layers of reading
 

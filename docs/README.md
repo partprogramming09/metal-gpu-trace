@@ -30,10 +30,13 @@ ADR status: proposed · accepted · rejected · superseded by NNNN.
 | [adr/0008-lift-the-standard-library-only-rule.md](adr/0008-lift-the-standard-library-only-rule.md) | Why a dependency is allowed when it saves work, and the Python floor stays (accepted) |
 | [adr/0009-keep-the-trace-uncompressed.md](adr/0009-keep-the-trace-uncompressed.md) | Why the `.trace` is not compressed, measured with the standard library's lzma (accepted) |
 | [adr/0010-stability-policy-and-the-road-to-1-0.md](adr/0010-stability-policy-and-the-road-to-1-0.md) | What counts as the public surface and when 1.0 happens (proposed, not decided) |
+| [adr/0012-core-tool-profile.md](adr/0012-core-tool-profile.md) | Whether an environment variable should list only ten core tools, and whether that is the default (proposed, not decided) |
+| [adr/0013-memory-by-default.md](adr/0013-memory-by-default.md) | Whether a recording captures Metal memory by default, and what a Wine measurement would change (proposed, not decided) |
 | [evidence/README.md](evidence/README.md) | How each release proves its improvements, and the rule `tests/test_docs.py` checks |
 | [evidence/reference-runs-windows.md](evidence/reference-runs-windows.md) | Reference runs on Windows: `drawstress` with and without the VegaFlow daemon, what the numbers show and what they do not |
 | [evidence/internal-tools.md](evidence/internal-tools.md) | What VegaFlow and WinBridge are (the maintainer's own tools, not needed to use the project) |
 | [guides/run-from-a-clone.md](guides/run-from-a-clone.md) | Commands to run the server, the scripts and the checks from a clone |
+| [guides/what-ci-checks.md](guides/what-ci-checks.md) | What GitHub runs on every change, what only a Mac, a PC or a person can check, and the short list to run on a Mac before a release |
 | [guides/data-and-lifecycle/](guides/data-and-lifecycle/index.md) | What a recording leaves on disk, the summary key by key, the two retention settings, the cache and the lock |
 | [guides/recording/](guides/recording/index.md) | The path of one recording, why one at a time and 30 s under Wine, what preflight checks and says, the test programs and their pins, the Windows engine, what happens when it fails |
 | [guides/summarizing/](guides/summarizing/index.md) | How a `.trace` becomes the summary, how each number is computed, what compare, check and gate decide, the experiments, noise, what happens when it fails |

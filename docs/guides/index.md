@@ -41,6 +41,7 @@ You ask your AI agent: "Record my app for 30 seconds, then tell me its FPS and h
 - [Using it](./using-it.md): "I installed it, now what?" Five typical jobs, each with the sentence to say to your agent.
 - [How it works](./how-it-works.md): how the modules are layered and how one request flows through them.
 - [Run from a clone](./run-from-a-clone.md): run and test the code without PyPI.
+- [What CI checks](./what-ci-checks.md): what GitHub runs on every change, what only a Mac, a PC or a person can check, and a ten-minute list for a Mac before a release.
 - [How this project is documented](./how-we-document.md): the habits behind these pages, which ones a test checks, and how to copy them.
 - [Data and its lifecycle](./data-and-lifecycle/): what a recording leaves on disk, where it lives, how the summary is
   built key by key, and which of `KEEP_RUNS` and `METAL_TRACE_MAX_DISK_MB` deletes what.

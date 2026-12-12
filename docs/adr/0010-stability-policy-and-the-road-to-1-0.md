@@ -32,7 +32,7 @@ Take option A below: publish the surface and the rule in the README and keep thi
 | C. Say nothing (today) | no work | users cannot tell what is safe; the pin advice has no meaning | No |
 
 **The public surface proposed for option A** (everything else is internal and may change in any release):
-1. The names of the MCP tools and the names and meaning of their arguments (26 tools today).
+1. The names of the MCP tools and the names and meaning of their arguments (30 tools in 0.34.0, the count on 2026-12-12; 26 in 0.29.0 when this was written).
 2. The keys of a recording's summary JSON that the documentation lists in `docs/guides/data-and-lifecycle/json-keys.md`,
    and `schema_version`. A key added is not a break; a key removed, renamed or with another meaning is.
 3. The `common` block of the summary, whose keys are defined in `docs/guides/`.

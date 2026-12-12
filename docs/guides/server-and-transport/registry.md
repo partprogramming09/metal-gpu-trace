@@ -1,6 +1,6 @@
 # The tool registry
 
-**Reader:** people who add, rename or describe a tool. Reviewed 2026-11-16.
+**Reader:** people who add, rename or describe a tool. Reviewed 2026-12-12.
 
 [Index](./index.md)
 
@@ -18,7 +18,7 @@
 | `schema` | JSON Schema from `schema(properties, required)` (`registry.py::schema`); the client sees it as `inputSchema`, `worker.check_arguments` checks a call against it |
 | `hints` | From `hints(title, destructive, idempotent, open_world)` (`registry.py::hints`), they become MCP annotations. Default read-only; `destructive=True` or `False` says the tool writes and whether its writes stop programs |
 
-19 of the 30 tools are read-only and 10 write ([E4](./evidence.md#e4-how-many-tools-how-many-write-which-ask-the-person)); the five that record (`perf_record`, `perf_baseline_record`, `perf_sweep`, `perf_ab`, `perf_cold_warm`) carry `destructiveHint: true`, because they stop programs.
+20 of the 30 tools are read-only and 10 write ([E4](./evidence.md#e4-how-many-tools-how-many-write-which-ask-the-person)); the five that record (`perf_record`, `perf_baseline_record`, `perf_sweep`, `perf_ab`, `perf_cold_warm`) carry `destructiveHint: true`, because they stop programs.
 
 What `tools/list` builds from a row (`protocol.py::handle`):
 
