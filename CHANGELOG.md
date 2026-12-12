@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ macOS summaries now count GPU intervals with no process (`pid` is null) in `gpu_unattributed` grouped by `gpu-submission-id` (rows, total busy seconds, per-channel seconds, and the longest submission), and report total own GPU seconds per channel (including unpresented frames) in `gpu.channel_busy_s`.
+
 ## 0.35.0 — 2026-12-12
 
 (Two additions: the commits of extra source repositories in every recording, and the `presentmon` block of Windows recordings. Proof: [docs/evidence/v0.35.0.md](docs/evidence/v0.35.0.md).)

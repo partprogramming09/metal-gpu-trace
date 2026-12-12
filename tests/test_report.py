@@ -1399,9 +1399,56 @@ def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
     assert summary["gpu"]["intervals"] == 150 and summary["gpu"]["frames"] == 50
     assert summary["gpu"]["frame_gpu_ms"]["count"] == 50
     assert set(summary["gpu"]["per_channel_ms"]) == {"Compute", "Fragment", "Vertex"}
+    assert set(summary["gpu"]["channel_busy_s"]) == {"Compute", "Fragment", "Vertex"}
+    per_channel_total_s = sum(s["count"] * s["mean"] for s in summary["gpu"]["per_channel_ms"].values()) / 1000
+    assert sum(summary["gpu"]["channel_busy_s"].values()) >= per_channel_total_s - 0.002
     assert summary["common"]["memory_pressure"]["peak_mib"] == 27.55
     assert summary["schema_version"] == metrics.SCHEMA_VERSION
     shared = json.dumps(summary)
     assert "/Users" not in shared and "admin" not in shared
     uuids = re.findall(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", shared)
     assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
+
+
+def test_unattributed():
+    """unattributed() groups pid-less GPU rows by submission and finds the longest one."""
+    cases = [
+        (
+            "many_compute_rows_one_submission",
+            [("sub-1", "Compute", i * 1_000_000_000, 1_000_000_000) for i in range(3)],
+            lambda got: (
+                got is not None
+                and got["rows"] == 3
+                and got["busy_s"] == 3.0
+                and got["by_channel_s"] == {"Compute": 3.0}
+                and got["longest_submission"]["rows"] > 1
+                and got["longest_submission"]["busy_s"] == 3.0
+                and got["longest_submission"]["span_s"] == 3.0
+                and got["longest_submission"]["channel"] == "Compute"
+            ),
+        ),
+        (
+            "healthy_short_submissions",
+            [("sub-a", "Compute", 0, 5_000_000), ("sub-b", "Fragment", 10_000_000, 11_000_000)],
+            lambda got: got is not None and got["longest_submission"]["busy_s"] < 0.02,
+        ),
+        (
+            "empty",
+            [],
+            lambda got: got is None,
+        ),
+        (
+            "none_submission_splits_rows",
+            [(None, "Compute", 0, 1_000_000_000), (None, "Compute", 1_000_000_000, 1_000_000_000)],
+            lambda got: (
+                got is not None
+                and got["rows"] == 2
+                and got["busy_s"] == 2.0
+                and got["longest_submission"]["rows"] == 1
+                and got["longest_submission"]["busy_s"] == 1.0
+            ),
+        ),
+    ]
+    for name, items, check in cases:
+        got = perf_report.unattributed(items)
+        assert check(got), f"{name}: {got}"
