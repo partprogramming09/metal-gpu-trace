@@ -1297,13 +1297,18 @@ def test_context_change_compares_sources():
     plain = {"context": dict(base)}
     diff = recording.context_change(a, b, "a", "b")
     assert diff["same"] is True
-    assert diff["sources"] == {"same": False, "changed": ["dxmt"], "only_a": [], "only_b": []}, diff
+    assert diff["sources"] == {"same": False, "changed": ["dxmt"], "only_a": [], "only_b": [], "unknown": []}, diff
     same = recording.context_change(a, dict(a), "a", "b")
-    assert same["sources"] == {"same": True, "changed": [], "only_a": [], "only_b": []}, same
+    assert same["sources"] == {"same": True, "changed": [], "only_a": [], "only_b": [], "unknown": []}, same
     only_a = recording.context_change(a, plain, "a", "b")
-    assert only_a["sources"] == {"same": False, "changed": [], "only_a": ["dxmt"], "only_b": []}, only_a
+    assert only_a["sources"] == {"same": False, "changed": [], "only_a": ["dxmt"], "only_b": [], "unknown": []}, only_a
     only_b = recording.context_change(plain, b, "a", "b")
-    assert only_b["sources"] == {"same": False, "changed": [], "only_a": [], "only_b": ["dxmt"]}, only_b
+    assert only_b["sources"] == {"same": False, "changed": [], "only_a": [], "only_b": ["dxmt"], "unknown": []}, only_b
+    gone = {"context": {**base, "sources": {"dxmt": None}}}
+    unknown = recording.context_change(gone, dict(gone), "a", "b")
+    assert unknown["sources"] == {"same": None, "changed": [], "only_a": [], "only_b": [], "unknown": ["dxmt"]}, unknown
+    mixed = recording.context_change(a, gone, "a", "b")
+    assert mixed["sources"]["same"] is None and mixed["sources"]["unknown"] == ["dxmt"], mixed
 
 
 def test_perf_compare_carries_the_context_change(tmp_path):

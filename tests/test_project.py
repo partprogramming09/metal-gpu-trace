@@ -39,8 +39,9 @@ def test_load_resolves_optional_sources(tmp_path):
     home = tmp_path / "h"
     repo = home / "repo"
     got = project.load(write(repo, {"name": "m", "runs": "r",
-                                    "sources": {"dxmt": "../dxmt", "wine": "~/wine"}}), home=home)
-    assert got["sources"] == {"dxmt": (home / "dxmt").resolve(), "wine": (home / "wine").resolve()}, got
+                                    "sources": {"dxmt": "../dxmt", "wine": "~/wine", "all": "~"}}), home=home)
+    assert got["sources"] == {"dxmt": (home / "dxmt").resolve(), "wine": (home / "wine").resolve(),
+                              "all": home.resolve()}, got
 
 
 def test_load_refuses_bad_sources(tmp_path):
@@ -50,6 +51,9 @@ def test_load_refuses_bad_sources(tmp_path):
     bad_cases = (
         {"dxmt": str(tmp_path / "abs")},
         {"dxmt": "~bob/dxmt"},
+        {"dxmt": "C:/dxmt"},
+        {"dxmt": "c:\\dxmt"},
+        {"dxmt": "D:dxmt"},
         {"dxmt": ""},
         {"dxmt": 123},
         {"bad name": "../dxmt"},

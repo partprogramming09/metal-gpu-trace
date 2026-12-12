@@ -264,10 +264,13 @@ def context_change(sa, sb, a, b):
     if "sources" in ca or "sources" in cb:
         sa_src, sb_src = ca.get("sources") or {}, cb.get("sources") or {}
         ka, kb = set(sa_src), set(sb_src)
-        changed = sorted(name for name in ka & kb if sa_src[name] != sb_src[name])
+        # A source with no commit on either side (folder missing, not a repository) is unknown, not the same.
+        unknown = sorted(name for name in ka & kb if sa_src[name] is None or sb_src[name] is None)
+        changed = sorted(name for name in ka & kb if name not in unknown and sa_src[name] != sb_src[name])
         only_a, only_b = sorted(ka - kb), sorted(kb - ka)
-        out["sources"] = {"same": not (changed or only_a or only_b),
-                          "changed": changed, "only_a": only_a, "only_b": only_b}
+        differs = bool(changed or only_a or only_b)
+        out["sources"] = {"same": False if differs else (None if unknown else True),
+                          "changed": changed, "only_a": only_a, "only_b": only_b, "unknown": unknown}
     return out
 
 

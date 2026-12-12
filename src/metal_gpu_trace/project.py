@@ -6,6 +6,7 @@ and a mark with another project's name refuses it."""
 import json
 import os
 import pathlib
+import re
 
 from metal_gpu_trace import config, paths
 
@@ -80,10 +81,11 @@ def parse_sources(raw, root, home):
         if not isinstance(value, str) or not value.strip():
             raise paths.ToolError(f'{FILE_NAME}: "sources" values must be non-empty paths relative to the project or ~/')
         if value.startswith("~"):
-            if not value.startswith(("~/", "~\\")):
+            if value != "~" and not value.startswith(("~/", "~\\")):
                 raise paths.ToolError(f'{FILE_NAME}: "sources" paths may start with ~/ but not with ~name')
             written = home / value[2:].lstrip("/\\")
-        elif pathlib.Path(value).is_absolute() or value.startswith("\\"):
+        # A drive letter is checked by hand so one project file is refused alike on POSIX and Windows.
+        elif pathlib.Path(value).is_absolute() or value.startswith("\\") or re.match(r"[A-Za-z]:", value):
             raise paths.ToolError(f'{FILE_NAME}: "sources" paths must be relative to the project or start with ~/')
         else:
             written = root / value

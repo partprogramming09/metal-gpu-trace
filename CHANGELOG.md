@@ -7,7 +7,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Added
 
-- ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`.
+- ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`, with `unknown` for a source whose commit is missing on either side.
 
 ### Changed
 
