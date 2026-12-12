@@ -56,15 +56,24 @@ COUNTER_BIN_NS = 10_000_000  # the Limiter counters are kept as means per 10 ms
 COUNTER_CELL = re.compile(r'<(uint32|fixed-decimal) (id|ref)="(\d+)"[^>]*?(?:/>|>([^<]*)</)')
 
 
+def _temp_xml():
+    """Creates the temporary XML under config.OUT/.tmp, or in the system temp folder when OUT cannot be written (a
+    read-only checkout or a mounted volume), so reading an existing recording never fails on permissions."""
+    tmp_dir = config.OUT / ".tmp"
+    try:
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        return tempfile.NamedTemporaryFile(suffix=".xml", dir=tmp_dir, delete=False)
+    except OSError:
+        return tempfile.NamedTemporaryFile(suffix=".xml", delete=False)
+
+
 def export(trace, xpath=None, toc=False, timeout=600):
     """Returns the path of a temporary XML file holding the trace's table of contents or the table that `xpath`
     selects; `rows` and `toc_of` delete it once read."""
     if not pathlib.Path(trace).is_dir():
         raise FileNotFoundError(f"no recording at {pathlib.Path(trace).name}: perf_record.sh deletes the .trace once "
                                 "its summary is written, unless KEEP_TRACE=1")
-    tmp_dir = config.OUT / ".tmp"
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    out = tempfile.NamedTemporaryFile(suffix=".xml", dir=tmp_dir, delete=False)
+    out = _temp_xml()
     out.close()
     cmd = ["xcrun", "xctrace", "export", "--input", str(trace), "--output", out.name]
     cmd += ["--toc"] if toc else ["--xpath", xpath]
