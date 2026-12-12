@@ -413,7 +413,9 @@ def test_overrun(tmp_path):
         recording.tool_perf_record("hang", str(program), seconds=1, wine="native")
         raise AssertionError("an overrunning recording must fail")
     except paths.ToolError as error:
-        assert "stopped" in str(error) and "window visible" in str(error), error
+        message = str(error)
+        assert "stopped after" in message and "window" in message and "fewer seconds" in message, error
+        assert "cancelled" not in message and "still lost" in message, error  # an overrun is not a cancel
     finally:
         config.OUT, recording.deadline, os.environ["PATH"] = saved
     assert not list(out.iterdir()), list(out.iterdir())
