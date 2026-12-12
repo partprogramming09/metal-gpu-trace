@@ -49,6 +49,7 @@ daemon_candidates = perf_record_windows_system.daemon_candidates
 collect_device_info = perf_record_windows_system.collect_device_info
 presentmon_dir, find_presentmon = perf_record_windows_presentmon.presentmon_dir, perf_record_windows_presentmon.find_presentmon
 read_presentmon_csv = perf_record_windows_presentmon.read_presentmon_csv
+read_presentmon_extras = perf_record_windows_presentmon.read_presentmon_extras
 compute_precision_telemetry = perf_record_windows_presentmon.compute_precision_telemetry
 
 
@@ -619,6 +620,19 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
         if noise:  # the counters of the whole GPU: how much of it the other processes used while this one recorded
             summary["noisy_environment"] = noise["flag"]
             summary["gpu_noise"] = {**noise, "source": "gpu-engine-counters"}
+        if presentmon_proc is not None:
+            pm_extras = read_presentmon_extras(presentmon_csv)
+            modes = pm_extras["present_modes"]
+            if modes:
+                total = len(modes)
+                summary["presentmon"] = {
+                    "gpu_busy_ms": metrics.stats(pm_extras["gpu_busy_ms"]),
+                    "gpu_wait_ms": metrics.stats(pm_extras["gpu_wait_ms"]),
+                    "cpu_busy_ms": metrics.stats(pm_extras["cpu_busy_ms"]),
+                    "cpu_wait_ms": metrics.stats(pm_extras["cpu_wait_ms"]),
+                    "present_mode_share": {m: round(modes.count(m) / total, 4) for m in dict.fromkeys(modes)},
+                    "source": "presentmon-csv",
+                }
         summary["common"] = metrics.common_block(summary)
         json_path = out_dir / f"{name}.json"
         paths.write_file(json_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

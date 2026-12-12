@@ -1,6 +1,7 @@
 """PresentMon for the Windows recording engine: where it is installed, reading its CSV, and the pacing numbers from its
 frame intervals. Part of perf_record_windows, which re-exports these names."""
 import csv
+import math
 import os
 import pathlib
 import shutil
@@ -53,6 +54,41 @@ def read_presentmon_csv(path):
     except OSError:
         pass
     return intervals, gpu
+
+
+def _finite_float(raw):
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
+def read_presentmon_extras(path):
+    """Returns GPU/CPU busy and wait lists (ms) and PresentMode strings from a PresentMon CSV."""
+    out = {"gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [], "cpu_wait_ms": [], "present_modes": []}
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as f:
+            for row in csv.DictReader(f):
+                interval = _finite_float(row.get("MsBetweenPresents"))
+                if interval is None or interval <= 0:
+                    continue
+                for busy_col, wait_col, busy_key, wait_key in (
+                    ("MsGPUBusy", "MsGPUWait", "gpu_busy_ms", "gpu_wait_ms"),
+                    ("MsCPUBusy", "MsCPUWait", "cpu_busy_ms", "cpu_wait_ms"),
+                ):
+                    busy = _finite_float(row.get(busy_col))
+                    if busy is not None and busy > 0:
+                        out[busy_key].append(busy)
+                        wait = _finite_float(row.get(wait_col))
+                        # PresentMon writes 0 when it did not measure, so wait=0 is only real if busy is real.
+                        if wait is not None and wait >= 0:
+                            out[wait_key].append(wait)
+                mode = (row.get("PresentMode") or "").strip()
+                out["present_modes"].append(mode or "unknown")
+    except OSError:
+        pass
+    return out
 
 
 def compute_precision_telemetry(gaps, totals):

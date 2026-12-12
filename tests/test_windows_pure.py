@@ -77,3 +77,41 @@ def test_presentmon_csv_fixture():
     telemetry = pm.compute_precision_telemetry(intervals, [time or 0.0 for time in gpu])
     assert 55.0 <= telemetry["fps_estimate"] <= 62.0
     assert telemetry["stutter_rate_pct"] is not None
+
+
+def test_read_presentmon_extras_v2_and_v1_fixtures():
+    """v2.csv extracts busy/wait and present modes; sample.csv (1.x) returns empty busy/wait and 70 present modes."""
+    v2_path = pathlib.Path(__file__).parent / "data" / "presentmon" / "v2.csv"
+    v2 = prw.read_presentmon_extras(v2_path)
+    assert v2["gpu_busy_ms"] == [9.2, 10.4, 8.7]
+    assert v2["gpu_wait_ms"] == [0.0, 1.1, 0.3]
+    assert v2["cpu_busy_ms"] == [5.1, 6.3, 4.8]
+    assert v2["cpu_wait_ms"] == [11.5667, 10.3667, 11.8667]
+    assert v2["present_modes"] == [
+        "Hardware: Independent Flip", "Hardware: Independent Flip", "Composed: Flip", "Hardware: Independent Flip",
+    ]
+    v1_path = pathlib.Path(__file__).parent / "data" / "presentmon" / "sample.csv"
+    v1 = pm.read_presentmon_extras(v1_path)
+    assert v1["gpu_busy_ms"] == [] and v1["gpu_wait_ms"] == []
+    assert v1["cpu_busy_ms"] == [] and v1["cpu_wait_ms"] == []
+    assert len(v1["present_modes"]) == 70
+
+
+def test_read_presentmon_extras_edge_cases(tmp_path):
+    """Handles NA, empty, negative, zero busy with zero wait, missing PresentMode, and missing file."""
+    header = "MsBetweenPresents,MsGPUBusy,MsGPUWait,MsCPUBusy,MsCPUWait,PresentMode\r\n"
+    cases = [
+        ("16.0,NA,0.5,5.0,-1,Hardware: Flip\r\n", {"gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [5.0],
+                                                  "cpu_wait_ms": [], "present_modes": ["Hardware: Flip"]}),
+        ("16.0,,0.0,0.0,0.0,\r\n", {"gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [], "cpu_wait_ms": [],
+                                     "present_modes": ["unknown"]}),
+        ("16.0,4.0,-0.2,3.0,0.0,Other\r\n", {"gpu_busy_ms": [4.0], "gpu_wait_ms": [], "cpu_busy_ms": [3.0],
+                                             "cpu_wait_ms": [0.0], "present_modes": ["Other"]}),
+    ]
+    for idx, (row, expected) in enumerate(cases):
+        p = tmp_path / f"case_{idx}.csv"
+        p.write_text(header + row, encoding="utf-8")
+        assert pm.read_presentmon_extras(p) == expected, row
+    assert pm.read_presentmon_extras(tmp_path / "missing.csv") == {
+        "gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [], "cpu_wait_ms": [], "present_modes": [],
+    }
