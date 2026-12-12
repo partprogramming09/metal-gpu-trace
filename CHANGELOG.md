@@ -3,12 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.35.0 — 2026-12-12
+
+(Two additions: the commits of extra source repositories in every recording, and the `presentmon` block of Windows recordings. Proof: [docs/evidence/v0.35.0.md](docs/evidence/v0.35.0.md).)
 
 ### Added
 
-- ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`, with `unknown` for a source whose commit is missing on either side.
-- ✨ Windows recordings carry a `presentmon` block: GPU and CPU busy and wait time per frame from PresentMon 2.x (`MsGPUBusy`, `MsGPUWait`, `MsCPUBusy`, `MsCPUWait`) and the share of frames in each `PresentMode`; `perf_compare` of two Windows runs reports the change in busy p50 and both mode shares. It stays outside `common`, since Metal System Trace has no equal ([the Windows engine](docs/guides/recording/windows-engine.md)).
+- ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`, with `unknown` for a source whose commit is missing on either side. [proof](docs/evidence/v0.35.0.md#each-run-records-the-commits-of-extra-source-repos)
+- ✨ Windows recordings carry a `presentmon` block: GPU and CPU busy and wait time per frame from PresentMon 2.x (`MsGPUBusy`, `MsGPUWait`, `MsCPUBusy`, `MsCPUWait`) and the share of frames in each `PresentMode`; `perf_compare` of two Windows runs reports the change in busy p50 and both mode shares. It stays outside `common`, since Metal System Trace has no equal ([the Windows engine](docs/guides/recording/windows-engine.md)). [proof](docs/evidence/v0.35.0.md#windows-runs-say-where-the-frame-time-goes)
 
 ### Changed
 

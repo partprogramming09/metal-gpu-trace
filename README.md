@@ -134,19 +134,10 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.34.1 fixes this README on PyPI (its links and the diagram); what follows came in 0.34.0. Older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.35.0 adds two things; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ⚠️ **Python 3.11 or newer.** Python 3.9 and 3.10 no longer get security fixes; `doctor` says so on an older Python and tells you to run `uvx metal-gpu-trace`, which brings its own. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#python-311-is-the-floor)
-- ⚡ **Reads do not wait for a recording.** Listing, comparing and diagnosing runs answer at once while a recording is still under way. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#reads-answer-while-a-recording-runs)
-- 🩺 **`perf_doctor`.** Your agent can check what a recording needs on this machine before it records, the same checks as `metal-gpu-trace doctor`. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_doctor-answers-what-doctor-prints)
-- ✨ **`latest` and `prev`.** Say "compare the last two runs" without names; `perf_runs` filters by prefix, layer, tier, frames and clean runs. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#latest-prev-and-perf_runs-filters)
-- ✨ **Links to each run.** `perf_record` and `perf_runs` link the saved summary, and the newest run, the project and the test programs can be read as resources. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#links-to-a-runs-summary)
-- ✨ **Tools say what they return.** The compare, diagnose, check and gate tools declare their output, checked through the official MCP SDK. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#tools-say-what-they-return)
-- ✨ **Three new prompts.** Triage a regression, audit a bgfx program, and set up a CI gate. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#three-new-prompts)
-- 🔍 **What it saw.** A summary says which translation layer and which kind of workload (render, compute, headless) it recorded, and how sure it is. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#a-summary-says-what-layer-and-workload-it-saw)
-- 🔍 **Where start-up ends.** `perf_compare` and `perf_diagnose` suggest how many seconds to skip, and `perf_diagnose` shows the numbers behind its verdict. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_diagnose-explains-its-verdict)
-- 🔍 **Reading bgfx better.** Encoder switches per frame, the share of unlabeled GPU time, full debug-group paths and per-phase telemetry. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#reading-bgfx-better)
-- 🔍 **`perf_matrix`.** Compare 3 to 8 runs against one of them in one table. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_matrix-compares-three-or-more-runs)
+- ✨ **Which commit of each repo.** Name extra git repositories under `sources` in `metal-gpu-trace.json` (an engine, a translation layer) and every recording stores their commit; `perf_compare` says which ones changed between two runs. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.35.0.md#each-run-records-the-commits-of-extra-source-repos)
+- 🔍 **Where a Windows frame's time goes.** Windows recordings carry a `presentmon` block: GPU and CPU busy and wait time per frame and the share of frames in each present mode, compared between two Windows runs by `perf_compare`. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.35.0.md#windows-runs-say-where-the-frame-time-goes)
 
 ## For developers
 
@@ -188,7 +179,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.34.1`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.35.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 

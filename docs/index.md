@@ -24,11 +24,12 @@ files of each release. Status as of 2026-11-26.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.34.1, 2026-12-12 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.35.0, 2026-12-12 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |
 | Works, run on a real recording (macOS), 0.34.0 | Reads that answer while `drawstress` records, `perf_doctor`, `latest`/`prev`, run links, the `detected` block, `perf_matrix` over three real runs; Python 3.9 refused with the way out | [0.34.0](evidence/v0.34.0.md) |
+| Works, run on a real recording (macOS), 0.35.0 | Two real `drawstress` runs record the commit of an extra source repo and `perf_compare` names it as changed; the Windows `presentmon` block is tested on a PresentMon 2.6.0 fixture, a real Windows run still pending | [0.35.0](evidence/v0.35.0.md) |
 | Works, run on a real recording (macOS, Apple M1 Pro) | How long the GPU takes to start, how many other processes load the GPU, what is still allocated at the end; since 0.27.0 also the refusal of a recording that cannot work, compressed tables with a size limit, a cheaper read of big tables, `tier`, next actions and cooldown | [0.27.2](evidence/v0.27.2.md), [0.27.0](evidence/v0.27.0.md) |
 | Works, run on a real recording (macOS), 0.27.3 | The `common` block of `schema_version` 3, `perf_memory_breakdown`, the `perf_check` note for a one-run reference; links in the runs folder are no longer followed | [0.27.3](evidence/v0.27.3.md) |
 | Works, run end to end on Windows | A published 0.27.2 installed and recorded a real run on one Windows PC | [0.27.2, Windows](evidence/v0.27.2.md) |
