@@ -176,7 +176,7 @@ TOOLS = {
          "seconds": {**I, "description": "recording length, default 20"},
          "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"}},
         ["label", "process"]), hints("Record a running program", destructive=False)),
-    "perf_doctor": (preflight.tool_perf_doctor, schema({}), hints("Check the recording setup")),
+    "perf_doctor": (preflight.tool_perf_doctor, schema({}), hints("Check the recording setup", open_world=True)),
     "project_info": (project.tool_project_info, schema({}), hints("Show the active project")),
     "perf_runs": (analysis.tool_perf_runs, schema(
         {**PAGE,

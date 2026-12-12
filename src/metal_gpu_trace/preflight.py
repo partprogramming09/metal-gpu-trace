@@ -2,13 +2,17 @@
 and the recording lock. perf_record.sh repeats the program, disk and lock checks (defence in depth); the screen is only
 checked here. `environment_report` says each of them, ok or missing with the exact fix, for the early refusal, `init`
 and `doctor`."""
+import http.client
+import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import time
+import urllib.request
 
 from metal_gpu_trace import config, metrics, paths, perf_report
 
@@ -32,6 +36,12 @@ SCREEN_LOCKED = ("the screen is locked: a locked session leaves the program's fr
 GPU_BUSY = ("the GPU is {pct:g} % busy before the recording starts: something else is using it (a game, a browser "
             "tab, a render), and its load lands in the numbers; close it, or record anyway and read the summary's "
             "noisy_environment flag")
+PYPI_JSON = "https://pypi.org/pypi/metal-gpu-trace/json"
+UPDATE_AVAILABLE = ("metal-gpu-trace {latest} is on PyPI and this server runs {current}: update it by hand where it is "
+                    "installed (nothing updates itself; a host that pins its files, such as a remote bridge, needs them "
+                    "pinned again); METAL_TRACE_NO_UPDATE_CHECK=1 turns this check off")
+UPDATE_UNKNOWN = ("could not read the newest version from PyPI (offline, or an odd answer); the check is only a "
+                  "notice, so recording is not affected; METAL_TRACE_NO_UPDATE_CHECK=1 turns it off")
 LOCK_RUNNING = ("another recording is running; one runs at a time. If none is, remove the lock folder "
                 "(METAL_TRACE_LOCK names it)")
 
@@ -229,8 +239,50 @@ def recording_running(alive=None):
 
 
 def tool_perf_doctor():
-    """Says what a recording needs here and what is missing, with its fix: what `doctor` prints."""
-    return environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
+    """Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`."""
+    report = environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
+    report["update"] = update_notice(config.VERSION)
+    return report
+
+
+def release_tuple(text):
+    """Returns (major, minor, patch) for a plain X.Y.Z release, else None (a pre-release, a dev build, not text)."""
+    if isinstance(text, str) and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}", text):
+        return tuple(int(part) for part in text.split("."))
+    return None
+
+
+def latest_on_pypi(timeout=3.0):
+    """Returns `info.version` of PyPI's JSON answer for this package: the newest release. Raises ValueError when the
+    answer does not hold it as text."""
+    with urllib.request.urlopen(PYPI_JSON, timeout=timeout) as response:
+        data = json.loads(response.read(16 * 1024 * 1024))
+    info = data.get("info") if isinstance(data, dict) else None
+    version = info.get("version") if isinstance(info, dict) else None
+    if not isinstance(version, str):
+        raise ValueError("PyPI's answer has no info.version")
+    return version
+
+
+def update_notice(current, *, environ=None, fetch=None):
+    """Returns {"current", "status", "latest"?, "solution"?}: status "available" when PyPI has a newer release than
+    `current`, "ok" when it has not, "off" when METAL_TRACE_NO_UPDATE_CHECK=1, "unknown" when either version cannot be
+    read. It only tells: nothing is downloaded or installed, since a host may pin the files it runs on purpose."""
+    environ = os.environ if environ is None else environ
+    notice = {"current": current}
+    if environ.get("METAL_TRACE_NO_UPDATE_CHECK") == "1":
+        return {**notice, "status": "off"}
+    try:
+        latest = (fetch or latest_on_pypi)()
+    except (OSError, ValueError, http.client.HTTPException):  # URLError and timeouts are OSError; bad JSON ValueError
+        return {**notice, "status": "unknown", "solution": UPDATE_UNKNOWN}
+    have, newest = release_tuple(current), release_tuple(latest)
+    if have is None or newest is None:
+        return {**notice, "status": "unknown", "solution": UPDATE_UNKNOWN}
+    notice["latest"] = latest
+    if newest > have:
+        return {**notice, "status": "available", "solution": UPDATE_AVAILABLE.format(latest=latest, current=current)}
+    return {**notice, "status": "ok"}
 
 
 def check(*, wine, command, seconds, environ=None, read=perf_report.read_command, alive=None):
