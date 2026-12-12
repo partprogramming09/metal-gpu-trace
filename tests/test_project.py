@@ -32,7 +32,34 @@ def test_load_reads_a_valid_file(tmp_path):
 
 def test_load_defaults_format(tmp_path):
     got = project.load(write(tmp_path, {"name": "m", "runs": "r"}))
-    assert (got["format"], got["baseline"]) == ("metal-gpu-trace", None), got
+    assert (got["format"], got["baseline"], got["sources"]) == ("metal-gpu-trace", None, {}), got
+
+
+def test_load_resolves_optional_sources(tmp_path):
+    home = tmp_path / "h"
+    repo = home / "repo"
+    got = project.load(write(repo, {"name": "m", "runs": "r",
+                                    "sources": {"dxmt": "../dxmt", "wine": "~/wine"}}), home=home)
+    assert got["sources"] == {"dxmt": (home / "dxmt").resolve(), "wine": (home / "wine").resolve()}, got
+
+
+def test_load_refuses_bad_sources(tmp_path):
+    home = tmp_path / "h"
+    repo = home / "repo"
+    too_many = {f"r{i}": f"../r{i}" for i in range(9)}
+    bad_cases = (
+        {"dxmt": str(tmp_path / "abs")},
+        {"dxmt": "~bob/dxmt"},
+        {"dxmt": ""},
+        {"dxmt": 123},
+        {"bad name": "../dxmt"},
+        too_many,
+        ["../dxmt"],
+        None,
+    )
+    for sources in bad_cases:
+        text = refused(write(repo, {"name": "m", "runs": "r", "sources": sources}), home=home)
+        assert "sources" in text and project.FILE_NAME in text, (sources, text)
 
 
 def test_profile_key_error_says_it_was_removed_and_to_delete_it(tmp_path):
