@@ -8,6 +8,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Added
 
 - ✨ `metal-gpu-trace.json` accepts an optional `sources` map (`{name: path}`, up to 8 relative or `~/` paths) of extra git repositories; each recording stores their 12-character commit and dirty flag in `context.sources` (without paths), and `perf_compare` reports `sources` changes in `context`, with `unknown` for a source whose commit is missing on either side.
+- ✨ Windows recordings carry a `presentmon` block: GPU and CPU busy and wait time per frame from PresentMon 2.x (`MsGPUBusy`, `MsGPUWait`, `MsCPUBusy`, `MsCPUWait`) and the share of frames in each `PresentMode`; `perf_compare` of two Windows runs reports the change in busy p50 and both mode shares. It stays outside `common`, since Metal System Trace has no equal ([the Windows engine](docs/guides/recording/windows-engine.md)).
 
 ### Changed
 
