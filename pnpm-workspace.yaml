@@ -1,2 +1,8 @@
 allowBuilds:
   esbuild: true
+
+# vitepress 1.6.4 (the latest 1.x) still asks for vite 5 and esbuild 0.21, which carry the dev-server
+# advisories Dependabot reports; no vite 5 release fixes them, so force the patched lines.
+overrides:
+  vite: ^6.4.6
+  esbuild: ^0.25.0
