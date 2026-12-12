@@ -406,6 +406,8 @@ def test_overrun(tmp_path):
                      "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
+    (out / ".tmp").mkdir()
+    (out / ".tmp" / "orphan.xml").write_text("<x/>")  # what a killed perf_report.export leaves
     saved = config.OUT, recording.deadline, os.environ["PATH"]
     config.OUT, recording.deadline = out, lambda seconds: 3
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
@@ -416,9 +418,10 @@ def test_overrun(tmp_path):
         message = str(error)
         assert "stopped after" in message and "window" in message and "fewer seconds" in message, error
         assert "cancelled" not in message and "still lost" in message, error  # an overrun is not a cancel
+        assert "the limit was 3 s" in message and "per recorded second" not in message, error
     finally:
         config.OUT, recording.deadline, os.environ["PATH"] = saved
-    assert not list(out.iterdir()), list(out.iterdir())
+    assert not list((out / ".tmp").glob("*.xml")) and [p.name for p in out.iterdir()] == [".tmp"], list(out.iterdir())
 
 @macos_only
 def test_overrun_removes_lock_with_pid(tmp_path):
@@ -1388,25 +1391,16 @@ def test_keep_trace_argument_keeps_the_trace_of_an_empty_run(tmp_path):
 
 
 @macos_only
-def test_empty_run_includes_normalized_validation_log_hints(tmp_path):
-    """When a run with no GPU work leaves a .validation.log, up to 5 normalized lines appear without absolute paths."""
+def test_empty_run_includes_validation_hints_from_the_summary(tmp_path):
+    """A run with no GPU work names up to 5 examples of the summary's `validation` block, with no absolute paths."""
     from metal_gpu_trace import config, paths, recording
     package, out = tmp_path / "package", tmp_path / "runs"
     package.mkdir()
     out.mkdir()
+    summary = {"gpu": {"intervals": 0}, "validation": {"messages": 7, "by_kind": {"x": 7}, "examples": [
+        f"shader compile error {n} at <path>" for n in range(1, 8)]}}
     (package / "perf_record.sh").write_text(
-        '#!/bin/zsh\n'
-        'print -r -- \'{"gpu": {"intervals": 0}}\' > "$PERF_OUT/${1}_1.json"\n'
-        'cat <<\'EOF\' > "$PERF_OUT/${1}_1.validation.log"\n'
-        '-[MTLDebugDevice newBufferWithLength:0] failed at /Users/alice/app/main.mm\n'
-        '-[MTLDebugDevice newBufferWithLength:0] failed at /Users/alice/app/main.mm\n'
-        'shader compile error 1\n'
-        'shader compile error 2\n'
-        'shader compile error 3\n'
-        'shader compile error 4\n'
-        'shader compile error 5\n'
-        'EOF\n'
-    )
+        f"#!/bin/zsh\ncat > \"$PERF_OUT/${{1}}_1.json\" <<'EOF'\n{json.dumps(summary)}\nEOF\n")
     saved = config.PACKAGE_DIR, config.OUT
     config.PACKAGE_DIR, config.OUT = package, out
     try:
@@ -1415,12 +1409,16 @@ def test_empty_run_includes_normalized_validation_log_hints(tmp_path):
             raise AssertionError("a run without GPU work must fail")
         except paths.ToolError as error:
             msg = str(error)
-            assert "validation log:" in msg, msg
-            assert "/Users/alice" not in msg, msg
-            assert "<path>" in msg, msg
-            assert "shader compile error 5" not in msg, msg
+            assert "validation: shader compile error 1 at <path>" in msg and "error 5 at" in msg, msg
+            assert "error 6" not in msg and "/Users" not in msg, msg
     finally:
         config.PACKAGE_DIR, config.OUT = saved
+
+
+def test_validation_hints_need_messages():
+    """No `validation` key, or zero messages, gives no hints."""
+    from metal_gpu_trace import recording
+    assert recording._validation_hints(None) == [] and recording._validation_hints({"messages": 0}) == []
 
 
 def test_resolve_tier_table():
