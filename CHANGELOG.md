@@ -7,6 +7,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Added
 
+- ⏳ When a recording overruns its time limit, the error now says how long it ran, why nothing was saved (Instruments cannot read a recording cut short, checked with `xctrace export --toc`), and to record fewer seconds; the recording itself is still lost.
 - ⏱️ Reads without waiting and less friction for the agent. `perf_compare`, `perf_diagnose`, `perf_gate` and `perf_check` take `latest` (the newest recording) and `prev` (the one before) wherever they take a run, and say so clearly when the folder has fewer; `perf_runs` filters by `prefix`, `layer`, `tier`, `min_frames` and `only_clean` (no `noisy_environment`, no `unpresented`); `perf_attach` takes `wait_s` (0 to 120) to wait for a program that is still starting.
 - 🩺 `perf_doctor` is a read-only tool that answers what the `doctor` command prints (what a recording needs here and the exact fix of what is missing), so an agent can check the setup before it records; both share one function.
 - ⚡ Read-only tools (`perf_runs`, `perf_compare`, `perf_diagnose`, `trace_query` and the rest marked `readOnlyHint`) now answer while a recording is under way: they run on up to four reader threads of their own, and recordings and the other writing tools stay on one thread, one at a time. A cancel, a queued call and `stop_worker` are safe with reads in flight. Proven by a test that reads with a (simulated) recording running: before, the read waited behind it.
@@ -21,8 +22,13 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - 🧪 A test summarizes the real Metal System Trace export kept in `tests/data/mac_trace/` (trimmed to three tables and anonymized): the `drawstress` recording's process, its 150 GPU intervals in 50 frames, its three channels and its 27.55 MiB memory peak prove the parser on Linux, macOS and Windows with no xcrun and no GPU.
 - 🧪 A synthetic PresentMon 1.x CSV fixture (`tests/data/presentmon/sample.csv`, utf-8 BOM and the full 1.x header) proves `read_presentmon_csv` and `compute_precision_telemetry` on Linux, macOS and Windows with no PresentMon and no GPU: 70 of its 72 rows survive, exactly 2 carry no GPU time and 3 injected spikes show, at ~60 FPS.
 
+### Fixed
+
+- 🗂️ `perf_report.export` now writes temporary `xctrace export` XML files inside `config.OUT / ".tmp"` instead of the system temp directory (mitigates a disappearing-XML failure observed in real use, whose root cause was an unreproduced suspicion).
+
 ### Changed
 
+- 💬 `SCREEN_LOCKED` now explains that `METAL_TRACE_ALLOW_LOCKED=1` belongs in the MCP server environment (not the tool call), and a `"the program did no GPU work"` failure appends up to 5 examples from the summary's `validation` block when it has messages. An overrun message states the limit that applied (no per-second formula), and the overrun cleanup also removes orphan `*.xml` left in `config.OUT / ".tmp"`.
 - 🩺 `perf_diagnose` no longer reads every program as a game: `MEMORY_PRESSURE_SUSPECTED` needs a working set above 35 % of the machine's RAM (`device.memory-size`; the old 1 500 MiB when the summary lacks it) and no longer precedes `GPU_BOUND` when the GPU has almost no idle time (`idle_share` 0.15 or less); the advice is neutral (no FSR or shadow settings), and the answer adds `why` (the numbers behind the verdict), `gpu_limiter` and `gpu_start_latency_ms_p50` when the recording has them. A saved real `drawstress` summary keeps its verdict (a test).
 - 🐍 **Breaking:** Python 3.11 is the new floor (3.9 ended in 2025-10, 3.10 in 2026-10; [ADR-0011](docs/adr/0011-python-3-11-floor.md)). On a Mac the recording script now summarises with the Python that runs the server (`METAL_TRACE_PYTHON`) instead of the system `python3` (3.9), and `doctor`, `preflight` and the script say `uvx metal-gpu-trace` when the Python is too old. Run it with `uvx metal-gpu-trace` and nothing else changes.
 - 🪟 CI's Windows job now also runs `test_analysis`, `test_cli`, `test_init` and `test_server`; the tests that need a POSIX file mode or a `#!/bin/sh` stub say so and skip on Windows.

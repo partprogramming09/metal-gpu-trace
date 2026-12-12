@@ -229,7 +229,7 @@ def test_locked_screen_refuses_and_names_the_override(tmp_path):
     with Saved():
         kw = setup(tmp_path)
         kw["read"] = lambda argv: "... CGSSessionScreenIsLocked ..."
-        refused(["screen is locked", "METAL_TRACE_ALLOW_LOCKED=1"], **kw)
+        refused(["screen is locked", "METAL_TRACE_ALLOW_LOCKED=1", "server"], **kw)
 
 
 def test_locked_screen_allowed_with_env(tmp_path):

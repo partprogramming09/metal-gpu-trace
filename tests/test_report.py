@@ -33,6 +33,36 @@ def test_no_memory(tmp_path):
         perf_report.toc_and_tables = saved
     assert perf_report.MEMORY in asked[0] and perf_report.MEMORY not in asked[1], asked
 
+
+def test_export_writes_into_out_tmp(tmp_path):
+    """export() places temporary XML files under config.OUT/.tmp and rows() deletes them once read."""
+    saved_out = config.OUT
+    saved_run = perf_report.subprocess.run
+    out_dir = tmp_path / "out"
+    trace = tmp_path / "x.trace"
+    trace.mkdir()
+
+    def fake_run(cmd, **kw):
+        pathlib.Path(cmd[cmd.index("--output") + 1]).write_text(
+            "<trace-query-result><node><schema><col><mnemonic>n</mnemonic></col></schema>"
+            "<row><n>1</n></row></node></trace-query-result>"
+        )
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    config.OUT = out_dir
+    perf_report.subprocess.run = fake_run
+    try:
+        exported = perf_report.export(trace, xpath="/x")
+        exported_path = pathlib.Path(exported)
+        assert exported_path.is_relative_to(out_dir / ".tmp"), exported
+        assert exported_path.exists()
+        got = list(perf_report.rows(exported))
+        assert len(got) == 1 and got[0]["n"].text == "1", got
+        assert not exported_path.exists()
+    finally:
+        config.OUT = saved_out
+        perf_report.subprocess.run = saved_run
+
 def test_toc_and_tables(tmp_path):
     """At most EXPORT_WORKERS exports run at once; an optional table the trace lacks is dropped and its file
     deleted, and a failing export leaves no file behind."""

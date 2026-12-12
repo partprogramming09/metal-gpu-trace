@@ -511,14 +511,20 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                                env=dict(env, WINEPREFIX=str(prefix)), capture_output=True, timeout=30)
             free_lock(proc.pid)
             # the partial .trace and CSVs of this run
-            for path in (set(config.OUT.glob(f"{label}_*")) - before) | (set(tmp.glob("instruments*.ktrace")) - ktraces):
+            # SIGKILL leaves the XML that perf_report.export was writing, and the disk limit would count it forever
+            orphans = set((config.OUT / ".tmp").glob("*.xml"))
+            for path in (set(config.OUT.glob(f"{label}_*")) - before) | (set(tmp.glob("instruments*.ktrace")) - ktraces) | orphans:
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
             if left > 0:
                 raise paths.ToolError("the recording was cancelled; nothing was saved")
-            raise paths.ToolError(f"the recording took over {limit} s and was stopped; nothing was saved. The likely "
-                                  "cause is a hidden window: the program stops presenting, renders without the "
-                                  "display's pace, and Instruments takes minutes to close that much data; record "
-                                  "again with the program's window visible, or for fewer seconds")
+            # a .trace cut by SIGKILL has no template and Instruments cannot export it, so no partial summary exists
+            recorded = int(time.monotonic() - started)
+            raise paths.ToolError(f"the recording took over {limit} s and was stopped after {recorded} s; nothing was "
+                                  f"saved, because Instruments cannot read a recording that was cut short. Record "
+                                  f"for fewer seconds (the limit was {limit} s) and, if the program has a window, keep it visible: "
+                                  "a hidden window makes the program stop presenting, render without the display's "
+                                  "pace, and Instruments take minutes to close that much data. This only explains "
+                                  "the loss; the recording itself is still lost")
         try:
             _, stderr = proc.communicate(timeout=min(1, left))
             break
@@ -534,17 +540,27 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     summary = json.loads(new[-1].read_text(encoding="utf-8"))
     if not (summary.get("gpu") or {}).get("intervals"):
         run, keep = new[-1].stem, keep_trace or os.environ.get("KEEP_TRACE") == "1"
+        hints = _validation_hints(summary.get("validation"))
         for path in set(config.OUT.glob(f"{run}.*")) - before:
             if not (keep and path.suffix == ".trace"):
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
         ended = (summary.get("process") or {}).get("termination-reason") or "unknown"
         kept = f"; {run}.trace is kept (KEEP_RUNS does not remove it; METAL_TRACE_MAX_DISK_MB, when set, prunes it at the next recording)" if keep and (config.OUT / f"{run}.trace").exists() else ""
+        hint_text = f"; validation: {'; '.join(hints)}" if hints else ""
         raise paths.ToolError(f"the program did no GPU work: it ended ({ended}) after {summary.get('duration_s', 0):.1f} s "
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
-                              "the Wine build, the prefix and the program's own log)")
+                              f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
     return finish(summary, new[-1], layer, tier, app_file, context_extra)
+
+
+def _validation_hints(validation, limit=5):
+    """Up to `limit` example messages of the summary's `validation` block (perf_report already replaced the paths), else []:
+    the .validation.log itself is deleted by perf_record.sh before this runs."""
+    if not isinstance(validation, dict) or not validation.get("messages"):
+        return []
+    return [str(example) for example in (validation.get("examples") or [])[:limit]]
 
 
 def record_new_summary(label, **record):

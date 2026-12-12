@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import metrics, paths, perf_report_frames, perf_report_host, tabledb, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, metrics, paths, perf_report_frames, perf_report_host, tabledb, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -62,7 +62,9 @@ def export(trace, xpath=None, toc=False, timeout=600):
     if not pathlib.Path(trace).is_dir():
         raise FileNotFoundError(f"no recording at {pathlib.Path(trace).name}: perf_record.sh deletes the .trace once "
                                 "its summary is written, unless KEEP_TRACE=1")
-    out = tempfile.NamedTemporaryFile(suffix=".xml", delete=False)
+    tmp_dir = config.OUT / ".tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    out = tempfile.NamedTemporaryFile(suffix=".xml", dir=tmp_dir, delete=False)
     out.close()
     cmd = ["xcrun", "xctrace", "export", "--input", str(trace), "--output", out.name]
     cmd += ["--toc"] if toc else ["--xpath", xpath]
