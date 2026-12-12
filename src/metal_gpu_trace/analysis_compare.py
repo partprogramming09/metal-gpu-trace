@@ -174,6 +174,13 @@ def compare_summaries(sa, sb, a, b, short_us=25):
     if pressure:
         result["memory_pressure"] = pressure
     ma, mb = measurement(sa), measurement(sb)
+    if ma == mb and sa.get("presentmon") and sb.get("presentmon"):
+        pma, pmb = sa["presentmon"], sb["presentmon"]
+        result["presentmon"] = {
+            "gpu_busy_ms_p50": change((pma.get("gpu_busy_ms") or {}).get("p50"), (pmb.get("gpu_busy_ms") or {}).get("p50")),
+            "cpu_busy_ms_p50": change((pma.get("cpu_busy_ms") or {}).get("p50"), (pmb.get("cpu_busy_ms") or {}).get("p50")),
+            "present_mode_share": {"a": pma.get("present_mode_share"), "b": pmb.get("present_mode_share")},
+        }
     if ma != mb:
         result["measure"] = {"a": ma, "b": mb, "not_comparable": list(NOT_COMPARABLE),
                              "note": "a Windows run's GPU ms come from PresentMon and a Metal run's from Instruments, and only "

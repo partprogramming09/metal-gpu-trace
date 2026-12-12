@@ -70,6 +70,25 @@ started (never an attached one), deletes every file starting with the run's name
 | Lock life | `mkdir` + takeover under a second lock | `mkdir` + one stale takeover, no second lock ([limit 3](./limits.md)) |
 | Frame table | `frames.csv.gz` with one `gpu_ms_<channel>` per channel | `frames.csv.gz` with `gpu_ms_draw` and `gpu_ms_total` (`perf_record_windows.py::record_windows`) |
 
+## The `presentmon` block: where the GPU and CPU time of a frame goes
+
+PresentMon 2.x writes, for each frame, how long the GPU worked (`MsGPUBusy`) and sat idle (`MsGPUWait`) inside that
+frame, the same for the CPU (`MsCPUBusy`, `MsCPUWait`), and how Windows put the frame on screen (`PresentMode`). The
+summary keeps them in a `presentmon` block at its root, beside `gpu_noise`, never in `common`: Instruments has no
+equal for any of them (`perf_record_windows_presentmon.py::read_presentmon_extras`).
+
+| Key | Meaning |
+|---|---|
+| `gpu_busy_ms`, `cpu_busy_ms` | count, mean, p50, p95 and max of the busy time per frame, in ms; a frame with 0, `NA` or no value is left out, because PresentMon writes 0 when it did not measure |
+| `gpu_wait_ms`, `cpu_wait_ms` | the same for the idle time; a wait counts only on a frame whose busy time counted, so a 0 means a real zero |
+| `present_mode_share` | the fraction of frames in each `PresentMode` (`Hardware: Independent Flip`, `Composed: Flip`...), rounded to 4 places; an empty mode is `unknown` |
+| `source` | `presentmon-csv` |
+
+The block is written only when PresentMon ran and gave at least one frame. With PresentMon 1.x the busy and wait
+blocks are `{"count": 0}` and only `present_mode_share` has values. `perf_compare` of two Windows runs that both
+carry the block adds `presentmon` with the change in `gpu_busy_ms` and `cpu_busy_ms` p50 and both mode shares side by
+side; a Windows run against a Metal run, or against an older run without the block, gets none.
+
 ## Hardware facts for the `device` block
 
 It reads Win32 for the processor, RAM and OS version, and when you point it at a hardware daemon, a `--system-info` call

@@ -1918,3 +1918,23 @@ def test_perf_matrix_warns_about_mixed_tiers_and_platforms(tmp_path):
         assert len(analysis.tool_perf_matrix(["a", "b", "c"])["warnings"]) == 2
     finally:
         config.OUT = saved
+
+
+def test_compare_summaries_presentmon_block():
+    """Windows vs Windows with presentmon includes gpu/cpu busy p50 change and present_mode_share; otherwise omitted."""
+    from metal_gpu_trace import analysis
+    pm_a = {"gpu_busy_ms": {"count": 3, "p50": 10.0}, "cpu_busy_ms": {"count": 3, "p50": 5.0},
+            "present_mode_share": {"Hardware: Independent Flip": 0.75, "Composed: Flip": 0.25}}
+    pm_b = {"gpu_busy_ms": {"count": 3, "p50": 8.0}, "cpu_busy_ms": {"count": 3, "p50": 6.0},
+            "present_mode_share": {"Hardware: Independent Flip": 1.0}}
+    sa = _windows_summary(presentmon=pm_a)
+    sb = _windows_summary(presentmon=pm_b)
+    res = analysis.compare_summaries(sa, sb, "run_a", "run_b")
+    assert "presentmon" in res
+    assert res["presentmon"]["gpu_busy_ms_p50"]["change"] == -2.0
+    assert res["presentmon"]["cpu_busy_ms_p50"]["change"] == 1.0
+    assert res["presentmon"]["present_mode_share"] == {"a": pm_a["present_mode_share"], "b": pm_b["present_mode_share"]}
+    assert abs(sum(pm_a["present_mode_share"].values()) - 1.0) <= 0.001
+
+    assert "presentmon" not in analysis.compare_summaries(sa, _mac_summary(), "run_a", "mac_b")
+    assert "presentmon" not in analysis.compare_summaries(sa, _windows_summary(), "run_a", "old_b")

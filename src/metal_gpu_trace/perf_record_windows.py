@@ -49,6 +49,7 @@ daemon_candidates = perf_record_windows_system.daemon_candidates
 collect_device_info = perf_record_windows_system.collect_device_info
 presentmon_dir, find_presentmon = perf_record_windows_presentmon.presentmon_dir, perf_record_windows_presentmon.find_presentmon
 read_presentmon_csv = perf_record_windows_presentmon.read_presentmon_csv
+read_presentmon_extras = perf_record_windows_presentmon.read_presentmon_extras
 compute_precision_telemetry = perf_record_windows_presentmon.compute_precision_telemetry
 
 
@@ -619,6 +620,10 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
         if noise:  # the counters of the whole GPU: how much of it the other processes used while this one recorded
             summary["noisy_environment"] = noise["flag"]
             summary["gpu_noise"] = {**noise, "source": "gpu-engine-counters"}
+        block = perf_record_windows_presentmon.presentmon_block(read_presentmon_extras(presentmon_csv)) \
+            if presentmon_proc is not None else None
+        if block:
+            summary["presentmon"] = block
         summary["common"] = metrics.common_block(summary)
         json_path = out_dir / f"{name}.json"
         paths.write_file(json_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
