@@ -24,6 +24,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Fixed
 
+- 🔒 Reading a recording no longer fails with `PermissionError` when the output folder cannot be written: the temporary XML falls back to the system temp folder.
 - 🗂️ `perf_report.export` now writes temporary `xctrace export` XML files inside `config.OUT / ".tmp"` instead of the system temp directory (mitigates a disappearing-XML failure observed in real use, whose root cause was an unreproduced suspicion).
 
 ### Changed

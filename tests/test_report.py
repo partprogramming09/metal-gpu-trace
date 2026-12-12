@@ -63,6 +63,30 @@ def test_export_writes_into_out_tmp(tmp_path):
         config.OUT = saved_out
         perf_report.subprocess.run = saved_run
 
+def test_export_falls_back_to_system_temp_when_out_is_not_writable(tmp_path):
+    """A read-only OUT (a file where the folder should be) does not stop a read: the XML goes to the system temp."""
+    saved_out = config.OUT
+    saved_run = perf_report.subprocess.run
+    blocker = tmp_path / "out"
+    blocker.write_text("not a folder")
+    trace = tmp_path / "x.trace"
+    trace.mkdir()
+
+    def fake_run(cmd, **kw):
+        pathlib.Path(cmd[cmd.index("--output") + 1]).write_text("<trace-query-result></trace-query-result>")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    config.OUT = blocker
+    perf_report.subprocess.run = fake_run
+    try:
+        exported = pathlib.Path(perf_report.export(trace, xpath="/x"))
+        assert exported.exists() and not exported.is_relative_to(blocker), exported
+        exported.unlink()
+    finally:
+        config.OUT = saved_out
+        perf_report.subprocess.run = saved_run
+
+
 def test_toc_and_tables(tmp_path):
     """At most EXPORT_WORKERS exports run at once; an optional table the trace lacks is dropped and its file
     deleted, and a failing export leaves no file behind."""
