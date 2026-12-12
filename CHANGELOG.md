@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## [Unreleased]
 
+### Changed
+
+- 📝 README: badges for the PyPI version, Python 3.11+, the MIT license and Glama beside the CI badge; the flow diagram is an SVG with a light and a dark variant that GitHub picks by colour scheme (it was a PNG on a light background); the pinned-version example says `0.34.0`.
+
 ## 0.34.0 — 2026-12-12
 
 (Reads that do not wait for a recording, `perf_doctor` and `perf_matrix`, summaries that say what layer and workload they saw, and Python 3.11 as the floor. Its proof is [docs/evidence/v0.34.0.md](docs/evidence/v0.34.0.md).)

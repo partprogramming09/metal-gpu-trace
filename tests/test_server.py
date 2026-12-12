@@ -40,7 +40,7 @@ def test_readme_has_plain_words_first():
     english = ("frame", "GPU ms per frame", "FPS", "1 % low", "hitch", "frame pacing", "encoder", "command buffer",
                "translation layer", "Wine", "Metal System Trace", ".trace", ".gputrace", "baseline", "regression")
     for name, plain, recording, words, terms, image in (
-            ("README.md", "## In short", "## Recording", "## Words used here", english, "docs/guides/img/readme-flow.png"),):
+            ("README.md", "## In short", "## Recording", "## Words used here", english, "docs/guides/img/readme-flow"),):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert text.count(plain) == 1 and text.index(plain) < text.index(recording), f"{name}: plain words come first"
 
@@ -48,7 +48,10 @@ def test_readme_has_plain_words_first():
         glossary = section(text, words)
         missing = [term for term in terms if f"**{term}**" not in glossary]
         assert not missing, f"{name}: the glossary lacks {missing}"
-        assert image in text and (ROOT / "docs" / "guides" / "img" / "readme-flow.png").is_file(), f"{name}: the diagram"
+        for scheme in ("dark", "light"):
+            svg = f"{image}-{scheme}.svg"
+            assert f'media="(prefers-color-scheme: {scheme})" srcset="{svg}"' in text and (ROOT / svg).is_file(), \
+                f"{name}: the diagram has a {scheme} variant GitHub picks by colour scheme"
 
 
 @posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
