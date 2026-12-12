@@ -858,7 +858,9 @@ def local_http(tmp_path):
     server.errors, server.replies, server.finished = [], [], threading.Semaphore(0)
     server.token, server.out, server.program, server.port = token, out, program, server.server_address[1]
     saved = config.OUT, os.environ["PATH"], os.environ.get("METAL_TRACE_LOG")
+    saved_paths = config.READ, config.BASELINES  # tools read baselines from these, not from OUT
     config.OUT, os.environ["PATH"], os.environ["METAL_TRACE_LOG"] = out, f"{stubs}:{saved[1]}", "off"
+    config.READ, config.BASELINES = [out], out / "baselines.json"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server
@@ -869,6 +871,7 @@ def local_http(tmp_path):
         server.shutdown()
         server.server_close()
         config.OUT, os.environ["PATH"] = saved[:2]
+        config.READ, config.BASELINES = saved_paths
         os.environ.pop("METAL_TRACE_LOG") if saved[2] is None else os.environ.__setitem__("METAL_TRACE_LOG", saved[2])
 
 def http_post(server, body, headers=None, method="POST"):
