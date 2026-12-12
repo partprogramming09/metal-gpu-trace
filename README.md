@@ -1,6 +1,10 @@
 # metal-gpu-trace
 
 [![test](https://github.com/partprogramming09/metal-gpu-trace/actions/workflows/test.yml/badge.svg)](https://github.com/partprogramming09/metal-gpu-trace/actions/workflows/test.yml)
+[![PyPI](https://img.shields.io/pypi/v/metal-gpu-trace)](https://pypi.org/project/metal-gpu-trace/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](docs/adr/0011-python-3-11-floor.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Glama](https://glama.ai/mcp/servers/partprogramming09/metal-gpu-trace/badges/score.svg)](https://glama.ai/mcp/servers/@partprogramming09/metal-gpu-trace)
 
 <!-- mcp-name: io.github.partprogramming09/metal-gpu-trace -->
 
@@ -16,7 +20,11 @@ Ask your agent to record again after a change, and it says with numbers whether 
 
 Your AI agent calls the metal-gpu-trace server. The server starts Instruments (Apple's profiler, installed with Xcode), which records the program for the seconds you asked. It writes a summary (a JSON file with the numbers) and two small tables, one row per frame and one for memory. The agent reads them back and compares them with other recordings or with a saved reference.
 
-![Flow: the AI agent calls the MCP server, Instruments records the program, a JSON summary and CSV tables (plain spreadsheet-style text files) are written, and the agent reads them back](docs/guides/img/readme-flow.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/guides/img/readme-flow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/guides/img/readme-flow-light.svg">
+  <img alt="Flow: the AI agent calls the MCP server, Instruments records the program, a JSON summary and CSV tables (plain spreadsheet-style text files) are written, and the agent reads them back" src="docs/guides/img/readme-flow-light.svg" width="700">
+</picture>
 
 Details for people who change the code: [How it works](docs/guides/how-it-works.md).
 
@@ -124,7 +132,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.29.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.34.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](docs/guides/server-and-transport/configuration.md).
 
