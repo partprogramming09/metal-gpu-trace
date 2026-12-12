@@ -2,8 +2,8 @@
 
 [![test](https://github.com/partprogramming09/metal-gpu-trace/actions/workflows/test.yml/badge.svg)](https://github.com/partprogramming09/metal-gpu-trace/actions/workflows/test.yml)
 [![PyPI](https://img.shields.io/pypi/v/metal-gpu-trace)](https://pypi.org/project/metal-gpu-trace/)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](docs/adr/0011-python-3-11-floor.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0011-python-3-11-floor.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/partprogramming09/metal-gpu-trace/blob/main/LICENSE)
 [![Glama](https://glama.ai/mcp/servers/partprogramming09/metal-gpu-trace/badges/score.svg)](https://glama.ai/mcp/servers/@partprogramming09/metal-gpu-trace)
 
 <!-- mcp-name: io.github.partprogramming09/metal-gpu-trace -->
@@ -21,12 +21,12 @@ Ask your agent to record again after a change, and it says with numbers whether 
 Your AI agent calls the metal-gpu-trace server. The server starts Instruments (Apple's profiler, installed with Xcode), which records the program for the seconds you asked. It writes a summary (a JSON file with the numbers) and two small tables, one row per frame and one for memory. The agent reads them back and compares them with other recordings or with a saved reference.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/guides/img/readme-flow-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/guides/img/readme-flow-light.svg">
-  <img alt="Flow: the AI agent calls the MCP server, Instruments records the program, a JSON summary and CSV tables (plain spreadsheet-style text files) are written, and the agent reads them back" src="docs/guides/img/readme-flow-light.svg" width="700">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partprogramming09/metal-gpu-trace/main/docs/guides/img/readme-flow-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/partprogramming09/metal-gpu-trace/main/docs/guides/img/readme-flow-light.svg">
+  <img alt="Flow: the AI agent calls the MCP server, Instruments records the program, a JSON summary and CSV tables (plain spreadsheet-style text files) are written, and the agent reads them back" src="https://raw.githubusercontent.com/partprogramming09/metal-gpu-trace/main/docs/guides/img/readme-flow-light.svg" width="700">
 </picture>
 
-Details for people who change the code: [How it works](docs/guides/how-it-works.md).
+Details for people who change the code: [How it works](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/how-it-works.md).
 
 ## What works where
 
@@ -44,7 +44,7 @@ Details for people who change the code: [How it works](docs/guides/how-it-works.
 3. **Connect the server to your agent.** An MCP server is a small helper program that gives your AI agent new tools. Run `uvx metal-gpu-trace init` to set up every AI app it finds at once, or, for Claude Code, paste this in the Terminal (`METAL_TRACE_OUT` is the folder where recordings are saved): `claude mcp add --scope user metal-trace -e METAL_TRACE_OUT=$HOME/perf-runs -- uvx metal-gpu-trace`. For other AI apps see [MCP server](#mcp-server).
 4. **Ask:** "Record my app for 30 seconds, then tell me its FPS and how long the GPU takes per frame." For a Windows program under Wine (software that runs Windows programs on a Mac), also add `-e METAL_TRACE_WINE=/path/to/wine` to the command of step 3 (see [Install](#install)).
 
-Already installed? [Using it](docs/guides/using-it.md) walks through five typical jobs. Not sure what to read? [Where to start](docs/README.md#where-to-start) says what to read if you are a user, an AI agent or a contributor.
+Already installed? [Using it](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/using-it.md) walks through five typical jobs. Not sure what to read? [Where to start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/README.md#where-to-start) says what to read if you are a user, an AI agent or a contributor.
 
 ## Words used here
 
@@ -90,7 +90,7 @@ Read it like this: 2 034 frames in 20.8 s. `fps_estimate` is 104.5: it comes fro
 
 <br>
 
-Real calls and real numbers from two recordings of `drawstress` in native Metal, made one after the other (the runs of the [v0.34.0 proof](docs/evidence/v0.34.0.md)); outputs are trimmed to the keys the reply uses.
+Real calls and real numbers from two recordings of `drawstress` in native Metal, made one after the other (the runs of the [v0.34.0 proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md)); outputs are trimmed to the keys the reply uses.
 
 **You:** "I recorded my app again. Compare it with the run before: did it regress, or does it stutter more?"
 
@@ -134,25 +134,25 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.34.0. Older versions: [changelog](CHANGELOG.md).
+Version 0.34.0. Older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ⚠️ **Python 3.11 or newer.** Python 3.9 and 3.10 no longer get security fixes; `doctor` says so on an older Python and tells you to run `uvx metal-gpu-trace`, which brings its own. [Proof](docs/evidence/v0.34.0.md#python-311-is-the-floor)
-- ⚡ **Reads do not wait for a recording.** Listing, comparing and diagnosing runs answer at once while a recording is still under way. [Proof](docs/evidence/v0.34.0.md#reads-answer-while-a-recording-runs)
-- 🩺 **`perf_doctor`.** Your agent can check what a recording needs on this machine before it records, the same checks as `metal-gpu-trace doctor`. [Proof](docs/evidence/v0.34.0.md#perf_doctor-answers-what-doctor-prints)
-- ✨ **`latest` and `prev`.** Say "compare the last two runs" without names; `perf_runs` filters by prefix, layer, tier, frames and clean runs. [Proof](docs/evidence/v0.34.0.md#latest-prev-and-perf_runs-filters)
-- ✨ **Links to each run.** `perf_record` and `perf_runs` link the saved summary, and the newest run, the project and the test programs can be read as resources. [Proof](docs/evidence/v0.34.0.md#links-to-a-runs-summary)
-- ✨ **Tools say what they return.** The compare, diagnose, check and gate tools declare their output, checked through the official MCP SDK. [Proof](docs/evidence/v0.34.0.md#tools-say-what-they-return)
-- ✨ **Three new prompts.** Triage a regression, audit a bgfx program, and set up a CI gate. [Proof](docs/evidence/v0.34.0.md#three-new-prompts)
-- 🔍 **What it saw.** A summary says which translation layer and which kind of workload (render, compute, headless) it recorded, and how sure it is. [Proof](docs/evidence/v0.34.0.md#a-summary-says-what-layer-and-workload-it-saw)
-- 🔍 **Where start-up ends.** `perf_compare` and `perf_diagnose` suggest how many seconds to skip, and `perf_diagnose` shows the numbers behind its verdict. [Proof](docs/evidence/v0.34.0.md#perf_diagnose-explains-its-verdict)
-- 🔍 **Reading bgfx better.** Encoder switches per frame, the share of unlabeled GPU time, full debug-group paths and per-phase telemetry. [Proof](docs/evidence/v0.34.0.md#reading-bgfx-better)
-- 🔍 **`perf_matrix`.** Compare 3 to 8 runs against one of them in one table. [Proof](docs/evidence/v0.34.0.md#perf_matrix-compares-three-or-more-runs)
+- ⚠️ **Python 3.11 or newer.** Python 3.9 and 3.10 no longer get security fixes; `doctor` says so on an older Python and tells you to run `uvx metal-gpu-trace`, which brings its own. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#python-311-is-the-floor)
+- ⚡ **Reads do not wait for a recording.** Listing, comparing and diagnosing runs answer at once while a recording is still under way. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#reads-answer-while-a-recording-runs)
+- 🩺 **`perf_doctor`.** Your agent can check what a recording needs on this machine before it records, the same checks as `metal-gpu-trace doctor`. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_doctor-answers-what-doctor-prints)
+- ✨ **`latest` and `prev`.** Say "compare the last two runs" without names; `perf_runs` filters by prefix, layer, tier, frames and clean runs. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#latest-prev-and-perf_runs-filters)
+- ✨ **Links to each run.** `perf_record` and `perf_runs` link the saved summary, and the newest run, the project and the test programs can be read as resources. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#links-to-a-runs-summary)
+- ✨ **Tools say what they return.** The compare, diagnose, check and gate tools declare their output, checked through the official MCP SDK. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#tools-say-what-they-return)
+- ✨ **Three new prompts.** Triage a regression, audit a bgfx program, and set up a CI gate. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#three-new-prompts)
+- 🔍 **What it saw.** A summary says which translation layer and which kind of workload (render, compute, headless) it recorded, and how sure it is. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#a-summary-says-what-layer-and-workload-it-saw)
+- 🔍 **Where start-up ends.** `perf_compare` and `perf_diagnose` suggest how many seconds to skip, and `perf_diagnose` shows the numbers behind its verdict. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_diagnose-explains-its-verdict)
+- 🔍 **Reading bgfx better.** Encoder switches per frame, the share of unlabeled GPU time, full debug-group paths and per-phase telemetry. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#reading-bgfx-better)
+- 🔍 **`perf_matrix`.** Compare 3 to 8 runs against one of them in one table. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.34.0.md#perf_matrix-compares-three-or-more-runs)
 
 ## For developers
 
-Measures how a Wine or macOS program uses the GPU on an Apple silicon Mac, and how a native Windows program does with PresentMon, from the command line or through an AI coding agent: GPU time per frame, frame pacing, FPS and memory; whether a translation layer splits the work into too many short encoders; `.gputrace` captures read without Xcode; and Apple's published facts per GPU family. Python 3.11+ standard library; on macOS `zsh` and Xcode (for `xctrace`); on Windows [PresentMon](#windows). MIT license ([LICENSE](LICENSE)).
+Measures how a Wine or macOS program uses the GPU on an Apple silicon Mac, and how a native Windows program does with PresentMon, from the command line or through an AI coding agent: GPU time per frame, frame pacing, FPS and memory; whether a translation layer splits the work into too many short encoders; `.gputrace` captures read without Xcode; and Apple's published facts per GPU family. Python 3.11+ standard library; on macOS `zsh` and Xcode (for `xctrace`); on Windows [PresentMon](#windows). MIT license ([LICENSE](https://github.com/partprogramming09/metal-gpu-trace/blob/main/LICENSE)).
 
-Architecture, decisions and guides: [`docs/README.md`](docs/README.md). Sending a change: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Architecture, decisions and guides: [`docs/README.md`](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/README.md). Sending a change: [`CONTRIBUTING.md`](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CONTRIBUTING.md).
 
 | File | What it does |
 | --- | --- |
@@ -174,7 +174,7 @@ Arguments: label, seconds, a Wine directory holding `bin/wine` (or `native`), th
 
 ## Disk use
 
-Each recording keeps a JSON summary and three CSVs, about 2 MB for 10 s (most of it the Metal memory samples). The `.trace` is deleted unless `KEEP_TRACE=1`. `PERF_MEMORY=0` skips the Metal memory table, the slowest to read (41 % faster to summarize a 626 MB trace); the summary then has no `metal_memory_mib`. The MCP tools `perf_record` and `perf_baseline_record` offer the same as `memory=false`. What each setting deletes: [Retention](docs/guides/data-and-lifecycle/retention.md).
+Each recording keeps a JSON summary and three CSVs, about 2 MB for 10 s (most of it the Metal memory samples). The `.trace` is deleted unless `KEEP_TRACE=1`. `PERF_MEMORY=0` skips the Metal memory table, the slowest to read (41 % faster to summarize a 626 MB trace); the summary then has no `metal_memory_mib`. The MCP tools `perf_record` and `perf_baseline_record` offer the same as `memory=false`. What each setting deletes: [Retention](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/data-and-lifecycle/retention.md).
 
 ## MCP server
 
@@ -188,9 +188,9 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.34.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.34.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
-Environment variables and project files: [Configuration](docs/guides/server-and-transport/configuration.md).
+Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
 ### One command: `init`
 
@@ -222,7 +222,7 @@ claude mcp list
 
 ### Windows
 
-On Windows the server records native programs (`src/metal_gpu_trace/perf_record_windows.py`): no Wine, no Metal, and `METAL_TRACE_WINE` is not needed. Frames come from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), installed with `presentmon_install`, found on `PATH`, or pointed to with `PRESENTMON_EXE`. Without it the summary falls back to DWM composition intervals (`gpu.source` is `dwm-composition`), which cover the whole desktop and carry no GPU time. With neither source a recording fails; it never invents frames. Details: [Windows engine](docs/guides/recording/windows-engine.md).
+On Windows the server records native programs (`src/metal_gpu_trace/perf_record_windows.py`): no Wine, no Metal, and `METAL_TRACE_WINE` is not needed. Frames come from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), installed with `presentmon_install`, found on `PATH`, or pointed to with `PRESENTMON_EXE`. Without it the summary falls back to DWM composition intervals (`gpu.source` is `dwm-composition`), which cover the whole desktop and carry no GPU time. With neither source a recording fails; it never invents frames. Details: [Windows engine](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/windows-engine.md).
 
 ```powershell
 winget install --id=astral-sh.uv -e
@@ -264,7 +264,7 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 
 ### Tools
 
-30 tools in four groups. Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](docs/guides/server-and-transport/registry.md).
+30 tools in four groups. Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
 
 | Group | Tools (what each is for) |
 | --- | --- |
@@ -273,11 +273,11 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 | Dig deeper | `perf_export_trace` (frames for Perfetto or Chrome), `trace_tables`, `trace_count`, `trace_query` (tables of a kept `.trace`), `capture_summary`, `capture_diff`, `capture_records` (`.gputrace` captures), `screenshots_check` (black, flat, frozen or flickering PNG screenshots), `wine_log_census` (what a Wine debug log says is missing or wrong) |
 | Setup and test programs | `perf_doctor` (what a recording needs here and what is missing, as `doctor` says), `project_info` (active project), `perf_runs` (recordings, newest first), `gpu_family` (Apple's facts per chip), `workload_list`, `workload_fetch` (test programs, checked by SHA-256; Claude Code asks first), `presentmon_install` (Windows only) |
 
-The test programs, their arguments (`workload`, `api`, `dim`, `size`, `example`) and the Mac levers are in [Test programs](docs/guides/recording/test-programs.md). Reading numbers across runs: [Reading and comparing](docs/guides/summarizing/reading-and-comparing.md).
+The test programs, their arguments (`workload`, `api`, `dim`, `size`, `example`) and the Mac levers are in [Test programs](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/test-programs.md). Reading numbers across runs: [Reading and comparing](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/summarizing/reading-and-comparing.md).
 
 ## HTTP
 
-`METAL_TRACE_TOKEN=<secret of 16+ characters> metal-gpu-trace --http [--port N]` serves the same tools at `POST http://127.0.0.1:8765/mcp`, for a client on the same Mac that cannot start a stdio server. It listens on 127.0.0.1 only, needs `Authorization: Bearer <token>` on every request, and does not start without the token. It speaks both MCP eras: [HTTP](docs/guides/server-and-transport/http.md), and why two: [ADR-0002](docs/adr/0002-dual-era-mcp.md).
+`METAL_TRACE_TOKEN=<secret of 16+ characters> metal-gpu-trace --http [--port N]` serves the same tools at `POST http://127.0.0.1:8765/mcp`, for a client on the same Mac that cannot start a stdio server. It listens on 127.0.0.1 only, needs `Authorization: Bearer <token>` on every request, and does not start without the token. It speaks both MCP eras: [HTTP](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/http.md), and why two: [ADR-0002](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0002-dual-era-mcp.md).
 
 ## CI gate
 
@@ -298,17 +298,17 @@ Fixed limits instead of a reference saved on the runner: `metal-gpu-trace gate R
 
 ## If you want to understand...
 
-- ...how the code is layered and one request end to end: [How it works](docs/guides/how-it-works.md).
-- ...how to run or test it from a clone, without PyPI: [Run from a clone](docs/guides/run-from-a-clone.md).
-- ...what a recording leaves on disk and what deletes what: [Data and its lifecycle](docs/guides/data-and-lifecycle/index.md).
-- ...why a recording is refused, or why it failed: [Preflight](docs/guides/recording/preflight.md), [Failures](docs/guides/recording/failures.md).
-- ...how FPS, 1 % low, stutter and hitches are computed: [How the numbers are computed](docs/guides/summarizing/how-numbers-are-computed.md).
-- ...why two runs say same, better or worse: [Noise and verdicts](docs/guides/summarizing/noise-and-verdicts.md).
-- ...how a `.trace` or a `.gputrace` is read: [Reading traces](docs/guides/reading-traces/index.md).
-- ...HTTP, the two MCP eras and the tool registry: [Server and transport](docs/guides/server-and-transport/index.md).
-- ...the Windows recording path: [Windows engine](docs/guides/recording/windows-engine.md).
-- ...why each decision was made: [`docs/README.md`](docs/README.md) (the ADR index).
-- ...the proof behind each release: [docs/evidence/](docs/evidence/).
+- ...how the code is layered and one request end to end: [How it works](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/how-it-works.md).
+- ...how to run or test it from a clone, without PyPI: [Run from a clone](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/run-from-a-clone.md).
+- ...what a recording leaves on disk and what deletes what: [Data and its lifecycle](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/data-and-lifecycle/index.md).
+- ...why a recording is refused, or why it failed: [Preflight](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/preflight.md), [Failures](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/failures.md).
+- ...how FPS, 1 % low, stutter and hitches are computed: [How the numbers are computed](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/summarizing/how-numbers-are-computed.md).
+- ...why two runs say same, better or worse: [Noise and verdicts](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/summarizing/noise-and-verdicts.md).
+- ...how a `.trace` or a `.gputrace` is read: [Reading traces](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/reading-traces/index.md).
+- ...HTTP, the two MCP eras and the tool registry: [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/index.md).
+- ...the Windows recording path: [Windows engine](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/windows-engine.md).
+- ...why each decision was made: [`docs/README.md`](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/README.md) (the ADR index).
+- ...the proof behind each release: [docs/evidence/](https://github.com/partprogramming09/metal-gpu-trace/tree/main/docs/evidence/).
 
 ## Credits
 

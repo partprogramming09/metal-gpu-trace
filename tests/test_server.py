@@ -50,7 +50,8 @@ def test_readme_has_plain_words_first():
         assert not missing, f"{name}: the glossary lacks {missing}"
         for scheme in ("dark", "light"):
             svg = f"{image}-{scheme}.svg"
-            assert f'media="(prefers-color-scheme: {scheme})" srcset="{svg}"' in text and (ROOT / svg).is_file(), \
+            raw = "https://raw.githubusercontent.com/partprogramming09/metal-gpu-trace/main/"  # PyPI needs full URLs
+            assert f'media="(prefers-color-scheme: {scheme})" srcset="{raw}{svg}"' in text and (ROOT / svg).is_file(), \
                 f"{name}: the diagram has a {scheme} variant GitHub picks by colour scheme"
 
 

@@ -309,3 +309,25 @@ def test_the_docs_site_locks_no_docs_tool_below_its_patched_release():
         found = locked_versions(lockfile, name)
         assert found, name
         assert min(found) >= floor, (name, sorted(found))
+
+
+# PyPI shows README.md as the project page but cannot resolve paths inside the repo, so a relative link or image there
+# is broken; every link and image in the README is a full URL (or an anchor on the same page).
+RELATIVE_TARGET = re.compile(r"\]\((?!https?://|#|mailto:)([^)\s]+)\)|\b(?:src|srcset|href)=\"(?!https?://|#)([^\"]+)\"")
+
+
+def relative_targets(markdown):
+    """Returns the link and image targets in `markdown` that are not a full URL or a same-page anchor."""
+    return [a or b for a, b in RELATIVE_TARGET.findall(markdown)]
+
+
+def test_relative_links_and_images_are_found():
+    text = (
+        '[a](docs/x.md) [b](https://h/x) [c](#top) <img src="img/a.svg"> <source srcset="https://h/a.svg">'
+        ' [d](mailto:x@example.com) <a href="LICENSE">'
+    )
+    assert relative_targets(text) == ["docs/x.md", "img/a.svg", "LICENSE"]
+
+
+def test_the_readme_has_no_relative_link_or_image_for_pypi():
+    assert relative_targets((ROOT / "README.md").read_text(encoding="utf-8")) == []
