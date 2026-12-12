@@ -28,6 +28,15 @@ Your AI agent calls the metal-gpu-trace server. The server starts Instruments (A
 
 Details for people who change the code: [How it works](docs/guides/how-it-works.md).
 
+## What works where
+
+| | macOS (Apple silicon) | Windows |
+|---|---|---|
+| Recording engine | Instruments' Metal System Trace through `xctrace` (needs Xcode) | [PresentMon](#windows); without it, DWM composition intervals (`gpu.source` is `dwm-composition`: whole desktop, no GPU time) |
+| Programs | Native Metal apps, and Windows programs under Wine (DXMT, MoltenVK and other translation layers) | Native Windows programs only, no Wine |
+| `.gputrace` captures | Read without Xcode (`capture_summary`, `capture_diff`, `capture_records`) | Not tested: a `.gputrace` is a Metal capture made on a Mac |
+| [CI gate](#ci-gate) | `check` and `gate` on a self-hosted macOS runner | `check` and `gate` read saved runs, and their command-line tests run on Windows CI; no example job |
+
 ## Start in 4 steps
 
 1. **Install Xcode** from the App Store. Open the Terminal app (press Cmd+Space, type "Terminal", press Enter; it is a window where you type commands) and type `xcrun xctrace version`: it should print a version.
@@ -75,6 +84,53 @@ A trimmed summary of a real 20-second recording of the `drawstress` test program
 ```
 
 Read it like this: 2 034 frames in 20.8 s. `fps_estimate` is 104.5: it comes from the median gap between frames, so it can differ from frames divided by seconds (about 98). The GPU needed 5.6 ms per frame on average, and under 6.2 ms for 95 % of them (`p95`). The longest wait between two frames was 22.2 ms. The program sent 2 encoders per frame (the median, `p50`), and the GPU sat idle 42 % of the time. One recording says little by itself: compare two, and repeat a run before calling a difference real.
+
+<details>
+<summary>See an AI agent check a new recording in 2 tool calls</summary>
+
+<br>
+
+Real calls and real numbers from two recordings of `drawstress` in native Metal, made one after the other (the runs of the [v0.34.0 proof](docs/evidence/v0.34.0.md)); outputs are trimmed to the keys the reply uses.
+
+**You:** "I recorded my app again. Compare it with the run before: did it regress, or does it stutter more?"
+
+**1. `perf_compare`** with `{"a": "prev", "b": "latest"}`:
+
+```json
+{
+  "layer": {"same": true, "a": "native", "b": "native"},
+  "metrics": {
+    "fps":              {"a": 103.5, "b": 103.7, "change_pct": 0.2},
+    "fps_1pct_low":     {"a": 95.2,  "b": 91.9,  "change_pct": -3.5},
+    "fps_01pct_low":    {"a": 68.8,  "b": 53.5,  "change_pct": -22.2},
+    "stutter_rate_pct": {"a": 0.17,  "b": 0.41,  "change": 0.24},
+    "gpu_ms_mean":      {"a": 5.816, "b": 5.838, "change_pct": 0.4}
+  },
+  "encoders": {
+    "encoders_per_frame_p50": {"a": 2, "b": 2},
+    "gpu_idle_share":         {"a": 0.401, "b": 0.399}
+  }
+}
+```
+
+**2. `perf_diagnose`** with `{"run": "latest"}`:
+
+```json
+{
+  "too_many_short_encoders": false,
+  "encoders_per_frame_p50": 2,
+  "short_encoder_share": 0.003,
+  "bottleneck": "CPU_SUBMISSION_BOUND",
+  "why": ["GPU idle share 40%; GPU 5.8 ms against 9.7 ms between frames.",
+          "The GPU took a median 0.51 ms to start a frame after it was submitted."]
+}
+```
+
+**Agent:** "The average did not regress: 103.5 → 103.7 FPS, 5.82 → 5.84 ms of GPU per frame (+0.4 %), still 2 encoders per frame. The slowest frames got worse: 1 % low 95.2 → 91.9 FPS, 0.1 % low 68.8 → 53.5, stutter 0.17 → 0.41 % of frames. The GPU sits idle 40 % of the time and `perf_diagnose` says the run is CPU-submission bound, so those frames wait on the CPU, not on GPU work. A handful of frames out of about 1 200 moves the 0.1 % low this much: record again, or save 3 equal runs with `perf_baseline_record` and use `perf_check`, before calling it a regression."
+
+The agent's reply is written for this example; the calls and numbers are the tools' real output. Both recordings ran the same unchanged program, so the change in the slowest frames is run-to-run noise. That is why the reply asks for a repeat instead of reporting a regression.
+
+</details>
 
 ## What's new
 
