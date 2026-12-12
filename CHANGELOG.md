@@ -8,6 +8,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Changed
 
 - 📝 README: badges for the PyPI version, Python 3.11+, the MIT license and Glama beside the CI badge; the flow diagram is an SVG with a light and a dark variant that GitHub picks by colour scheme (it was a PNG on a light background); the pinned-version example says `0.34.0`.
+- 📝 README: a "What works where" table (recording engine, programs, `.gputrace`, CI gate on macOS and on Windows) before the first steps, and a folded example after "A first result" where an agent reads two real recordings with `perf_compare` and `perf_diagnose` and explains why it asks for a repeat.
 
 ## 0.34.0 — 2026-12-12
 

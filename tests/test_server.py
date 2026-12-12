@@ -54,6 +54,23 @@ def test_readme_has_plain_words_first():
                 f"{name}: the diagram has a {scheme} variant GitHub picks by colour scheme"
 
 
+
+def test_readme_agent_example_uses_real_keys():
+    """The folded agent example in the README quotes perf_compare and perf_diagnose with keys those tools return, and
+    keeps the blank lines GitHub needs to render Markdown inside <details>."""
+    import re
+    from metal_gpu_trace import registry
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    block = text[text.index("<details>"):text.index("</details>") + len("</details>")]
+    assert re.search(r"</summary>\n\n", block) and block.endswith("\n\n</details>"), "blank lines inside <details>"
+    compare, diagnose = (json.loads(b) for b in re.findall(r"```json\n(.*?)```", block, re.S))
+    for tool, quoted in (("perf_compare", compare), ("perf_diagnose", diagnose)):
+        unknown = set(quoted) - set(registry.OUTPUTS[tool]["properties"])
+        assert not unknown, f"{tool} returns no {unknown}"
+    source = (PKG / "analysis_compare.py").read_text(encoding="utf-8")
+    nested = [*compare["metrics"], *compare["encoders"]]
+    assert all(f'"{key}":' in source for key in nested), nested
+
 @posix_only("the xcrun stub is a #!/bin/sh script that Windows cannot run")
 def test_server(tmp_path):
     """The server answers on stdout with JSON only, pages lists, refuses paths outside its directories and turns
