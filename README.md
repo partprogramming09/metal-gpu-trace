@@ -70,10 +70,19 @@ Read it like this: 2 034 frames in 20.8 s. `fps_estimate` is 104.5: it comes fro
 
 ## What's new
 
-Version 0.33.0. Older versions: [changelog](CHANGELOG.md).
+Version 0.34.0. Older versions: [changelog](CHANGELOG.md).
 
-- 🔍 **Screenshots that show nothing.** `screenshots_check` tells you which screenshots of a run are black, one flat colour, frozen or flickering, so a test that "passed" on a black screen does not fool you. [Proof](docs/evidence/v0.33.0.md#screenshots_check-flags-screenshots-that-show-nothing-useful)
-- 🩺 **What Wine says is wrong.** `wine_log_census` reads a Wine debug log and counts the `fixme`, `err` and `warn` lines by message, and finds the longest silence in the log, where a stalled start shows. [Proof](docs/evidence/v0.33.0.md#wine_log_census-counts-what-a-wine-debug-log-says-is-missing-or-wrong)
+- ⚠️ **Python 3.11 or newer.** Python 3.9 and 3.10 no longer get security fixes; `doctor` says so on an older Python and tells you to run `uvx metal-gpu-trace`, which brings its own. [Proof](docs/evidence/v0.34.0.md#python-311-is-the-floor)
+- ⚡ **Reads do not wait for a recording.** Listing, comparing and diagnosing runs answer at once while a recording is still under way. [Proof](docs/evidence/v0.34.0.md#reads-answer-while-a-recording-runs)
+- 🩺 **`perf_doctor`.** Your agent can check what a recording needs on this machine before it records, the same checks as `metal-gpu-trace doctor`. [Proof](docs/evidence/v0.34.0.md#perf_doctor-answers-what-doctor-prints)
+- ✨ **`latest` and `prev`.** Say "compare the last two runs" without names; `perf_runs` filters by prefix, layer, tier, frames and clean runs. [Proof](docs/evidence/v0.34.0.md#latest-prev-and-perf_runs-filters)
+- ✨ **Links to each run.** `perf_record` and `perf_runs` link the saved summary, and the newest run, the project and the test programs can be read as resources. [Proof](docs/evidence/v0.34.0.md#links-to-a-runs-summary)
+- ✨ **Tools say what they return.** The compare, diagnose, check and gate tools declare their output, checked through the official MCP SDK. [Proof](docs/evidence/v0.34.0.md#tools-say-what-they-return)
+- ✨ **Three new prompts.** Triage a regression, audit a bgfx program, and set up a CI gate. [Proof](docs/evidence/v0.34.0.md#three-new-prompts)
+- 🔍 **What it saw.** A summary says which translation layer and which kind of workload (render, compute, headless) it recorded, and how sure it is. [Proof](docs/evidence/v0.34.0.md#a-summary-says-what-layer-and-workload-it-saw)
+- 🔍 **Where start-up ends.** `perf_compare` and `perf_diagnose` suggest how many seconds to skip, and `perf_diagnose` shows the numbers behind its verdict. [Proof](docs/evidence/v0.34.0.md#perf_diagnose-explains-its-verdict)
+- 🔍 **Reading bgfx better.** Encoder switches per frame, the share of unlabeled GPU time, full debug-group paths and per-phase telemetry. [Proof](docs/evidence/v0.34.0.md#reading-bgfx-better)
+- 🔍 **`perf_matrix`.** Compare 3 to 8 runs against one of them in one table. [Proof](docs/evidence/v0.34.0.md#perf_matrix-compares-three-or-more-runs)
 
 ## For developers
 
