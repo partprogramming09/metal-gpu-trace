@@ -16,7 +16,7 @@ Defined in `.github/workflows/test.yml` (on every push and pull request) and `se
 | Job | Where | What it proves | What it cannot prove |
 |---|---|---|---|
 | `test` | Ubuntu, Python 3.11 (the floor) and the newest stable `3.x` | `python -I tests/run.py`: every test, with recordings and system commands replaced by fakes | that `xctrace` or PresentMon exist or answer as the fakes assume |
-| `macos` | `macos-latest`, Python 3.13, only when a file under `src/` or `tests/` changed | the same tests with macOS's own `ps`, `pkill` and zsh, which the shell-script tests need | a real recording: the runner has no program to record and no display to pace it |
+| `macos` | `macos-latest`, Python 3.13, only when a file under `src/` or `tests/`, or `test.yml` itself, changed | the same tests with macOS's own `ps`, `pkill` and zsh, which the shell-script tests need | a real recording: the runner has no program to record and no display to pace it |
 | `windows` | `windows-latest`, Python 3.13, only when a Windows file changed | `tests/run.py` on `test_windows_pure`, `test_analysis`, `test_cli`, `test_init` and `test_server`, then `pytest` on `test_perf_record_windows.py`: the pure functions of the Windows engine, and the shared analysis, CLI, setup and server tests | a real PresentMon recording, a GPU, administrator rights |
 | `wheel` | Ubuntu, Python 3.11 | the built wheel installs in a fresh venv, and `--version` and one `initialize` reply work (`tests/smoke_wheel.sh`) | anything past start-up |
 | `conformance` | Ubuntu, Python 3.13 | the official MCP SDK, as a client, talks to the server in both protocol eras | clients that are not that SDK |
