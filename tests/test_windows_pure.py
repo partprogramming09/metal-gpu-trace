@@ -115,3 +115,17 @@ def test_read_presentmon_extras_edge_cases(tmp_path):
     assert pm.read_presentmon_extras(tmp_path / "missing.csv") == {
         "gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [], "cpu_wait_ms": [], "present_modes": [],
     }
+
+
+def test_presentmon_block_shape_and_kept_out_of_common():
+    """The block holds four stats blocks, the mode share and its source; no frame gives no block; common ignores it."""
+    from metal_gpu_trace import metrics
+    block = pm.presentmon_block(pm.read_presentmon_extras(pathlib.Path(__file__).parent / "data" / "presentmon" / "v2.csv"))
+    assert block["gpu_busy_ms"]["count"] == 3 and block["gpu_busy_ms"]["p50"] == 9.2
+    assert block["cpu_wait_ms"]["count"] == 3
+    assert block["present_mode_share"] == {"Hardware: Independent Flip": 0.75, "Composed: Flip": 0.25}
+    assert block["source"] == "presentmon-csv"
+    assert pm.presentmon_block({"gpu_busy_ms": [], "gpu_wait_ms": [], "cpu_busy_ms": [], "cpu_wait_ms": [],
+                                "present_modes": []}) is None
+    common = metrics.common_block({"device": {"platform": "Windows"}, "presentmon": block})
+    assert "presentmon" not in common and "presentmon-csv" not in str(common)

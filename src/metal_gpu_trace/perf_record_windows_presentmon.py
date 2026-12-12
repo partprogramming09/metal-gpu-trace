@@ -7,7 +7,7 @@ import pathlib
 import shutil
 import statistics
 
-from metal_gpu_trace import perf_report
+from metal_gpu_trace import metrics, perf_report
 
 
 def presentmon_dir(environ=None):
@@ -89,6 +89,19 @@ def read_presentmon_extras(path):
     except OSError:
         pass
     return out
+
+
+def presentmon_block(extras):
+    """Returns the summary's `presentmon` block from read_presentmon_extras, or None when no frame was read. It stays
+    beside `gpu_noise`, never in `common`: Metal System Trace has no equal for busy, wait or present mode."""
+    modes = extras["present_modes"]
+    if not modes:
+        return None
+    return {
+        **{key: metrics.stats(extras[key]) for key in ("gpu_busy_ms", "gpu_wait_ms", "cpu_busy_ms", "cpu_wait_ms")},
+        "present_mode_share": {m: round(modes.count(m) / len(modes), 4) for m in dict.fromkeys(modes)},
+        "source": "presentmon-csv",
+    }
 
 
 def compute_precision_telemetry(gaps, totals):
