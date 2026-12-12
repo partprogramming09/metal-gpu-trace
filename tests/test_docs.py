@@ -287,3 +287,25 @@ def test_every_function_cited_by_name_in_the_docs_is_defined_in_its_file():
         if found:
             wrong[str(path.relative_to(ROOT))] = found
     assert wrong == {}
+
+
+# The docs site's dev-server advisories (Dependabot) are fixed from these releases on; vitepress 1.6.4 still asks for
+# older ones, so pnpm-workspace.yaml overrides them. A vitepress bump that drops the override must keep these floors.
+DOCS_TOOL_FLOORS = {"vite": (6, 4, 4), "esbuild": (0, 25, 0)}
+
+
+def locked_versions(lockfile, name):
+    """Returns every version of `name` that a pnpm lockfile resolves, as tuples."""
+    return {tuple(int(n) for n in v) for v in re.findall(rf"(?m)^  {name}@(\d+)\.(\d+)\.(\d+)\S*:", lockfile)}
+
+
+def test_a_vulnerable_docs_tool_in_the_lockfile_is_found():
+    assert locked_versions("  vite@5.4.21:\n  vite@6.4.6(x):\n", "vite") == {(5, 4, 21), (6, 4, 6)}
+
+
+def test_the_docs_site_locks_no_docs_tool_below_its_patched_release():
+    lockfile = (ROOT / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    for name, floor in DOCS_TOOL_FLOORS.items():
+        found = locked_versions(lockfile, name)
+        assert found, name
+        assert min(found) >= floor, (name, sorted(found))
