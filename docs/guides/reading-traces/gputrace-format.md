@@ -9,15 +9,15 @@
 ## Read this first: no real capture was examined
 
 The module's docstring says the 8-byte header, the call ids and their names "were worked out here against a capture whose
-command list Xcode showed (macOS 27.0.1)" (`gputrace_read.py:7-8`). But the research of 2026-11-15 recorded that the format study
+command list Xcode showed (macOS 27.0.1)" (the module docstring of `gputrace_read.py`). But the research of 2026-11-15 recorded that the format study
 was **not done** ("needs two real captures made in Xcode", none on that Mac), and the 0.26.0 `capture_diff` proof lists as
 **not tested** "two real captures made by Xcode (none was on this Mac)". Nothing reconciles them (F5, [limits](./limits.md)), so
 this guide says only what the code does and its tests construct. The record layout follows the public project
-[tmc/gputrace](https://github.com/tmc/gputrace) (MIT; `gputrace_read.py:6`; no code copied, README "Credits"); **not verified here**.
+[tmc/gputrace](https://github.com/tmc/gputrace) (MIT; the module docstring of `gputrace_read.py`; no code copied, README "Credits"); **not verified here**.
 
 ## What the code assumes
 
-Confirmed as assumptions (`gputrace_read.py:1-8`, `:48-69`):
+Confirmed as assumptions (the module docstring of `gputrace_read.py`, `:48-69`):
 
 | Element | Assumption | Line |
 |---|---|---|

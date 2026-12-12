@@ -63,7 +63,7 @@ groups: [{name: main, a: {drawPrimitives: 2}, b: {drawPrimitives: 4}}]
 It is for checking what the reader sees when a summary looks wrong. The page is cut from **all** the records (`traces.py::tool_capture_records`), so
 each page reads the whole stream again. The default limit is 100 against 50 for `trace_query`; the schema says "default 50"
 (`registry.py::PAGE`), wrong for this tool (limit 8). The same reader is a script: `python3 -I src/metal_gpu_trace/gputrace_read.py
-<capture.gputrace> [--records]` prints the summary as JSON, or one line per record (`gputrace_read.py:3`, `gputrace_read.py::main`); **not run**.
+<capture.gputrace> [--records]` prints the summary as JSON, or one line per record (the module docstring of `gputrace_read.py`, `gputrace_read.py::main`); **not run**.
 
 ## What the reader cannot tell you
 

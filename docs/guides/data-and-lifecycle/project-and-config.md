@@ -14,14 +14,14 @@ Back to the [index](./index.md). Example: the project file `{"name": "mygame", "
 | Piece | Rule | Where |
 |---|---|---|
 | Keys | `name` and `runs` (required), `baseline`, `format`; any other key is refused by name (also a leftover `profile`, removed in 0.26.0 per `CHANGELOG.md`; the error says to delete it when `profile` is among the first five unknown keys it lists: known limit 1) | `project.py::KEYS`, `project.py::load` |
-| `runs` folder | Must be new, empty (litter such as `.DS_Store` does not count) or carry the mark; a mark with another project's name refuses it. Checked hard because `KEEP_RUNS` deletes files there | `project.py:3-5`, `project.py::LITTER`, `project.py::checked` |
+| `runs` folder | Must be new, empty (litter such as `.DS_Store` does not count) or carry the mark; a mark with another project's name refuses it. Checked hard because `KEEP_RUNS` deletes files there | the module docstring of `project.py`, `project.py::LITTER`, `project.py::checked` |
 | `project.apply` | Points `config.OUT`, `config.READ[0]`, `config.BASELINES` at that folder and writes the mark | `project.py::apply`, `project.py::adopt` |
 
 `baselines.json` is a JSON object keyed by baseline name; each value has `runs` (run names), `set` (a date), `summaries` (copies of those runs' summaries) and, if asked, `skip_s` (`analysis.py::tool_perf_baseline`). The real file has one baseline of three summaries ([E7](./evidence-runs.md#e7-the-baselines-file)). The copies are the point: `KEEP_RUNS` can delete the runs and `perf_check` still judges against the saved numbers (`config.py::reload`).
 
 ## `config.py`
 
-Every module reads these as `config.NAME` when it uses them, never copied (`config.py:1-2`; [How it works](../how-it-works.md#two-rules-that-keep-it-testable)).
+Every module reads these as `config.NAME` when it uses them, never copied (the module docstring of `config.py`; [How it works](../how-it-works.md#two-rules-that-keep-it-testable)).
 
 | Name | Meaning | Line |
 |---|---|---|
