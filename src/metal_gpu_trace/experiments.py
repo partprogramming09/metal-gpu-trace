@@ -131,9 +131,10 @@ def cold_warm_report(name, first, second):
 
 
 def tool_perf_cold_warm(name, **record):
-    """Records the same program twice and says what the first run suffers that the second does not: shader-compile hitches
-    (first minus second, never below 0), each run's hitch count and compiler time. macOS only. Runs are `name`-first and
-    `name`-second."""
+    """Records the same program twice in a row (stopping it after each run, as perf_record does) and returns what the
+    first run suffers that the second does not: shader-compile hitches (first minus second, never below 0), each run's
+    hitch count and compiler time. Runs are saved as `name`-first and `name`-second. macOS only. Use it when stutter may
+    be first-seen shader compiles; for two different settings use perf_ab, for steady stutter perf_diagnose."""
     if not paths.name_ok(name):
         raise paths.ToolError("a name holds only letters, digits, '.', '_' and '-'")
     if sys.platform == "win32":

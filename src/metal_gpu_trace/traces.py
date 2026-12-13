@@ -70,7 +70,9 @@ def tables_file(db):
 
 
 def tool_trace_tables(trace):
-    """Lists the data tables of a recording: those of its .trace when kept, else those its tables file stored."""
+    """Lists the data tables of one recording, read-only: from its .trace when KEEP_TRACE=1 kept it, else from its
+    tables file. Use it first to learn table names; then trace_count says how many rows each holds and trace_query reads
+    them."""
     path, db = source_of(trace)
     if db is not None:
         with tables_file(db) as conn:
@@ -246,8 +248,9 @@ def tool_capture_summary(capture):
 
 
 def tool_capture_diff(a, b):
-    """Compares two .gputrace captures by their confirmed Metal calls: totals per call (a, b, delta) and the 100 debug
-    groups with the largest change. Needs no Xcode."""
+    """Compares two Metal .gputrace captures without Xcode, read-only: totals per Metal call (a, b, delta) and the 100
+    debug groups that changed most. Use it to see what a change did inside one frame; for one capture use
+    capture_summary, for recordings of many frames perf_compare."""
     result = gputrace_read.diff(paths.allowed(a), paths.allowed(b))
     result["groups_total"] = len(result["groups"])
     result["groups"] = result["groups"][:100]
@@ -258,7 +261,9 @@ def tool_capture_diff(a, b):
 
 
 def tool_capture_records(capture, offset=0, limit=100):
-    """Returns one page of the records of a .gputrace command stream, with their Metal call names when known."""
+    """Returns one page of the raw records of a .gputrace command stream, read-only, with their Metal call names when
+    known (offset, size, id, signature, name, strings). Use it after capture_summary, to find where a call sits in the
+    stream; page with offset and limit."""
     out = [{"offset": off, "size": size, "id": call, "signature": signature,
             "name": gputrace_read.CALLS.get(call, (None,))[0], "strings": strings[:3]}
            for off, size, call, signature, strings in gputrace_read.records(gputrace_read.stream_of(paths.allowed(capture))[1])]

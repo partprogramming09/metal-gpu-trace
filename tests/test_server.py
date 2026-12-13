@@ -1028,6 +1028,15 @@ def test_tool_descriptions_have_no_indent(tmp_path):
         assert not any(line[:1].isspace() for line in tool["description"].splitlines()), tool["name"]
 
 
+def test_every_tool_parameter_has_a_description():
+    """Every property of every tool's inputSchema says what it is: a client reads the schema, not the docstring."""
+    from metal_gpu_trace import protocol
+    from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
+    for tool in protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]:
+        for key, prop in tool["inputSchema"].get("properties", {}).items():
+            assert prop.get("description", "").strip(), f"{tool['name']}: {key} has no description"
+
+
 def test_http_cancel_hits_its_own_call():
     """Two HTTP clients may send the same JSON-RPC id. Closing A's connection stops A's running call and leaves B's
     queued call with that id alone: cancellation follows the call, not its id."""
@@ -1445,7 +1454,7 @@ def test_fields_in_tools_list_and_output_schema(tmp_path):
 
 
 def test_tools_list_stays_short():
-    """tools/list is what every client reads on connect: it stays under 36 200 characters (it was 45 186)."""
+    """tools/list is what every client reads on connect: it stays under 46 500 characters (it was 45 186)."""
     from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     # 45 186 characters before fields; 31 546 with it; 33 072 once trace_query took the tables-file filters (+1 526): a
@@ -1456,7 +1465,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 42000  # 41 967 with perf_matrix, the three diagnose fields and suggested_skip_s (+1 629); 41 986 with perf_doctor's update notice (+19); 41 991 with perf_diagnose's stuck flag (+5)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 46500  # 41 967 with perf_matrix, the three diagnose fields and suggested_skip_s (+1 629); 41 986 with perf_doctor's update notice (+19); 41 991 with perf_diagnose's stuck flag (+5); 41 994 before F7; 46 035 with a description on every parameter (+4 041)
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

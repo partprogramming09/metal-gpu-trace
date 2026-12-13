@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Changed
+
+- 📝 Every tool parameter has a description in `tools/list`, and `perf_doctor`, `perf_compare`, `perf_cold_warm`, `trace_tables`, `capture_diff`, `capture_records` and `wine_log_census` say when to use them and which sibling to use instead; no tool name, argument or result changed.
+
 ## 0.36.0 — 2026-12-12
 
 (A GPU stuck in one submission with no frame is now named, from the work Metal System Trace gives no process; the matrix flags such runs, and the doctor says when PyPI has a newer release. Proof: [docs/evidence/v0.36.0.md](docs/evidence/v0.36.0.md).)
