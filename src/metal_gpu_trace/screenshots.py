@@ -305,11 +305,17 @@ def _save_flip_map(stem, error_map, np):
 
 
 def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=None, save_diff=False, min_ssim=None):
-    """Flags black, uniform, and (with `sequence`) frozen or flickering PNGs; with `reference` compares matching files
-    by windowed SSIM (`ssim_sampled`, `worst_ssim`, `worst_rect`) and optional FLIP (`[visual]` extra, Python 3.11-3.13;
-    `save_diff` writes error maps under METAL_TRACE_OUT). `min_ssim` (0-1) flags pairs as `changed`; `ignore_rects` (up
-    to 8) skips areas. Reads up to 100 PNGs in METAL_TRACE_OUT/READ. Neighbours: perf_diagnose, wine_log_census.
-    Returns {"frames", "ok", "findings"} (+ {"pairs", "flip", "unmatched"} with `reference`)."""
+    """Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's
+    PNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. With `reference` (a PNG,
+    or a folder whose PNGs pair with `path`'s by file name; pairs must share one size) it also says how far each one is
+    from its reference: `ssim_sampled` (0 to 1, 1 = same), `worst_ssim` and `worst_rect` (the block that changed most,
+    as fractions), `changed_share`, and `flip_mean` when the `[visual]` extra is installed (Python 3.11 to 3.13; else
+    `flip` says how to add it). `min_ssim` (0 to 1) makes each pair below it a `changed` finding; without it no pair is
+    judged. `ignore_rects` leaves out areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs
+    inside METAL_TRACE_OUT or METAL_TRACE_READ, read-only unless `save_diff` writes the FLIP maps to METAL_TRACE_OUT.
+    Use it to check that a recorded program drew something, or drew what it drew before; for GPU timing use
+    perf_diagnose, and wine_log_census when a Wine program fails to draw. Returns {"frames", "ok", "findings": [{"file",
+    "problem"}]}, plus "pairs", "flip" and "unmatched" with `reference`."""
     rects = check_rects(ignore_rects)
     if not isinstance(sequence, bool):
         raise paths.ToolError("sequence is true or false")
