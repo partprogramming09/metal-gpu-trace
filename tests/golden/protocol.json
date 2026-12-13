@@ -124,6 +124,14 @@
         "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
         "type": "string"
        },
+       "screenshots": {
+        "description": "(launch) frame numbers to save into <run>.shots/ (patched bgfx workloads)",
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 8,
+        "type": "array"
+       },
        "seconds": {
         "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
         "type": "integer"
@@ -133,7 +141,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
+        "description": "(launch) default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "light",
          "standard",
@@ -1815,7 +1823,7 @@
    "messages": [
     {
      "content": {
-      "text": "Compare drawstress in native Metal with drawstress through d3d12 under the Wine in METAL_TRACE_WINE, with the metal-trace tools:\n1. perf_install action=workload name=drawstress (it is skipped when already downloaded).\n2. perf_record label=drawstress-mtl workload=drawstress api=mtl seconds=20.\n3. perf_record label=drawstress-d3d12 workload=drawstress api=d3d12 seconds=30.\n4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\nReport perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is not enough to call a difference real: repeat both before concluding.",
+      "text": "Compare drawstress in native Metal with drawstress through d3d12 under the Wine in METAL_TRACE_WINE, with the metal-trace tools:\n1. perf_install action=workload name=drawstress (it is skipped when already downloaded).\n2. perf_record label=drawstress-mtl workload=drawstress api=mtl seconds=20.\n3. perf_record label=drawstress-d3d12 workload=drawstress api=d3d12 seconds=30.\n4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\n5. If both runs saved screenshots, screenshots_check path=<the other run>.shots reference=<the mtl run>.shots.\nReport perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is not enough to call a difference real: repeat both before concluding.",
       "type": "text"
      },
      "role": "user"
@@ -2044,6 +2052,14 @@
         "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
         "type": "string"
        },
+       "screenshots": {
+        "description": "(launch) frame numbers to save into <run>.shots/ (patched bgfx workloads)",
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 8,
+        "type": "array"
+       },
        "seconds": {
         "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
         "type": "integer"
@@ -2053,7 +2069,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
+        "description": "(launch) default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "light",
          "standard",

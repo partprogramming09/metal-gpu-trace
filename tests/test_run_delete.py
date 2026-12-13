@@ -109,8 +109,21 @@ def test_same_call_twice_errors_on_the_second(tmp_path):
 
 def test_every_recorder_suffix_is_listed():
     for suffix in (".json", ".trace", ".chrome-trace", ".tables.sqlite", ".tables.sqlite.part", ".frames.csv.gz",
-                   ".rss.csv", ".agx.csv", ".presentmon.csv", ".presentmon.err", ".drawstress.log", ".validation.log"):
+                   ".rss.csv", ".agx.csv", ".presentmon.csv", ".presentmon.err", ".drawstress.log", ".validation.log",
+                   ".shots"):
         assert suffix in retention.RUN_SUFFIXES, suffix
+
+
+@with_dir
+def test_delete_removes_shots_folder_and_respects_dry_run(tmp_path):
+    make(tmp_path, "a", (".json",))
+    shots = tmp_path / "a.shots"
+    shots.mkdir()
+    (shots / "frame-120.png").write_bytes(b"p" * 16)
+    dry = run_delete.tool_perf_runs_delete(["a"], dry_run=True)
+    assert "a.shots" in dry["files"] and shots.is_dir(), dry
+    real = run_delete.tool_perf_runs_delete(["a"], dry_run=False)
+    assert "a.shots" in real["files"] and not shots.exists(), real
 
 
 @with_dir

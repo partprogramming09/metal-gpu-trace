@@ -91,6 +91,17 @@ def workload_command(name, api, dim, wine, args, example=None, size=None):
                                    examples[example] if example else "", args])), program_env)
 
 
+def supports_shots(name, example=None):
+    """Returns whether `name` (and `example`, when the workload lists examples) supports deterministic screenshots."""
+    entry = config.WORKLOADS.get(name) or {}
+    shots = entry.get("shots")
+    if shots is True:
+        return True
+    if isinstance(shots, list):
+        return example in shots
+    return False
+
+
 def dir_in_args(args, directory):
     """Returns `args` with each {dir} (and the path written right after it, as in {dir}/project) replaced by one quoted
     path: quoting only the folder would split "C:\\x"/project in two on Windows. The path after {dir} ends at a space,
@@ -107,6 +118,7 @@ def tool_workload_list():
                      "bytes": entry["bytes"] + sum(d["bytes"] for d in entry.get("downloads", [])),
                      "license": entry["license"], "apis": list(entry["apis"]),
                      **({"examples": list(entry["examples"])} if entry.get("examples") else {}),
+                     **({"shots": entry["shots"]} if entry.get("shots") else {}),
                      **({"example_traits": dict(entry["example_traits"])} if entry.get("example_traits") else {}),
                      "fetched": workload_entry(name)[1].is_dir()})
     return {"workloads": rows}

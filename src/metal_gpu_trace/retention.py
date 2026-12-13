@@ -14,7 +14,8 @@ TABLE_SUFFIXES = (".frames.csv", ".frames.csv.gz", ".metal_memory.csv", ".metal_
 # every file a recorder writes for a run named R is R + one of these (perf_runs_delete removes exactly these; the .tmp
 # folder and the files of no run are not here)
 RUN_SUFFIXES = (".json", ".trace", ".chrome-trace", TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part", *TABLE_SUFFIXES,
-                ".rss.csv", ".agx.csv", ".presentmon.csv", ".presentmon.err", ".drawstress.log", ".validation.log")
+                ".rss.csv", ".agx.csv", ".presentmon.csv", ".presentmon.err", ".drawstress.log", ".validation.log",
+                ".shots")
 
 
 def size_of(path):

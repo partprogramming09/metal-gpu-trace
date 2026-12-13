@@ -60,6 +60,7 @@ jobs:
             git -C "$name" checkout -q FETCH_HEAD
           done
           git -C bgfx apply ../workloads/bgfx-drawstress-env.patch
+          git -C bgfx apply ../workloads/bgfx-examples-shots.patch
       - name: llvm-mingw 20260908
         run: |
           curl -sSL -o llvm-mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20260908/llvm-mingw-20260908-ucrt-macos-universal.tar.xz

@@ -35,7 +35,7 @@ def resolve_tier(tier, memory, counters):
 
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
                      api=None, dim=None, memory=None, env="", counters=None, example=None, memory_free_pct=None,
-                     background=False, size=None, tier="standard", fingerprint_paths=None):
+                     background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None):
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
@@ -44,6 +44,9 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     if tier == "deep" and sys.platform == "win32":
         raise paths.ToolError("deep needs Metal GPU counters: macOS only")
     check_levers(memory_free_pct, background)
+    shots = check_screenshots(screenshots)
+    if shots is not None and (not workload or not workloads.supports_shots(workload, example)):
+        raise paths.ToolError("screenshots only applies to a workload/example that supports shots")
     program_env, layer = check_env(env), None
     if workload:
         program, wine, args, workload_env = workloads.workload_command(workload, api, dim, wine, args, example, size)
@@ -68,7 +71,22 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
         extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
     return record(label, seconds, wine, prefix, workdir,
                   [str(program.resolve()), *split_args(args)], program_env, memory, layer=layer, counters=counters,
-                  background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier, context_extra=extra)
+                  background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
+                  context_extra=extra, shots=shots)
+
+
+def check_screenshots(screenshots):
+    """Validates `screenshots` (1 to 8 positive integer frame numbers) or returns None when omitted."""
+    if screenshots is None:
+        return None
+    if not isinstance(screenshots, list) or not (1 <= len(screenshots) <= 8):
+        raise paths.ToolError("screenshots must be a list of 1 to 8 positive frame numbers")
+    frames = []
+    for n in screenshots:
+        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
+            raise paths.ToolError(f"screenshots frame {n!r} must be a positive integer")
+        frames.append(n)
+    return frames
 
 
 def check_env(env):
@@ -440,7 +458,7 @@ def launched_group(pid):
     # a pid has at most 10 digits; int() raises on a string of over 4300
     return int(text) if len(text) <= 10 and text.isascii() and text.isdigit() and int(text) > 1 else None
 
-def finish(summary, json_path, layer, tier, app_file=None, context_extra=None):
+def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None):
     """Adds `layer`, the run's `context` and `tier` to the summary, applies METAL_TRACE_MAX_DISK_MB (the run just recorded
     is `json_path`'s; not while another recording runs, whose .trace is being written into the same folder): when files
     had to go, notes it in the summary's `retention`; writes the JSON and returns the summary. Both engines end here."""
@@ -449,6 +467,17 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None):
     summary["context"].update({k: v for k, v in (context_extra or {}).items() if v or k == "env_keys"})
     if app_file and (block := app_metrics.safe_read(app_file)):  # the program's own telemetry, when it wrote any
         summary["app_metrics"] = block
+    if shots and shot_dir and shot_dir.is_dir():
+        saved = [n for n in shots if (shot_dir / f"frame-{n}.png").is_file()]
+        missing = [n for n in shots if n not in saved]
+        if saved:
+            dest = json_path.parent / f"{json_path.stem}.shots"
+            shutil.move(str(shot_dir), str(dest))
+            summary["screenshots"] = {"dir": dest.name, "frames": saved,
+                                      **({"missing": missing} if missing else {})}
+        else:
+            summary["screenshots"] = {"frames": [], "missing": missing,
+                                      "reason": "the program saved no PNG; its build may predate the shots patch"}
     if "common" in summary:  # built before the layer was known
         summary["common"] = metrics.common_block(summary)
     summary["detected"] = {**(summary.get("detected") or {}), "layer_kind": metrics.layer_kind(summary)}
@@ -463,20 +492,46 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None):
     return summary
 
 
-def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, **options):
+def shot_dir_for(bases):
+    """Creates a temporary screenshot folder under the first base in `bases` with no whitespace in its path, because
+    PERF_ENV is split on whitespace by perf_record.sh; raises ToolError when none works."""
+    for base in bases:
+        if not base or any(c.isspace() for c in str(base)):
+            continue
+        try:
+            pathlib.Path(base).mkdir(parents=True, exist_ok=True)
+            created = pathlib.Path(tempfile.mkdtemp(prefix="shots-", dir=base))
+        except OSError:
+            continue
+        if not any(c.isspace() for c in str(created)):
+            return created
+        shutil.rmtree(created, ignore_errors=True)
+    raise paths.ToolError("cannot create a screenshot folder without spaces in its path")
+
+
+def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, **options):
     """Runs the recording (see run_recording) with METAL_TRACE_APP_METRICS pointing at a private file the program may
     write its telemetry to; the file is read into the summary's `app_metrics` and always removed."""
     app_file = app_metrics.path_for([tempfile.gettempdir(), config.OUT])
     if app_file:
         program_env = " ".join(filter(None, [program_env, f"{app_metrics.ENV}={app_file}"]))
+    shot_dir = None
+    if shots:
+        shot_dir = shot_dir_for([tempfile.gettempdir(), config.OUT])
+        frames_csv = ",".join(str(n) for n in shots)
+        program_env = " ".join(filter(None, [program_env, f"BGFX_FIXED_DT=0.016 BGFX_SHOT_FRAMES={frames_csv} BGFX_SHOT_DIR={shot_dir}"]))
     try:
-        return run_recording(label, seconds, wine, prefix, workdir, command, program_env, *args, app_file=app_file, **options)
+        return run_recording(label, seconds, wine, prefix, workdir, command, program_env, *args,
+                             app_file=app_file, shots=shots, shot_dir=shot_dir, **options)
     finally:
         app_metrics.discard(app_file)
+        if shot_dir and shot_dir.exists():
+            shutil.rmtree(shot_dir, ignore_errors=True)
 
 
 def run_recording(label, seconds, wine, prefix, workdir, command, program_env="", memory=True, layer=None, counters=False,
-                  background=False, keep_trace=False, tier=None, app_file=None, context_extra=None):
+                  background=False, keep_trace=False, tier=None, app_file=None, context_extra=None,
+                  shots=None, shot_dir=None):
     """Runs perf_record.sh and returns the summary it wrote, stopping the whole recording and deleting its files if
     it overruns; `program_env` adds NAME=VALUE pairs to PERF_ENV, `memory` false sets PERF_MEMORY=0, and `layer`
     names the translation layer a native run goes through (MoltenVK) instead of "native Metal"; `keep_trace` sets KEEP_TRACE=1
@@ -507,7 +562,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             raise paths.ToolError(str(error)) from error
         except OSError as error:
             raise paths.ToolError(f"recording failed: {error}") from error
-        return finish(summary, json_path, layer, tier, app_file, context_extra)
+        return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir)
     power_start = perf_report.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
@@ -572,7 +627,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                               f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
-    return finish(summary, new[-1], layer, tier, app_file, context_extra)
+    return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir)
 
 
 def _validation_hints(validation, limit=5):
