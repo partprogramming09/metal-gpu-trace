@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_doctor` and `doctor` say whether PyPI has a newer release than the running server (`update`: `available` with the version and the manual fix, `ok`, `unknown` when PyPI cannot be read, `off`). It is only a notice: nothing is downloaded or installed, since a host may pin the files it runs. `METAL_TRACE_NO_UPDATE_CHECK=1` turns the PyPI read off; `perf_doctor` is now marked `openWorldHint`.
+
 ## 0.35.0 — 2026-12-12
 
 (Two additions: the commits of extra source repositories in every recording, and the `presentmon` block of Windows recordings. Proof: [docs/evidence/v0.35.0.md](docs/evidence/v0.35.0.md).)

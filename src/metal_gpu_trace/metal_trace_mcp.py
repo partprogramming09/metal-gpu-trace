@@ -17,7 +17,7 @@ import sys
 __version__ = "0.35.0"
 if __package__ in (None, ""):  # run by path: make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-from metal_gpu_trace import cli, protocol, stdio, worker  # noqa: E402
+from metal_gpu_trace import cli, config, protocol, stdio, worker  # noqa: E402
 
 INSTRUCTIONS = (
     "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each "
@@ -45,6 +45,7 @@ INSTRUCTIONS = (
 )
 
 protocol.configure(instructions=INSTRUCTIONS, version=__version__)
+config.VERSION = __version__
 worker.configure(send=stdio.send, answer=protocol.answer, finish=protocol.finish)
 
 
