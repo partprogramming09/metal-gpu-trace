@@ -468,9 +468,16 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
     if app_file and (block := app_metrics.safe_read(app_file)):  # the program's own telemetry, when it wrote any
         summary["app_metrics"] = block
     if shots and shot_dir and shot_dir.is_dir():
-        dest = json_path.parent / f"{json_path.stem}.shots"
-        shutil.move(str(shot_dir), str(dest))
-        summary["screenshots"] = {"dir": dest.name, "frames": list(shots)}
+        saved = [n for n in shots if (shot_dir / f"frame-{n}.png").is_file()]
+        missing = [n for n in shots if n not in saved]
+        if saved:
+            dest = json_path.parent / f"{json_path.stem}.shots"
+            shutil.move(str(shot_dir), str(dest))
+            summary["screenshots"] = {"dir": dest.name, "frames": saved,
+                                      **({"missing": missing} if missing else {})}
+        else:
+            summary["screenshots"] = {"frames": [], "missing": missing,
+                                      "reason": "the program saved no PNG; its build may predate the shots patch"}
     if "common" in summary:  # built before the layer was known
         summary["common"] = metrics.common_block(summary)
     summary["detected"] = {**(summary.get("detected") or {}), "layer_kind": metrics.layer_kind(summary)}
@@ -485,6 +492,23 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
     return summary
 
 
+def shot_dir_for(bases):
+    """Creates a temporary screenshot folder under the first base in `bases` with no whitespace in its path, because
+    PERF_ENV is split on whitespace by perf_record.sh; raises ToolError when none works."""
+    for base in bases:
+        if not base or any(c.isspace() for c in str(base)):
+            continue
+        try:
+            pathlib.Path(base).mkdir(parents=True, exist_ok=True)
+            created = pathlib.Path(tempfile.mkdtemp(prefix="shots-", dir=base))
+        except OSError:
+            continue
+        if not any(c.isspace() for c in str(created)):
+            return created
+        shutil.rmtree(created, ignore_errors=True)
+    raise paths.ToolError("cannot create a screenshot folder without spaces in its path")
+
+
 def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, **options):
     """Runs the recording (see run_recording) with METAL_TRACE_APP_METRICS pointing at a private file the program may
     write its telemetry to; the file is read into the summary's `app_metrics` and always removed."""
@@ -493,8 +517,7 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
         program_env = " ".join(filter(None, [program_env, f"{app_metrics.ENV}={app_file}"]))
     shot_dir = None
     if shots:
-        config.OUT.mkdir(parents=True, exist_ok=True)
-        shot_dir = pathlib.Path(tempfile.mkdtemp(prefix="shots-", dir=config.OUT))
+        shot_dir = shot_dir_for([tempfile.gettempdir(), config.OUT])
         frames_csv = ",".join(str(n) for n in shots)
         program_env = " ".join(filter(None, [program_env, f"BGFX_FIXED_DT=0.016 BGFX_SHOT_FRAMES={frames_csv} BGFX_SHOT_DIR={shot_dir}"]))
     try:

@@ -2110,18 +2110,34 @@ def test_screenshots_catalogue_and_recording(tmp_path):
     def fake_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, shot_dir=None, **kw):
         seen["env"] = program_env
         seen["shots"] = shots
-        (shot_dir / "frame-120.png").write_bytes(b"png")
+        for n in seen["write"]:
+            (shot_dir / f"frame-{n}.png").write_bytes(b"png")
         return recording.finish({"gpu": {"frames": 120}}, tmp_path / f"{label}_20260101-000000.json",
                                 {"none": "native"}, "light", shots=shots, shot_dir=shot_dir)
 
     recording.run_recording = fake_run
     try:
-        got = recording.record_run("s", 10, "native", tmp_path, tmp_path, ["/bin/true"], "", shots=[120, 600])
-        assert "BGFX_FIXED_DT=0.016" in seen["env"]
-        assert "BGFX_SHOT_FRAMES=120,600" in seen["env"]
-        assert "BGFX_SHOT_DIR=" in seen["env"]
-        assert got["screenshots"] == {"dir": "s_20260101-000000.shots", "frames": [120, 600]}, got["screenshots"]
-        assert (tmp_path / "s_20260101-000000.shots" / "frame-120.png").read_bytes() == b"png"
-        assert "common" not in got or "screenshots" not in got["common"]
+        cases = [
+            ("all", [120, 600], {"dir": "all_20260101-000000.shots", "frames": [120, 600]}, True),
+            ("partial", [120], {"dir": "partial_20260101-000000.shots", "frames": [120], "missing": [600]}, True),
+            ("none", [], {"frames": [], "missing": [120, 600],
+                          "reason": "the program saved no PNG; its build may predate the shots patch"}, False),
+        ]
+        for label, write_frames, want, expect_dir in cases:
+            seen["write"] = write_frames
+            got = recording.record_run(label, 10, "native", tmp_path, tmp_path, ["/bin/true"], "", shots=[120, 600])
+            assert "BGFX_FIXED_DT=0.016" in seen["env"]
+            assert "BGFX_SHOT_FRAMES=120,600" in seen["env"]
+            assert "BGFX_SHOT_DIR=" in seen["env"]
+            assert got["screenshots"] == want, (label, got["screenshots"])
+            assert (tmp_path / f"{label}_20260101-000000.shots").is_dir() is expect_dir, label
+            assert "common" not in got or "screenshots" not in got["common"]
+
+        spaced = tmp_path / "Application Support"
+        try:
+            recording.shot_dir_for([spaced, tmp_path / "with space"])
+            raise AssertionError("whitespace-only bases must raise ToolError")
+        except paths.ToolError as error:
+            assert "spaces" in str(error), error
     finally:
         config.OUT, recording.run_recording = saved_out, saved_run
