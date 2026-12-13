@@ -1410,6 +1410,46 @@ def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
     assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
 
 
+def test_summarize_processless_rows(tmp_path, monkeypatch=None):
+    """summarize() routes process-less metal-gpu-intervals rows into gpu_unattributed."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+
+    def fake(trace, schemas, optional=()):
+        copied = {}
+        for schema in schemas:
+            if (source := fixture / f"{schema}.xml").is_file():
+                dest = copied.setdefault(schema, tmp_path / source.name)
+                if schema == "metal-gpu-intervals":
+                    tree = ET.parse(source)
+                    for row in tree.findall(".//row")[:3]:
+                        proc = row.find("process")
+                        if proc is not None:
+                            proc.clear()
+                        row[1].text = "10000000"
+                        row[-1].set("fmt", "999999")
+                        row[-1].text = "999999"
+                    tree.write(dest, encoding="unicode")
+                else:
+                    shutil.copyfile(source, dest)
+        return ET.parse(fixture / "toc.xml").getroot(), copied
+
+    if monkeypatch is None:  # tests/run.py hands its tests no fixtures: patched and restored by hand
+        saved = perf_report.toc_and_tables
+        perf_report.toc_and_tables = fake
+    else:
+        monkeypatch.setattr(perf_report, "toc_and_tables", fake)
+    try:
+        summary = perf_report.summarize(tmp_path / "drawstress.trace", "drawstress", tmp_path, tables_db=False)
+    finally:
+        if monkeypatch is None:
+            perf_report.toc_and_tables = saved
+
+    assert summary["gpu_unattributed"]["rows"] == 3
+    assert summary["gpu_unattributed"]["longest_submission"]["rows"] == 3, summary["gpu_unattributed"]
+    assert summary["gpu_unattributed"]["busy_s"] > 0
+    assert summary["gpu"]["intervals"] == 147
+
+
 def test_unattributed():
     """unattributed() groups pid-less GPU rows by submission and finds the longest one."""
     cases = [
