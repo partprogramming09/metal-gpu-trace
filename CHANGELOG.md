@@ -37,6 +37,11 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
   | `capture_diff` | `capture_read` | `diff` |
   | `capture_records` | `capture_read` | `records` |
 
+### Fixed
+
+- The test that compares `perf_doctor` with the `doctor` command no longer fails when the Mac's GPU load changes
+  between its two readings.
+
 ## 0.36.0 — 2026-12-12
 
 (A GPU stuck in one submission with no frame is now named, from the work Metal System Trace gives no process; the matrix flags such runs, and the doctor says when PyPI has a newer release. Proof: [docs/evidence/v0.36.0.md](docs/evidence/v0.36.0.md).)
