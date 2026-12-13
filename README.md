@@ -134,10 +134,11 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.35.0 adds two things; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.36.0 adds three things; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ✨ **Which commit of each repo.** Name extra git repositories under `sources` in `metal-gpu-trace.json` (an engine, a translation layer) and every recording stores their commit; `perf_compare` says which ones changed between two runs. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.35.0.md#each-run-records-the-commits-of-extra-source-repos)
-- 🔍 **Where a Windows frame's time goes.** Windows recordings carry a `presentmon` block: GPU and CPU busy and wait time per frame and the share of frames in each present mode, compared between two Windows runs by `perf_compare`. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.35.0.md#windows-runs-say-where-the-frame-time-goes)
+- 🩺 **A hung GPU gets a name.** When a program hangs with the GPU busy in one long submission and no frame on screen, `perf_diagnose` says `GPU_STUCK_NO_PRESENT` and points to `perf_ab`; the summary now counts the GPU work Metal System Trace gives no process ([`gpu_unattributed`](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#gpu-work-with-no-process-is-counted)). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#a-gpu-stuck-in-one-submission-is-named)
+- ✨ **The matrix flags bad runs.** Each `perf_matrix` row says whether the run got stuck, stopped presenting or had GPU errors (`status`), and which variable names it set that the reference did not (`env_diff`). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#the-matrix-flags-stuck-runs-and-environment-differences)
+- 🔍 **Is there a newer release?** `perf_doctor` and `doctor` say when PyPI has one; nothing is installed for you. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#the-doctor-says-when-pypi-has-a-newer-release)
 
 ## For developers
 
@@ -179,7 +180,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.35.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.36.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
