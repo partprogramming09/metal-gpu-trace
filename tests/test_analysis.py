@@ -1986,7 +1986,9 @@ def test_diagnose_gpu_stuck_no_present(tmp_path):
                 assert any("Compute" in r and "24.0 s" in r and "isolate the translation layer" in r
                            for r in got["recommendations"]), got["recommendations"]
                 assert not any("window visible" in r for r in got["recommendations"]), got["recommendations"]
-                assert any(a["tool"] == "perf_ab" and a["arguments"] == {} for a in got["suggested_actions"]), got["suggested_actions"]
+                assert got["suggested_actions"][0] == {**got["suggested_actions"][0], "tool": "perf_ab", "arguments": {}}, \
+                    got["suggested_actions"]
+                assert not any("too short" in a["reason"] for a in got["suggested_actions"]), got["suggested_actions"]
                 assert not any(a["tool"] == "perf_record" and "window visible" in a["reason"]
                                for a in got["suggested_actions"]), got["suggested_actions"]
             elif name == "unpres_plain":

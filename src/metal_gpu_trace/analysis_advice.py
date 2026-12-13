@@ -72,17 +72,19 @@ def suggested_actions(summary, run, skip_s=0, rows=None):
         if skip is not None and skip > skip_s:
             add("perf_compare", {"skip_s": skip}, f"every shader hitch among the 20 longest ends within the first {skip} s: "
                 "compare without that start-up (this reads only the 20 longest hitches)")
+    stuck = stuck_submission(summary)
+    if stuck:
+        add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
+            "translation-layer switch to compare")
     frames = _number(gpu.get("frames"))
-    if frames is not None and frames < 100:
+    # a hung run has few frames because it hung, and recording it longer would not add any
+    if not stuck and frames is not None and frames < 100:
         add("perf_record", {"seconds": 30}, f"only {int(frames)} frames: too short to trust; record 30 s or more "
             "(with the same program arguments)")
     if summary.get("noisy_environment") is True:
         add("perf_record", {}, "another process was loading the GPU while it recorded: close other GPU users first and "
             "record again (with the same program arguments)")
-    if stuck_submission(summary):
-        add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
-            "translation-layer switch to compare")
-    elif gpu.get("unpresented"):
+    if not stuck and gpu.get("unpresented"):
         add("perf_record", {}, "the program stopped presenting: keep its window visible and record again (with the same "
             "program arguments)")
     throttling = gpu.get("throttling_analysis") if isinstance(gpu.get("throttling_analysis"), dict) else {}
