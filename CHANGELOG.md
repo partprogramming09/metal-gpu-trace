@@ -12,7 +12,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Changed
 
 - 📝 Every tool parameter has a description in `tools/list`, and `perf_doctor`, `perf_compare`, `perf_cold_warm`, `trace_tables`, `capture_diff`, `capture_records` and `wine_log_census` say when to use them and which sibling to use instead; no tool name, argument or result changed.
-- 🔀 Merged the 30 MCP tools into 14 public tools in `tools/list` (shrinking `tools/list` from 46 035 to 31 489 characters). All 20 replaced tool names remain callable in `tools/call` for one minor version with their exact old arguments and result, plus `_meta.deprecated`:
+- 🔀 Merged the 30 MCP tools into 14 public tools in `tools/list` (shrinking `tools/list` from 46 035 to 32 970 characters, `perf_runs_delete` included). All 20 replaced tool names remain callable in `tools/call` for one minor version with their exact old arguments and result, plus `_meta.deprecated`:
 
   | Old tool | New tool | `action` |
   | --- | --- | --- |
