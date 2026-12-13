@@ -283,7 +283,9 @@ def _run_status(s):
     if isinstance(gpu_activity, dict) and gpu_activity.get("gpu_recovered") is True:
         flags.append("gpu_recovered")
     errs = s.get("command_buffer_errors")
-    if isinstance(errs, (int, float)) and not isinstance(errs, bool) and errs > 0:
+    # without an encoders table the count covers every process, so it says nothing about this run
+    if (isinstance(errs, (int, float)) and not isinstance(errs, bool) and errs > 0
+            and s.get("command_buffer_errors_scope") != "all_processes"):
         flags.append("cmd_errors")
     return flags or ["ok"]
 
@@ -295,7 +297,7 @@ def _env_keys(s):
     if not isinstance(ctx, dict):
         return None
     keys = ctx.get("env_keys")
-    return set(keys) if isinstance(keys, list) else None
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else None
 
 
 def matrix(summaries, reference):

@@ -1885,6 +1885,23 @@ def test_perf_matrix_compares_three_or_more_runs_against_a_reference(tmp_path):
         config.OUT = saved
 
 
+def test_perf_matrix_status_and_env_diff_survive_odd_summaries():
+    """A summary written by hand or by an older version must not break the whole table: env_keys keeps only names,
+    errors counted across every process are not the run's own, and a hidden window shows as unpresented."""
+    from metal_gpu_trace import analysis_compare
+    rows = analysis_compare.matrix({
+        "ref": {"context": {"env_keys": ["A", None, ["x"]]}},
+        "hidden": {"gpu": {"unpresented": 12}, "context": {"env_keys": [1, "B"]}},
+        "others": {"command_buffer_errors": 4, "command_buffer_errors_scope": "all_processes"},
+        "mine": {"command_buffer_errors": 2, "command_buffer_errors_scope": "program"},
+    }, "ref")
+    by = {r["run"]: r for r in rows}
+    assert by["hidden"]["status"] == ["unpresented"], by["hidden"]
+    assert by["hidden"]["env_diff"] == {"only_run": ["B"], "only_reference": ["A"]}, by["hidden"]
+    assert by["others"]["status"] == ["ok"] and by["others"]["env_diff"] is None, by["others"]
+    assert by["mine"]["status"] == ["cmd_errors"], by["mine"]
+
+
 def test_numeric_edges_ignore_non_finite_values_and_bool():
     """A bool RAM, a NaN or inf frame time or sample never raises or poisons a number; repeated timestamps keep the seconds
     right."""
