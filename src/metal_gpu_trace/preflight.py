@@ -25,7 +25,7 @@ MIN_PYTHON = (3, 11)
 PYTHON_MISSING = ("Python {have} is too old: metal-gpu-trace needs Python {need} or newer. Run it with `uvx metal-gpu-trace` "
                   "(uv brings its own Python; install uv with `brew install uv` or `pipx install uv`), or install Python "
                   "{need} and run it with that one")
-PRESENTMON_MISSING = ("PresentMon is not installed: run the presentmon_install tool (Windows only), or install PresentMon "
+PRESENTMON_MISSING = ("PresentMon is not installed: run perf_install (action=presentmon, Windows only), or install PresentMon "
                       "and put it on PATH; without it the recording falls back to the desktop compositor's frame times")
 PERMISSIONS_MISSING = ("not elevated: PresentMon needs administrator rights or membership of the Performance Log Users "
                        "group; if your user is in that group, ignore this note")

@@ -17,7 +17,7 @@ from metal_gpu_trace import config, paths
 def workload_entry(name):
     """Returns a test program's entry in data/workloads.json and the directory it is fetched into."""
     if name not in config.WORKLOADS:
-        raise paths.ToolError(f"no workload {name!r}; workload_list lists them")
+        raise paths.ToolError(f"no workload {name!r}; perf_setup (action=workloads) lists them")
     entry = config.WORKLOADS[name]
     return entry, config.CACHE / f"{name}-{entry['sha256'][:12]}"
 
@@ -76,7 +76,7 @@ def workload_command(name, api, dim, wine, args, example=None, size=None):
     if dim and "dim_variable" not in entry:
         raise paths.ToolError(f"dim does not apply to {name}")
     if not target.is_dir():
-        raise paths.ToolError(f"{name} is not downloaded yet; call workload_fetch first")
+        raise paths.ToolError(f"{name} is not downloaded yet; call perf_install (action=workload) first")
     run = entry["apis"][api]
     program_env = f"{entry['dim_variable']}={int(dim)}" if dim else ""
     if size is not None:

@@ -66,8 +66,14 @@ def is_read(message):
     malformed message is not, and goes to the recording thread, which answers its error."""
     params = message.get("params") if isinstance(message, dict) else None
     name = params.get("name") if isinstance(params, dict) else None
-    entry = registry.TOOLS.get(name) if isinstance(name, str) else None
-    return bool(entry and entry[2].get("readOnlyHint"))
+    if not isinstance(name, str):
+        return False
+    try:
+        branch, _ = registry.route(name, params.get("arguments") or {})
+    except paths.ToolError:
+        return False
+    entry = registry.entry_for(branch)
+    return bool(entry and entry[2] and entry[2].get("readOnlyHint"))
 
 
 def submit(message, reply, event=None):
@@ -260,22 +266,29 @@ def call(name, arguments, request_id=None, token=None):
             fields = arguments.pop("fields", None)
         if fields is not None and not (isinstance(fields, list) and all(isinstance(f, str) and f for f in fields)):
             raise paths.ToolError("bad arguments: fields must be a list of dotted paths such as common.frame_pacing")
-        if (problem := check_arguments(registry.TOOLS[name][1], arguments)) is not None:
+        branch, branch_args = registry.route(name, arguments)
+        entry = registry.entry_for(branch)
+        if (problem := check_arguments(entry[1], branch_args)) is not None:
             raise paths.ToolError(f"bad arguments: {problem}")
-        value = registry.TOOLS[name][0](**arguments)
+        value = entry[0](**branch_args)
         if not isinstance(value, dict):
-            raise RuntimeError(f"{name} returned {type(value).__name__}, not an object")
-        links = registry.LINKS[name](value) if name in registry.LINKS else []  # from the whole result, before `fields` cuts it
+            raise RuntimeError(f"{branch} returned {type(value).__name__}, not an object")
+        links = registry.LINKS[branch](value) if branch in registry.LINKS else []  # from the whole result, before `fields` cuts it
         missing = []
         if fields:  # before the size limit, so a big answer is cut to size instead of refused
-            value, missing = cut(value, fields, name in registry.PAGED_TOOLS)
+            value, missing = cut(value, fields, branch in registry.PAGED_TOOLS)
         text = json.dumps(value, ensure_ascii=False)
         if len(text) > config.MAX_TEXT:
             raise paths.ToolError(f"the result has {len(text)} characters; ask for a smaller page with limit")
         result = {"content": [{"type": "text", "text": text}], "structuredContent": value}
         result["content"] += links  # after the text: a client that does not know resource_link reads the text alone
+        meta = {}
         if missing:
-            result["_meta"] = {"fields_missing": missing}
+            meta["fields_missing"] = missing
+        if notice := registry.deprecation_notice(name):
+            meta["deprecated"] = notice
+        if meta:
+            result["_meta"] = meta
     except (paths.ToolError, FileNotFoundError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         result = {"content": [{"type": "text", "text": str(error)}], "isError": True}
     except Exception as error:  # an unexpected failure is reported to the client, not fatal to the server

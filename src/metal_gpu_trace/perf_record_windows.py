@@ -535,12 +535,12 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
                 detail = presentmon_error.replace("�", "").strip()
                 raise RuntimeError(
                     "no frame data: PresentMon saw no Present() calls from this process; it is idle, minimized, "
-                    "or a launcher whose game runs in another process (use perf_attach on the game)"
+                    "or a launcher whose game runs in another process (use perf_record action=attach on the game)"
                     + (f" ({detail.splitlines()[-1]})" if detail else "")
                 )
             raise RuntimeError(
                 "no frame data: the program wrote no DRAWSTRESS_LOG, PresentMon is not installed "
-                "(call presentmon_install) and DWM gave no samples "
+                "(call perf_install action=presentmon) and DWM gave no samples "
                 "(DwmGetCompositionTimingInfo needs the interactive desktop session, not SSH or a service)"
             )
 

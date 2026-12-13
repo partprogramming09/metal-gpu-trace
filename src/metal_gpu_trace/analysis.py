@@ -602,7 +602,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.append("Merge draw calls with instancing, or reduce geometry complexity and dynamic objects.")
     elif bottleneck == "MEMORY_PRESSURE_SUSPECTED":
         recommendations.append("Hypothesis (bandwidth is not measured): shrink the largest render targets or textures to ease the unified memory.")
-        recommendations.append("Hypothesis: check what the program loads or allocates while it runs (perf_memory_breakdown on a recording above tier light).")
+        recommendations.append("Hypothesis: check what the program loads or allocates while it runs (perf_diagnose action=memory on a recording above tier light).")
     if too_many_short:
         recommendations.append("Merge render passes and reduce short encoders to cut the overhead of the translation layer.")
     if stutter_verdict in ("MICRO_STUTTER", "SEVERE_STUTTER"):

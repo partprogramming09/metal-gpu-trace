@@ -180,7 +180,7 @@ def test_windows_init_notes_a_missing_presentmon_with_its_fix(tmp_path):
     No monkey-patch: the report looks through the `which` and `environ` that init received."""
     code, out = output_of(lambda: go(tmp_path, "--client", "cursor", platform="win32")[0])
     assert code == 0 and (tmp_path / "home" / ".cursor" / "mcp.json").exists(), out
-    assert "presentmon_install" in out, out
+    assert "perf_install" in out and "action=presentmon" in out, out
 
 
 def test_windows_init_notes_a_missing_elevation_without_refusing(tmp_path):

@@ -152,7 +152,7 @@ def handle(message):
         result = {"tools": [{"name": n, "title": hints["title"], "description": inspect.cleandoc(f.__doc__),
                              "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": registry.FIELDS}}
                                         | ({} if s.get("properties") else {"additionalProperties": False}),
-                             "outputSchema": registry.PAGED if n in registry.PAGED_TOOLS else registry.OUTPUTS.get(n, registry.OBJECT),
+                             "outputSchema": registry.output_schema(n),
                              "annotations": hints}
                             | ({"_meta": registry.META[n]} if n in registry.META else {}) for n, (f, s, hints) in registry.TOOLS.items()]}
     elif method == "prompts/list":
@@ -172,7 +172,7 @@ def handle(message):
                   "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
     elif method == "tools/call":
         name = params.get("name")
-        if not isinstance(name, str) or name not in registry.TOOLS:
+        if not isinstance(name, str) or (name not in registry.TOOLS and name not in registry.BRANCHES):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
         result = worker.call(name, params.get("arguments") or {}, mid if isinstance(mid, (str, int)) else None,
                       meta.get("progressToken") if isinstance(meta := params.get("_meta"), dict) else None)

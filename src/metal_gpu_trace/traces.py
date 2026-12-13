@@ -145,7 +145,7 @@ def tool_trace_query(trace, schema, offset=0, limit=50, pid=None, window_ms=None
     aggregates filter and summarize the tables file (never SQL) and need it."""
     window = check_window(window_ms)
     if not schema.replace("-", "").isalnum():
-        raise paths.ToolError("schema holds only letters, digits and '-'; trace_tables lists them")
+        raise paths.ToolError("schema holds only letters, digits and '-'; trace_query (action=tables) lists them")
     declarative = {"where": where, "columns": columns, "order_by": order_by, "descending": descending,
                    "group_by": group_by, "aggregates": aggregates}
     filtering = any(v is not None for v in declarative.values())
@@ -178,7 +178,7 @@ def query_tables_file(db, schema, window, pid, offset, limit, declarative):
     """trace_query over the tables file `db`: the same rows and windows as the export gives, plus the declarative filters."""
     with tables_file(db) as conn:
         if schema not in tabledb.tables(conn):
-            raise paths.ToolError(f"{schema} is not in {db.name}; trace_tables lists the tables it holds")
+            raise paths.ToolError(f"{schema} is not in {db.name}; trace_query (action=tables) lists the tables it holds")
         try:
             if window is not None:
                 windows, skipped = windows_of(tabledb.time_rows(conn, schema, (*TIME_COLUMNS, "duration"), pid, declarative["where"]), window)
@@ -205,7 +205,7 @@ def tool_trace_count(trace, tables=None):
     tables = tables or COUNTED_TABLES
     for schema in tables:
         if not isinstance(schema, str) or not schema.replace("-", "").isalnum():
-            raise paths.ToolError("a table name holds only letters, digits and '-'; trace_tables lists them")
+            raise paths.ToolError("a table name holds only letters, digits and '-'; trace_query (action=tables) lists them")
     path, db = source_of(trace)
     out = {}
     if db is not None:

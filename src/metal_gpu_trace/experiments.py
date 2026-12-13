@@ -98,8 +98,8 @@ def tool_perf_ab(name, env_a, env_b, rounds=1, skip_s=0, cooldown_s=0, fingerpri
             now = fingerprint.fingerprint_paths(fingerprint_paths)
             changed = fingerprint.compare(first, now) if first else None
             if changed and not changed["same"]:
-                raise paths.ToolError(f"{', '.join(changed['changed'])} changed between the recordings of this perf_ab; "
-                                      "nothing more was recorded. Build once, then run perf_ab again")
+                raise paths.ToolError(f"{', '.join(changed['changed'])} changed between the recordings of this perf_experiment (action=ab); "
+                                      "nothing more was recorded. Build once, then run perf_experiment (action=ab) again")
             first = first or now
         if cooldown_s and (runs["a"] or runs["b"]):
             recording.cooldown(cooldown_s)
@@ -138,7 +138,7 @@ def tool_perf_cold_warm(name, **record):
     if not paths.name_ok(name):
         raise paths.ToolError("a name holds only letters, digits, '.', '_' and '-'")
     if sys.platform == "win32":
-        raise paths.ToolError("perf_cold_warm reads Metal's shader-compile and hitch tables: it runs on macOS only")
+        raise paths.ToolError("perf_experiment (action=cold_warm) reads Metal's shader-compile and hitch tables: it runs on macOS only")
     runs = []
     for part in ("first", "second"):
         label = f"{name}-{part}"

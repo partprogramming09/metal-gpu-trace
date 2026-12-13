@@ -67,7 +67,7 @@ def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
         base = label if isinstance(label, str) and label and paths.name_ok(label) else run
         # perf_cold_warm names its runs <name>-first and <name>-second, and a recording's label is 100 characters at most
         name = f"{base[:90]}-cw"
-        add("perf_cold_warm", {"name": name}, "the hitches come from compiling shaders: a cold and a warm run tell first-run "
+        add("perf_experiment", {"action": "cold_warm", "name": name}, "the hitches come from compiling shaders: a cold and a warm run tell first-run "
             "compilation from steady state (use the same program arguments)")
         skip = _startup_skip_s(hitches, summary, rows() if callable(rows) else rows)
         if skip is not None and skip > skip_s:
@@ -75,7 +75,7 @@ def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
                 "compare without that start-up (this reads only the 20 longest hitches)")
     stuck = stuck_submission(summary) if stuck is ... else stuck
     if stuck:
-        add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
+        add("perf_experiment", {"action": "ab"}, "a single GPU submission did not finish and the program stopped presenting: choose the "
             "translation-layer switch to compare")
     frames = _number(gpu.get("frames"))
     # a hung run has few frames because it hung, and recording it longer would not add any
@@ -90,7 +90,7 @@ def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
             "program arguments)")
     throttling = gpu.get("throttling_analysis") if isinstance(gpu.get("throttling_analysis"), dict) else {}
     if throttling.get("thermal_throttling_detected") is True or first_cause == "thermal":
-        add("perf_ab", {"cooldown_s": 60}, "the Mac throttled: rest between recordings; 60 s is a starting value, not a "
+        add("perf_experiment", {"action": "ab", "cooldown_s": 60}, "the Mac throttled: rest between recordings; 60 s is a starting value, not a "
             "measurement (with the same program arguments)")
     return actions
 
