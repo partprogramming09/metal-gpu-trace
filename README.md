@@ -134,11 +134,10 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.36.0 adds three things; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.37.0 makes the tools easier to pick; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- 🩺 **A hung GPU gets a name.** When a program hangs with the GPU busy in one long submission and no frame on screen, `perf_diagnose` says `GPU_STUCK_NO_PRESENT` and points to `perf_ab`; the summary now counts the GPU work Metal System Trace gives no process ([`gpu_unattributed`](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#gpu-work-with-no-process-is-counted)). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#a-gpu-stuck-in-one-submission-is-named)
-- ✨ **The matrix flags bad runs.** Each `perf_matrix` row says whether the run got stuck, stopped presenting or had GPU errors (`status`), and which variable names it set that the reference did not (`env_diff`). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#the-matrix-flags-stuck-runs-and-environment-differences)
-- 🔍 **Is there a newer release?** `perf_doctor` and `doctor` say when PyPI has one; nothing is installed for you. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.36.0.md#the-doctor-says-when-pypi-has-a-newer-release)
+- 🔀 **15 tools instead of 30.** Related tools are merged under one name with an `action` (for example `perf_setup` with `action: "doctor"`), and every parameter says what it does. The old names still answer for one minor version and say which call replaces them. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.37.0.md#fifteen-tools-every-parameter-described)
+- 🗑️ **Clear old recordings.** `perf_runs_delete` removes runs from the runs folder; by default it only lists what it would remove. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.37.0.md#old-recordings-can-be-deleted)
 
 ## For developers
 
@@ -180,7 +179,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.36.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.37.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 

@@ -3,16 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.37.0 — 2026-12-12
+
+(Fewer, better-described tools: the 30 tools are merged into 14, every parameter says what it does, and `perf_runs_delete` clears old recordings; the old names still answer for one minor version. Proof: [docs/evidence/v0.37.0.md](docs/evidence/v0.37.0.md).)
 
 ### Added
 
-- 🗑️ `perf_runs_delete` (the 15th tool) deletes recordings from the runs folder: `runs` (1 to 50 names from `perf_runs`) and `dry_run`, true by default, which lists the files and bytes and changes nothing. It removes only each run's own files (`<run>.json`, `.trace`, tables, samplers), never follows a link, and refuses the whole call while a recording runs or when a saved reference lists one of the runs.
+- 🗑️ `perf_runs_delete` (the 15th tool) deletes recordings from the runs folder: `runs` (1 to 50 names from `perf_runs`) and `dry_run`, true by default, which lists the files and bytes and changes nothing. It removes only each run's own files (`<run>.json`, `.trace`, tables, samplers), never follows a link, and refuses the whole call while a recording runs or when a saved reference lists one of the runs. [proof](docs/evidence/v0.37.0.md#old-recordings-can-be-deleted)
 
 ### Changed
 
-- 📝 Every tool parameter has a description in `tools/list`, and `perf_doctor`, `perf_compare`, `perf_cold_warm`, `trace_tables`, `capture_diff`, `capture_records` and `wine_log_census` say when to use them and which sibling to use instead; no tool name, argument or result changed.
-- 🔀 Merged the 30 MCP tools into 14 public tools in `tools/list` (shrinking `tools/list` from 46 035 to 32 970 characters, `perf_runs_delete` included). All 20 replaced tool names remain callable in `tools/call` for one minor version with their exact old arguments and result, plus `_meta.deprecated`:
+- 📝 Every tool parameter has a description in `tools/list`, and `perf_doctor`, `perf_compare`, `perf_cold_warm`, `trace_tables`, `capture_diff`, `capture_records` and `wine_log_census` say when to use them and which sibling to use instead; no tool name, argument or result changed. [proof](docs/evidence/v0.37.0.md#fifteen-tools-every-parameter-described)
+- 🔀 Merged the 30 MCP tools into 14; with `perf_runs_delete`, `tools/list` lists 15 tools and shrank from 46 035 to 32 970 characters. All 20 replaced tool names remain callable in `tools/call` for one minor version with their exact old arguments and result, plus `_meta.deprecated`. [proof](docs/evidence/v0.37.0.md#old-tool-names-still-answer)
 
   | Old tool | New tool | `action` |
   | --- | --- | --- |
