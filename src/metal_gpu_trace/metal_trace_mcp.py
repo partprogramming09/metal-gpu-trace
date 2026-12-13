@@ -42,9 +42,7 @@ INSTRUCTIONS = (
     "screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, "
     "perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the "
     "CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's "
-    "app_metrics, never comparable between programs. Events it writes to METAL_TRACE_APP_EVENTS (unix_ms,kind,label) are "
-    "listed on the hitches they fall in; a hitch while the process reads 50 MiB/s or more from disk is disk_read. Each "
-    "tool's arguments say their limits (disk, tier, cooldown)."
+    "app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown)."
 )
 
 protocol.configure(instructions=INSTRUCTIONS, version=__version__)
