@@ -81,7 +81,7 @@ def export(trace, xpath=None, toc=False, timeout=600):
     if proc.returncode and complete_xml(out.name):
         return out.name  # xctrace 27.1 writes some tables whole and then dies with SIGTRAP (exit 133, or -5 here)
     if proc.returncode:
-        os.unlink(out.name)
+        pathlib.Path(out.name).unlink(missing_ok=True)  # xctrace deletes its output itself when the trace is malformed
         reason = (proc.stderr.strip().splitlines() or ["no message"])[-1]
         raise RuntimeError(f"xctrace export of {pathlib.Path(trace).name} failed (exit {proc.returncode}): {reason}")
     return out.name

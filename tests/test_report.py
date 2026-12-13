@@ -87,6 +87,29 @@ def test_export_falls_back_to_system_temp_when_out_is_not_writable(tmp_path):
         perf_report.subprocess.run = saved_run
 
 
+def test_export_reports_xctrace_error_when_xctrace_removed_its_output(tmp_path):
+    """A broken trace makes xctrace fail and delete its own output; the caller still gets xctrace's reason."""
+    saved_out = config.OUT
+    saved_run = perf_report.subprocess.run
+    trace = tmp_path / "x.trace"
+    trace.mkdir()
+
+    def fake_run(cmd, **kw):
+        pathlib.Path(cmd[cmd.index("--output") + 1]).unlink()
+        return subprocess.CompletedProcess(cmd, 1, "", "Trace is malformed - run data is missing")
+
+    config.OUT = tmp_path / "out"
+    perf_report.subprocess.run = fake_run
+    try:
+        try:
+            perf_report.export(trace, xpath="/x")
+            raise AssertionError("export did not fail")
+        except RuntimeError as e:
+            assert "run data is missing" in str(e), e
+    finally:
+        config.OUT = saved_out
+        perf_report.subprocess.run = saved_run
+
 def test_toc_and_tables(tmp_path):
     """At most EXPORT_WORKERS exports run at once; an optional table the trace lacks is dropped and its file
     deleted, and a failing export leaves no file behind."""
