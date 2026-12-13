@@ -115,6 +115,11 @@ def doctor(args):
         if item.get("solution"):
             line += f": {item['solution']}"
         print(line)
+    update = report["update"]  # a notice only: it never changes the exit code
+    line = f"{update['status']:<8} version {update['current']}"
+    if update.get("solution"):
+        line += f": {update['solution']}"
+    print(line)
     print("ok: a recording can start" if report["ok"] else "missing: fix the items above before recording")
     return 0 if report["ok"] else 2
 

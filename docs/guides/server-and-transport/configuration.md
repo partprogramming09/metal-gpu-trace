@@ -18,6 +18,7 @@
 | `METAL_TRACE_LOG` | `off` silences the one-line stderr log per call. |
 | `KEEP_TRACE` | `1` keeps each recording's `.trace`, for Instruments or the raw export (the tables file already answers `trace_tables`, `trace_count` and `trace_query`). |
 | `PERF_TABLES` | `0` skips writing `<run>.tables.sqlite`. |
+| `METAL_TRACE_NO_UPDATE_CHECK` | `1` stops `perf_doctor` and `doctor` from asking PyPI whether a newer release exists. The check only reports; nothing is ever installed. |
 | `METAL_TRACE_ALLOW_LOCKED` | `1` records with the screen locked. Without it a recording is refused: a locked session leaves the frames unpaced. |
 | `METAL_TRACE_MAX_DISK_MB` | Size limit of the runs folder, in MiB. After each recording the oldest `.trace` goes first, then `.chrome-trace`, then per-frame and memory tables; summaries and `baselines.json` never. [Retention](../../guides/data-and-lifecycle/retention.md) |
 | `KEEP_RUNS` | Keeps only the newest N recordings. It never removes a `.trace`, and `baselines.json` is never removed. [Retention](../../guides/data-and-lifecycle/retention.md) |

@@ -663,3 +663,62 @@ def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
                    for line in lines), (item, lines)
     assert any(c["name"].startswith("disk") and c["status"] == "missing" for c in report["checks"]), report
     assert str(tmp_path) not in result["content"][0]["text"], "a report is shared: it names no path"
+    assert report["update"]["status"] == "off", report  # the tests turn the PyPI read off (support.py)
+    assert any(line.startswith("off      version") for line in lines), lines
+
+
+def test_update_notice_says_when_pypi_has_a_newer_release_and_never_installs():
+    """update_notice compares the running version with PyPI's newest release: newer says so with the manual fix, equal
+    or older is ok, an unreadable or odd version is unknown, and METAL_TRACE_NO_UPDATE_CHECK=1 never asks PyPI."""
+    def answer(value):
+        def fetch():
+            if isinstance(value, Exception):
+                raise value
+            return value
+        return fetch
+
+    on = {}
+    cases = [  # (current, environ, PyPI answer, status, latest)
+        ("0.34.1", on, answer("0.35.0"), "available", "0.35.0"),
+        ("0.9.9", on, answer("0.10.0"), "available", "0.10.0"),  # by number, not as text
+        ("0.35.0", on, answer("0.35.0"), "ok", "0.35.0"),
+        ("0.36.0", on, answer("0.35.0"), "ok", "0.35.0"),  # a build ahead of PyPI
+        ("0.35.0", on, answer(OSError("offline")), "unknown", None),
+        ("0.35.0", on, answer(ValueError("bad JSON")), "unknown", None),
+        ("0.35.0", on, answer("1.0.0rc1"), "unknown", None),
+        ("0.35.0", on, answer(None), "unknown", None),
+        (None, on, answer("0.35.0"), "unknown", None),  # the version was never configured
+        ("0.34.1", {"METAL_TRACE_NO_UPDATE_CHECK": "1"}, answer(AssertionError("PyPI was asked")), "off", None),
+    ]
+    for current, environ, fetch, status, latest in cases:
+        notice = preflight.update_notice(current, environ=environ, fetch=fetch)
+        assert notice["status"] == status and notice.get("latest") == latest and notice["current"] == current, notice
+        assert ("solution" in notice) == (status in ("available", "unknown")), notice
+        if status == "available":
+            assert latest in notice["solution"] and "by hand" in notice["solution"], notice
+
+
+def test_latest_on_pypi_reads_info_version_and_refuses_any_other_shape():
+    """latest_on_pypi returns PyPI's info.version and raises ValueError for an answer without it as text."""
+    import io
+    import json
+
+    saved = preflight.urllib.request.urlopen
+    try:
+        for body, expected in [
+            (json.dumps({"info": {"version": "0.35.0"}, "releases": {}}), "0.35.0"),
+            (json.dumps({"info": {"version": 35}}), ValueError),
+            (json.dumps({"info": None}), ValueError),
+            (json.dumps(["0.35.0"]), ValueError),
+            ("not json", ValueError),
+        ]:
+            preflight.urllib.request.urlopen = lambda url, timeout, body=body: io.BytesIO(body.encode())
+            if expected is ValueError:
+                try:
+                    preflight.latest_on_pypi()
+                except ValueError:
+                    continue
+                raise AssertionError(f"no ValueError for {body}")
+            assert preflight.latest_on_pypi() == expected
+    finally:
+        preflight.urllib.request.urlopen = saved

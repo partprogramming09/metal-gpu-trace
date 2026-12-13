@@ -633,11 +633,11 @@
     },
     {
      "annotations": {
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true,
       "title": "Check the recording setup"
      },
-     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "description": "Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`.",
      "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1274,7 +1274,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoder use"
      },
-     "description": "Says whether a saved recording splits its GPU work into too many short encoders (as DXMT, Mullion or MoltenVK\ndo), with encoders and command buffers per frame, short-encoder share, top labels and idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: one GPU submission ran over 1 s with no frame (`stuck`).\n`suggested_actions` says what to call next.",
+     "description": "Says whether a saved recording splits GPU work into too many short encoders (as DXMT, Mullion or MoltenVK do):\nencoders and command buffers per frame, short-encoder share, top labels, idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: a submission ran over 1 s with no frame (`stuck`). `suggested_actions` says what's next.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -2966,11 +2966,11 @@
     },
     {
      "annotations": {
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true,
       "title": "Check the recording setup"
      },
-     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "description": "Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`.",
      "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -3607,7 +3607,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoder use"
      },
-     "description": "Says whether a saved recording splits its GPU work into too many short encoders (as DXMT, Mullion or MoltenVK\ndo), with encoders and command buffers per frame, short-encoder share, top labels and idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: one GPU submission ran over 1 s with no frame (`stuck`).\n`suggested_actions` says what to call next.",
+     "description": "Says whether a saved recording splits GPU work into too many short encoders (as DXMT, Mullion or MoltenVK do):\nencoders and command buffers per frame, short-encoder share, top labels, idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: a submission ran over 1 s with no frame (`stuck`). `suggested_actions` says what's next.",
      "inputSchema": {
       "properties": {
        "fields": {
