@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `screenshots_check` accepts `reference` (a PNG or folder of PNGs to compare against by file name), `min_ssim` (0–1 threshold to flag a pair as `changed` when `ssim_sampled` or `worst_ssim` falls below it) and `save_diff` (writes each pair's FLIP error map PNG under `METAL_TRACE_OUT` when available). Always computes standard-library windowed SSIM on sampled luminance (`ssim_sampled`, `worst_ssim`, `changed_share`, `worst_rect`, `unmatched`); adds NVIDIA FLIP (`flip_mean`) when the optional `[visual]` extra is installed (`pip install metal-gpu-trace[visual]`: `numpy` ~22 MB + `flip-evaluator` ~0.4 MB, prebuilt wheels for Python 3.8–3.13 only; base install keeps zero dependencies).
+
 ## 0.37.1 — 2026-12-13
 
 (Tool descriptions an agent can choose from: each of the 15 tools says which neighbour to use instead, every `action` with its defaults and limits, how it fails and what it returns. Proof: [docs/evidence/v0.37.1.md](docs/evidence/v0.37.1.md).)

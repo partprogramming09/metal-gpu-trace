@@ -1537,11 +1537,13 @@
     },
     {
      "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true,
+      "readOnlyHint": false,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or\nMETAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,\nand wine_log_census when a Wine program fails to draw. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
+     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -1562,9 +1564,21 @@
         "maxItems": 8,
         "type": "array"
        },
+       "min_ssim": {
+        "description": "0-1: a pair with an SSIM under it is changed",
+        "type": "number"
+       },
        "path": {
-        "description": "a PNG, or a folder of PNGs (in a readable folder), 100 at most",
+        "description": "a PNG or a folder of PNGs (in a readable folder)",
         "type": "string"
+       },
+       "reference": {
+        "description": "PNG or folder to compare by file name",
+        "type": "string"
+       },
+       "save_diff": {
+        "description": "save FLIP maps under METAL_TRACE_OUT",
+        "type": "boolean"
        },
        "sequence": {
         "description": "true: the PNGs, in name order, are frames of one run; adds frozen and flicker",
@@ -3443,11 +3457,13 @@
     },
     {
      "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true,
+      "readOnlyHint": false,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or\nMETAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,\nand wine_log_census when a Wine program fails to draw. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
+     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -3468,9 +3484,21 @@
         "maxItems": 8,
         "type": "array"
        },
+       "min_ssim": {
+        "description": "0-1: a pair with an SSIM under it is changed",
+        "type": "number"
+       },
        "path": {
-        "description": "a PNG, or a folder of PNGs (in a readable folder), 100 at most",
+        "description": "a PNG or a folder of PNGs (in a readable folder)",
         "type": "string"
+       },
+       "reference": {
+        "description": "PNG or folder to compare by file name",
+        "type": "string"
+       },
+       "save_diff": {
+        "description": "save FLIP maps under METAL_TRACE_OUT",
+        "type": "boolean"
        },
        "sequence": {
         "description": "true: the PNGs, in name order, are frames of one run; adds frozen and flicker",

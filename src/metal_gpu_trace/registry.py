@@ -280,11 +280,15 @@ BRANCHES = {
     "capture_records": (traces.tool_capture_records, schema({"capture": CAPTURE, **PAGE}, ["capture"]),
                         hints("Read a capture's records")),
     "screenshots_check": (screenshots.tool_screenshots_check, schema(
-        {"path": {**S, "description": "a PNG, or a folder of PNGs (in a readable folder), 100 at most"},
+        {"path": {**S, "description": "a PNG or a folder of PNGs (in a readable folder)"},
          "sequence": {"type": "boolean", "description": "true: the PNGs, in name order, are frames of one run; adds frozen and flicker"},
          "ignore_rects": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "maxItems": 8,
-                          "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"}}, ["path"]),
-                          hints("Flag black, flat, frozen or flickering screenshots")),
+                          "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
+         "reference": {**S, "description": "PNG or folder to compare by file name"},
+         "save_diff": {"type": "boolean", "description": "save FLIP maps under METAL_TRACE_OUT"},
+         "min_ssim": {"type": "number", "description": "0-1: a pair with an SSIM under it is changed"}},
+        ["path"]),
+                          hints("Flag black, flat, frozen or flickering screenshots", destructive=False, idempotent=True)),
     "wine_log_census": (winelog.tool_wine_log_census, schema(
         {"path": {**S, "description": "a Wine debug log, or a folder of logs (in a readable folder), 50 at most"},
          "top": {**I, "description": "messages to list, 1 to 100, default 15"}}, ["path"]),
