@@ -133,7 +133,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
+        "description": "launch: seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
@@ -209,7 +209,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "(record) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
         "type": "number"
        },
        "count": {
@@ -275,7 +275,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them; perf_check applies the same cut",
+        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {
@@ -317,7 +317,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -342,7 +342,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "(sweep, ab) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
         "type": "number"
        },
        "counters": {
@@ -364,6 +364,10 @@
        "env_b": {
         "description": "(ab) NAME=VALUE pairs for side B, the change under test (empty: none)",
         "type": "string"
+       },
+       "equivalence_pct": {
+        "description": "(ab) % band within which B counts as equal to A (TOST over paired rounds), 0.5-50, default 3",
+        "type": "number"
        },
        "example": {
         "description": "as perf_record's example",
@@ -421,7 +425,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(sweep, ab) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(sweep, ab) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -606,7 +610,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(history) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(history) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -756,7 +760,7 @@
         "type": "integer"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        }
       },
@@ -803,6 +807,12 @@
          },
          "metrics": {
           "type": "object"
+         },
+         "mismatch": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
          },
          "noisy_environment": {
           "type": "object"
@@ -920,7 +930,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(budgets) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(budgets) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "stutter_rate_pct_max": {
@@ -2061,7 +2071,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
+        "description": "launch: seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
@@ -2137,7 +2147,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "(record) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
         "type": "number"
        },
        "count": {
@@ -2203,7 +2213,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them; perf_check applies the same cut",
+        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {
@@ -2245,7 +2255,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2270,7 +2280,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "(sweep, ab) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
         "type": "number"
        },
        "counters": {
@@ -2292,6 +2302,10 @@
        "env_b": {
         "description": "(ab) NAME=VALUE pairs for side B, the change under test (empty: none)",
         "type": "string"
+       },
+       "equivalence_pct": {
+        "description": "(ab) % band within which B counts as equal to A (TOST over paired rounds), 0.5-50, default 3",
+        "type": "number"
        },
        "example": {
         "description": "as perf_record's example",
@@ -2349,7 +2363,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(sweep, ab) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(sweep, ab) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -2534,7 +2548,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(history) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(history) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -2684,7 +2698,7 @@
         "type": "integer"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        }
       },
@@ -2731,6 +2745,12 @@
          },
          "metrics": {
           "type": "object"
+         },
+         "mismatch": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
          },
          "noisy_environment": {
           "type": "object"
@@ -2848,7 +2868,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(budgets) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(budgets) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them",
         "type": "number"
        },
        "stutter_rate_pct_max": {

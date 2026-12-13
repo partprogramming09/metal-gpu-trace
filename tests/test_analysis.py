@@ -2054,3 +2054,86 @@ def test_diagnose_gpu_stuck_no_present(tmp_path):
                            for a in got["suggested_actions"]), got["suggested_actions"]
     finally:
         config.OUT = saved
+
+
+def test_perf_compare_mismatch_flags_setup_differences(tmp_path):
+    """perf_compare reports mismatch when API, layer or present mode differ on the same platform, puts a setup-mismatch
+    action first, skips unknown sides, and omits mismatch when comparing Windows against Metal (measure handles that)."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        def win_summary(runtime, present_mode="Hardware: Independent Flip"):
+            return {
+                "device": {"platform": "Windows"},
+                "gpu": {"frames": 300, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 8.0, "p95": 10.0},
+                        "frame_interval_ms": {"p95": 17.0}},
+                "graphics_api": {"runtime": runtime, "translation_layer": "none"},
+                "presentmon": {"present_mode_share": {present_mode: 1.0}},
+            }
+        metal_summary = {
+            "device": {"platform": "macOS"},
+            "gpu": {"frames": 300, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 8.0, "p95": 10.0},
+                    "frame_interval_ms": {"p95": 17.0}},
+            "encoders": {"per_frame": {"p50": 2}, "command_buffers_per_frame": {"p50": 1}, "short_share": {"25": 0.0}},
+        }
+        for name, data in (
+            ("w_d3d11", win_summary("d3d11")),
+            ("w_d3d12", win_summary("d3d12")),
+            ("w_unknown", win_summary("unknown")),
+            ("m_run", metal_summary),
+        ):
+            (tmp_path / f"{name}.json").write_text(json.dumps(data))
+
+        diff = analysis.tool_perf_compare("w_d3d11", "w_d3d12")
+        assert diff["mismatch"] == [{"field": "api.runtime", "a": "d3d11", "b": "d3d12"}], diff
+        first = diff["suggested_actions"][0]
+        assert first["tool"] == "perf_record" and "api.runtime" in first["reason"] and "two setups" in first["reason"], first
+
+        unk = analysis.tool_perf_compare("w_d3d11", "w_unknown")
+        assert "mismatch" not in unk, unk
+
+        cross = analysis.tool_perf_compare("w_d3d11", "m_run")
+        assert "measure" in cross and "mismatch" not in cross, cross
+    finally:
+        config.OUT = saved
+
+
+def test_ab_report_equivalence_and_recommended_rounds(tmp_path):
+    """ab_report computes TOST equivalence and recommended_rounds over paired A/B rounds, and tool_perf_ab validates
+    equivalence_pct."""
+    from metal_gpu_trace import config, experiments, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        cases = [
+            # (label, a_vals, b_vals, want_equiv, want_reason)
+            ("eq", [100.0, 100.0, 100.0, 100.0, 100.0, 100.0], [100.5, 99.5, 100.2, 99.8, 100.1, 99.9], True, None),
+            ("few", [100.0, 100.0], [100.5, 99.5], None, "too_few_rounds"),
+            ("diff", [100.0, 100.0, 100.0, 100.0, 100.0, 100.0], [110.0, 110.0, 110.0, 110.0, 110.0, 110.0], False, None),
+        ]
+        for tag, a_vals, b_vals, want_equiv, want_reason in cases:
+            runs = {"a": [], "b": []}
+            for side, vals in (("a", a_vals), ("b", b_vals)):
+                for i, v in enumerate(vals):
+                    name = f"{tag}-{side}{i}"
+                    (tmp_path / f"{name}.json").write_text(json.dumps({"gpu": {"frames": 300, "fps_estimate": v}}))
+                    runs[side].append(name)
+            fps = experiments.ab_report(tag, "", "X=1", runs)["metrics"]["fps_estimate"]
+            eq = fps["equivalence"]
+            assert eq["bound_pct"] == 3 and eq["equivalent"] is want_equiv, (tag, eq)
+            if want_reason is None:
+                assert "reason" not in eq and eq["ci90_pct"] is not None, (tag, eq)
+            else:
+                assert eq["reason"] == want_reason and eq["ci90_pct"] is None, (tag, eq)
+
+        noisy = experiments.recommended_rounds([100.0, 100.0, 100.0, 100.0], [102.0, 98.0, 101.5, 98.5], 3)
+        assert isinstance(noisy, int) and noisy >= 1, noisy
+        assert experiments.recommended_rounds([100.0, 100.0, 100.0], [100.0, 100.0, 100.0], 3) == 2
+
+        for bad in (0, 100):
+            try:
+                experiments.tool_perf_ab("t", "", "X=1", equivalence_pct=bad)
+                raise AssertionError(f"expected ToolError for {bad}")
+            except paths.ToolError as e:
+                assert str(e) == "equivalence_pct is a number from 0.5 to 50", e
+    finally:
+        config.OUT = saved
