@@ -134,11 +134,9 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.38.0 compares screenshots; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.38.1 publishes test programs that save screenshots; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ✨ **Compare screenshots with a reference.** `screenshots_check` takes `reference` and says, per screenshot, how much it differs (SSIM, and FLIP with the optional `[visual]` extra); `min_ssim` flags the ones that changed. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.38.0.md#screenshots-compared-with-a-reference)
-- 🧪 **The same frames on every run.** `perf_record` with `screenshots` asks a patched bgfx workload to save chosen frames at a fixed time step into `<run>.shots/`; the published workload binaries do not have the patch yet. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.38.0.md#deterministic-screenshots-while-recording)
-- 🛠️ **Windows prune clears screenshot folders.** Pruning old runs on Windows now removes each run's `<run>.shots/` folder. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.38.0.md#windows-prune-removes-screenshot-folders)
+- 🛠️ **Screenshots from the published test programs.** `drawstress` and `bgfx-examples` now download from `workloads-9`, built with the screenshots patch, so `perf_record` with `screenshots` saves the same PNGs on every run without building bgfx yourself. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.38.1.md#screenshots-from-the-published-test-programs)
 
 ## For developers
 
@@ -180,7 +178,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.38.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.38.1`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
