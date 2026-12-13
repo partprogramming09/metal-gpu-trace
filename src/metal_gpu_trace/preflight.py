@@ -239,7 +239,11 @@ def recording_running(alive=None):
 
 
 def tool_perf_doctor():
-    """Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`."""
+    """Checks whether this machine can record now, and changes nothing: Python, the recorder, free disk in the temporary
+    and runs folders, the screen lock and the GPU's load. Each entry of `checks` has a status; a failed one names its
+    fix in `solution`, and `fatal` says whether it blocks a recording. `update` says whether PyPI has a newer release
+    (it reads PyPI, never installs). Use it before the first perf_record or when one is refused; for the active project
+    use project_info, for the Apple GPU family gpu_family."""
     report = environment_report(wine=os.environ.get("METAL_TRACE_WINE") or None, seconds=30)
     report["update"] = update_notice(config.VERSION)
     return report

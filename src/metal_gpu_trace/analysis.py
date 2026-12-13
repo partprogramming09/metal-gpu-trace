@@ -118,11 +118,12 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
 
 @reads_recordings
 def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
-    """Compares two saved recordings, a the reference and b the run after a change: headline numbers (FPS, GPU ms, frame
-    pacing, memory), then the GPU work: encoders and command buffers per frame, share of short encoders, idle time, and
-    each encoder label's change, largest first. `layer` says whether both ran on the same translation layer; `measure`
-    marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are flagged. `screen`,
-    `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next."""
+    """Compares two saved recordings, read-only: `a` is the reference and `b` the run after a change. Headline numbers
+    (FPS, GPU ms, frame pacing, memory), then the GPU work: encoders and command buffers per frame, share of short
+    encoders, idle time, and each encoder label's change, largest first. `layer` says whether both ran on the same
+    translation layer; `measure` marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are
+    flagged. `screen`, `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next.
+    For three or more runs use perf_matrix."""
     a, b = resolve_run(a), resolve_run(b)
     sa, sb = (steady_summary(r, skip_s) for r in (a, b))
     result = compare_summaries(sa, sb, a, b, short_us)

@@ -129,8 +129,9 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
                   "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier"},
          "fingerprint_paths": FILES}
 
-# the experiment tools take perf_record's arguments: the full text is in perf_record, the same list holds it
-SAME = {k: {t: v[t] for t in ("type", "enum") if t in v} for k, v in RECORD_PROPS.items() if k != "fingerprint_paths"}
+# the experiment tools take perf_record's arguments: the full text is in perf_record, so each one says where it is
+SAME = {k: {**{t: v[t] for t in ("type", "enum") if t in v}, "description": f"as perf_record's {k}"}
+        for k, v in RECORD_PROPS.items() if k != "fingerprint_paths"}
 
 SKIP = "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them"
 COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled"}
@@ -140,7 +141,7 @@ TOOLS = {
     "perf_record": (recording.tool_perf_record, schema(RECORD_PROPS, ["label"]), hints("Record a program", destructive=True)),
     "perf_baseline_record": (experiments.tool_perf_baseline_record, schema(
         {"name": NAME,
-         "count": {**I, "description": "equal recordings to make, default 3"},
+         "count": {**I, "description": "equal recordings to make, 1 to 10, default 3"},
          "cooldown_s": COOLDOWN,
                   "skip_s": {"type": "number", "description": SKIP + "; perf_check applies the same cut"},
          **{k: v for k, v in SAME.items() if k != "label"}}, ["name"]),

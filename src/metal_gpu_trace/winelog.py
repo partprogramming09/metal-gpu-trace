@@ -111,8 +111,10 @@ def files_of(path):
 
 
 def tool_wine_log_census(path, top=15):
-    """Counts what a Wine debug log says is missing or wrong, by level, channel and message (numbers, paths and quoted
-    text removed so repeats group), plus HRESULTs and the longest silence between +timestamp lines. No raw line leaves."""
+    """Counts what a Wine debug log (or a folder of them) says is missing or wrong, read-only: by level, channel and
+    message (numbers, paths and quoted text removed so repeats group), plus HRESULTs and the longest silence between
+    +timestamp lines. No raw line leaves. Use it when a program fails or renders wrong under Wine; for GPU timing use
+    perf_diagnose."""
     if not isinstance(top, int) or isinstance(top, bool) or not 1 <= top <= MAX_TOP:
         raise paths.ToolError(f"top is a whole number from 1 to {MAX_TOP}")
     files = files_of(path)
