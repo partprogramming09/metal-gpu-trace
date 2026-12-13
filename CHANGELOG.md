@@ -9,6 +9,8 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - ✨ `perf_compare` now returns `mismatch` when two same-platform runs differ in graphics API (`api.runtime`, `api.translation_layer`), `layer_kind` or dominant `present_mode`, and prepends a setup-mismatch note to `suggested_actions`.
 - ✨ `perf_experiment` (`action=ab`) now returns `equivalence` (paired TOST within `equivalence_pct`, default 3 %, range 0.5–50) and `recommended_rounds` (rounds for 80 % power at zero true difference) per metric.
+- ✨ Program events (`METAL_TRACE_APP_EVENTS`, CSV `unix_ms,kind,label`) are read into `app_events` and attached (up to 5 per hitch) to matching entries in `hitches.worst` using `started_unix_ms`.
+- ✨ Per-process disk read sampling (`disk_io.py`, `<run>.disk.csv`, `process_disk_read_mib_s`) attributes hitches with ≥ 50 MiB/s mean disk reads to `disk_read` (with `disk_read_mib_s` on each hitch) instead of `cpu_or_wait`.
 
 ### Fixed
 

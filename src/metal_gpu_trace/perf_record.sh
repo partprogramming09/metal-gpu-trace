@@ -67,7 +67,7 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${finder:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${finder:-} 2>/dev/null || true
   rm -rf $lock
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
@@ -150,6 +150,8 @@ agx_sample() {
   done
 ) &
 sampler=$!
+"$py" -I $here/disk_io.py $out/$name.disk.csv $seconds $exe ${pid:-} &
+disk_sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
 extra=()
 for pair in ${=PERF_ENV:-}; do extra+=(--env $pair); done
@@ -170,6 +172,8 @@ elif (( validate && dyld )); then
   # /bin/sh is protected by SIP and drops DYLD_* variables before the program starts
   echo "validation messages are not kept: a DYLD_ variable would not reach the program through the shell that collects them" >&2
 fi
+zmodload zsh/datetime zsh/mathfunc
+print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     --attach $pid || true
@@ -186,7 +190,7 @@ else
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
 fi
-kill $sampler ${finder:-} 2>/dev/null || true
+kill $sampler ${disk_sampler:-} ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
 
 report=(--label $name --out $out)

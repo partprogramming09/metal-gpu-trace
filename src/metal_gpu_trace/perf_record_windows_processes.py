@@ -89,6 +89,38 @@ def get_process_rss_kib(pid):
     return 0
 
 
+class IO_COUNTERS(ctypes.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_uint64),
+        ("WriteOperationCount", ctypes.c_uint64),
+        ("OtherOperationCount", ctypes.c_uint64),
+        ("ReadTransferCount", ctypes.c_uint64),
+        ("WriteTransferCount", ctypes.c_uint64),
+        ("OtherTransferCount", ctypes.c_uint64),
+    ]
+
+
+def get_process_read_bytes(pid):
+    """Returns cumulative bytes read by process `pid` via GetProcessIoCounters, or None on error."""
+    if pid <= 0:
+        return None
+    kernel32 = ctypes.windll.kernel32
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        handle = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        counters = IO_COUNTERS()
+        if kernel32.GetProcessIoCounters(handle, ctypes.byref(counters)):
+            return int(counters.ReadTransferCount)
+    except Exception:
+        pass
+    finally:
+        kernel32.CloseHandle(handle)
+    return None
+
+
 def find_attached_process(target):
     """Finds a running process by numerical PID or executable name substring.
 

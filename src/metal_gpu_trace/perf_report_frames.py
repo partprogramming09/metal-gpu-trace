@@ -90,14 +90,19 @@ def frame_pacing(gaps, totals):
     return out
 
 
-def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=()):
+DISK_READ_MIB_S = 50.0  # mean disk read rate in MiB/s around a hitch that attributes it to disk_read
+
+
+def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=()):
     """Names a cause for each frame whose interval exceeds 1.5 median intervals and STUTTER_FLOOR_MS, by what the trace shows in the
     interval before it: the graphics compiler running (shader_compile), a thermal state other than Nominal (thermal),
-    Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy) or none of
-    these (cpu_or_wait). `frames`, `starts` (ms) and `totals` (GPU ms) go in frame order; `compiler` and `thermal`
-    hold (start ms, end ms) spans and `memory` (ms, bytes) samples, sorted. `cpu` holds (ms, percent) samples of the
-    process's CPU use; each hitch then carries `cpu_pct`, their mean over the interval before it (None with no sample):
-    high means the program was busy, low that it waited. The 20 longest hitches are listed."""
+    Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy), the process
+    reading at least DISK_READ_MIB_S MiB/s from disk (disk_read) or none of these (cpu_or_wait). `frames`, `starts` (ms)
+    and `totals` (GPU ms) go in frame order; `compiler` and `thermal` hold (start ms, end ms) spans and `memory`
+    (ms, bytes) samples, sorted. `cpu` holds (ms, percent) samples of the process's CPU use; each hitch then carries
+    `cpu_pct`, their mean over the interval before it (None with no sample): high means the program was busy, low that
+    it waited. `disk` holds (ms, MiB/s) samples of the process's disk reads; each hitch then carries `disk_read_mib_s`,
+    their mean over (lo - 1000, hi + 1000] (None with no sample). The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
         return {"count": 0, "per_minute": None, "causes": {}, "worst": []}
@@ -108,6 +113,11 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
         lo, hi = starts[i - 1], starts[i]
         before = [size for t, size in memory if t <= lo][-1:] or [None]
         after = [size for t, size in memory if t <= hi][-1:] or [None]
+        disk_mean = None
+        if disk:
+            disk_in = [rate for t, rate in disk if lo - 1000 < t <= hi + 1000]
+            if disk_in:
+                disk_mean = statistics.fmean(disk_in)
         if any(a < hi and b > lo for a, b in compiler):
             cause = "shader_compile"
         elif any(a < hi and b > lo for a, b in thermal):
@@ -116,6 +126,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             cause = "memory_growth"
         elif totals[i - 1] >= 0.8 * gap:
             cause = "gpu_heavy"
+        elif disk_mean is not None and disk_mean >= DISK_READ_MIB_S:
+            cause = "disk_read"
         else:
             cause = "cpu_or_wait"
         causes[cause] += 1
@@ -123,6 +135,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
         if cpu:
             inside = [pct for t, pct in cpu if lo < t <= hi]
             entry["cpu_pct"] = round(statistics.fmean(inside), 1) if inside else None
+        if disk:
+            entry["disk_read_mib_s"] = round(disk_mean, 1) if disk_mean is not None else None
         found.append(entry)
     minutes = (starts[-1] - starts[0]) / 60000
     return {"count": len(found), "per_minute": round(len(found) / minutes, 2) if minutes > 0 else None,

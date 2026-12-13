@@ -19,7 +19,7 @@ import time
 
 if __package__ in (None, ""):  # run by path: make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import metrics, paths, perf_record_windows_presentmon, perf_record_windows_processes  # noqa: E402
+from metal_gpu_trace import disk_io, metrics, paths, perf_record_windows_presentmon, perf_record_windows_processes  # noqa: E402
 from metal_gpu_trace import perf_record_windows_system, tables  # noqa: E402
 
 # the numbers shared with perf_report live in metrics, so Mac and Windows summaries keep one schema
@@ -371,9 +371,11 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
         gpu_thread = threading.Thread(target=sample_gpu_engines, args=(gpu_stop, gpu_samples), daemon=True)
         gpu_thread.start()
 
+        started_unix_ms = int(time.time() * 1000)
         start_mono = time.monotonic()
         t = 0
         rss_samples = []
+        disk_samples = []
         timed_out = was_cancelled = False
 
         while t <= seconds:
@@ -389,6 +391,9 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
                 modules = loaded_graphics_modules(pid)
             rss_kib = get_process_rss_kib(pid)
             rss_samples.append(rss_kib)
+            disk_bytes = disk_io.read_bytes(pid)
+            if disk_bytes is not None:
+                disk_samples.append((t, disk_bytes))
             with open(rss_csv_path, "a", newline="", encoding="utf-8") as f_rss:
                 f_rss.write(f"{t},{rss_kib}\n")
 
@@ -588,11 +593,14 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
 
         rss_mib = [k / 1024.0 for k in rss_samples if k > 0]
         process_rss_mib = stats(rss_mib) if rss_mib else {"count": 0}
+        disk_rates = disk_io.rates(disk_samples)
+        process_disk_read_mib_s = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
 
         summary = {
             "schema_version": metrics.SCHEMA_VERSION,
             "label": label,
             "trace": f"{name}.trace",
+            "started_unix_ms": started_unix_ms,
             "process": {
                 "name": proc_name,
                 "pid": pid,
@@ -612,6 +620,7 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
             "gpu_idle": idle_stats,
             "metal_memory_mib": {"samples": 0},
             "process_rss_mib": process_rss_mib,
+            "process_disk_read_mib_s": process_disk_read_mib_s,
             "layer": (
                 {"unknown": "an attached process's Wine and prefix are not known", "program_env": program_env}
                 if is_attach

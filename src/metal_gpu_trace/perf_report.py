@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, metrics, paths, perf_report_frames, perf_report_host, tabledb, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -665,6 +665,20 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             with open(rss_csv) as f:
                 rss = [int(r["rss_kib"]) / 1024 for r in csv.DictReader(f) if r["rss_kib"].isdigit()]
             summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
+        t0_path = trace.with_suffix(".t0")
+        if t0_path.is_file():
+            t0_text = t0_path.read_text(encoding="utf-8", errors="replace").strip()
+            if t0_text.isascii() and t0_text.isdigit():
+                summary["started_unix_ms"] = int(t0_text)
+        disk_rates = []
+        disk_csv = trace.with_suffix(".disk.csv")
+        if disk_csv.is_file():
+            with open(disk_csv) as f:
+                disk_rows = [(int(r["time_s"]), int(r["read_bytes"]))
+                             for r in csv.DictReader(f)
+                             if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
+            disk_rates = disk_io.rates(disk_rows)
+            summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
         activity = agx_summary(trace.with_suffix(".agx.csv"))
         if activity:
             summary["gpu_activity"] = activity
@@ -744,7 +758,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "thermal_state_share" in summary and "throttling_analysis" in pacing:
             pacing["throttling_analysis"]["thermal_throttling_detected"] = bool(thermal)
         summary["gpu"].update(pacing)
-        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu))
+        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates)
         if counter_series and counter_series["bins"]:
             attach_limiters(summary["hitches"]["worst"], counter_series)
         if writer is not None:
