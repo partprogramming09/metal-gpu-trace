@@ -7,6 +7,8 @@ import sys
 
 
 PACKAGE_DIR = pathlib.Path(__file__).resolve().parent
+# the running version, set by metal_trace_mcp (where it lives) at import; None in a test that skips that module
+VERSION = None
 
 def reload(environ=None):
     """Reads METAL_TRACE_OUT and METAL_TRACE_READ again (from `environ`, os.environ by default) and recomputes OUT,

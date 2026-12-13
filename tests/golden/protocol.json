@@ -633,11 +633,11 @@
     },
     {
      "annotations": {
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true,
       "title": "Check the recording setup"
      },
-     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "description": "Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`.",
      "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -2966,11 +2966,11 @@
     },
     {
      "annotations": {
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true,
       "title": "Check the recording setup"
      },
-     "description": "Says what a recording needs here and what is missing, with its fix: what `doctor` prints.",
+     "description": "Says what a recording needs here, what is missing with its fix, and if PyPI has a newer version: as `doctor`.",
      "inputSchema": {
       "additionalProperties": false,
       "properties": {
