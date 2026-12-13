@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
@@ -670,3 +671,50 @@ def test_dwm_combat_stutter_simulation(tmp_path):
     assert pacing["fps_01pct_low"] <= pacing["fps_1pct_low"]
     assert pacing["stutter_rate_pct"] > 5.0
     assert pacing["frame_jitter_ms"] > 3.0
+
+
+def test_clean_runs_removes_old_shots_dir(tmp_path):
+    """Pruning old runs removes their .shots folder while keeping the newest run's .shots folder."""
+    old_json = tmp_path / "run_old.json"
+    new_json = tmp_path / "run_new.json"
+    old_json.write_text("{}", encoding="utf-8")
+    new_json.write_text("{}", encoding="utf-8")
+    os.utime(old_json, (1000, 1000))
+    os.utime(new_json, (2000, 2000))
+    old_shots = tmp_path / "run_old.shots"
+    new_shots = tmp_path / "run_new.shots"
+    old_shots.mkdir()
+    new_shots.mkdir()
+    (old_shots / "frame-1.png").write_bytes(b"old")
+    (new_shots / "frame-1.png").write_bytes(b"new")
+
+    prw.clean_runs(tmp_path, keep_runs=1)
+
+    assert not old_json.exists()
+    assert not old_shots.exists()
+    assert new_json.exists()
+    assert (new_shots / "frame-1.png").read_bytes() == b"new"
+
+
+def test_record_run_screenshots_windows(tmp_path, monkeypatch):
+    """record_run with shots on Windows moves saved PNGs into <stem>.shots/, reports missing frames and cleans temp dirs."""
+    monkeypatch.setattr(config, "OUT", tmp_path)
+    monkeypatch.setattr(config, "LOCK", tmp_path / ".recording")
+    before_tmp = set(pathlib.Path(tempfile.gettempdir()).glob("shots-*"))
+    program = [
+        sys.executable, "-c",
+        "import os, pathlib, time; "
+        "open(os.environ['DRAWSTRESS_LOG'], 'w').write('dim 1 draws 1 frame_us 16666 frames 120\\n'); "
+        "pathlib.Path(os.environ['BGFX_SHOT_DIR'], 'frame-3.png').write_bytes(b'fake-png'); "
+        "time.sleep(1)",
+    ]
+
+    summary = recording.record_run("test_shots", 1, "native", "-", tmp_path, program, shots=[3, 5])
+
+    json_paths = list(tmp_path.glob("test_shots*.json"))
+    assert len(json_paths) == 1, json_paths
+    stem = json_paths[0].stem
+    assert (tmp_path / f"{stem}.shots" / "frame-3.png").read_bytes() == b"fake-png"
+    assert summary["screenshots"] == {"dir": f"{stem}.shots", "frames": [3], "missing": [5]}
+    assert set(pathlib.Path(tempfile.gettempdir()).glob("shots-*")) == before_tmp
+    assert not list(tmp_path.glob("shots-*"))

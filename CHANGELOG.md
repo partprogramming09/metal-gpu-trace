@@ -10,6 +10,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - 📸 `perf_record` accepts `screenshots` (1 to 8 positive frame numbers) for patched bgfx workloads (`drawstress` and `bgfx-examples` `16-shadowmaps`, `21-deferred`, `48-drawindirect`): sets `BGFX_FIXED_DT`, `BGFX_SHOT_FRAMES` and `BGFX_SHOT_DIR`, saves PNGs to `<run>.shots/`, records the saved and missing frames in the summary's `screenshots` (no folder when the program saved none), deletes `.shots/` with `perf_runs_delete`, and adds a `screenshots_check` step to the `compare-layer` prompt.
 - ✨ `screenshots_check` accepts `reference` (a PNG or folder of PNGs to compare against by file name), `min_ssim` (0–1 threshold to flag a pair as `changed` when `ssim_sampled` or `worst_ssim` falls below it) and `save_diff` (writes each pair's FLIP error map PNG under `METAL_TRACE_OUT` when available). Always computes standard-library windowed SSIM on sampled luminance (`ssim_sampled`, `worst_ssim`, `changed_share`, `worst_rect`, `unmatched`); adds NVIDIA FLIP (`flip_mean`) when the optional `[visual]` extra is installed (`pip install metal-gpu-trace[visual]`: `numpy` ~22 MB + `flip-evaluator` ~0.4 MB, prebuilt wheels for Python 3.8–3.13 only; base install keeps zero dependencies).
 
+### Fixed
+
+- 🧹 On Windows, pruning old runs now removes each run's `<run>.shots/` folder (previously `unlink` failed on directories and left `.shots/` behind).
+
 ## 0.37.1 — 2026-12-13
 
 (Tool descriptions an agent can choose from: each of the 15 tools says which neighbour to use instead, every `action` with its defaults and limits, how it fails and what it returns. Proof: [docs/evidence/v0.37.1.md](docs/evidence/v0.37.1.md).)

@@ -353,3 +353,26 @@ def test_screenshots_check_says_it_can_write():
     from metal_gpu_trace import registry
     hints = registry.TOOLS["screenshots_check"][2]
     assert hints["readOnlyHint"] is False and hints["destructiveHint"] is False, hints
+
+
+def test_reference_can_live_in_metal_trace_read(tmp_path):
+    out_dir = tmp_path / "out"
+    mac_shots = out_dir / "mac.shots"
+    shared_dir = tmp_path / "shared"
+    win_shots = shared_dir / "win.shots"
+    outside_shots = tmp_path / "outside" / "win.shots"
+    for folder in (mac_shots, win_shots, outside_shots):
+        folder.mkdir(parents=True)
+        write(folder, "frame-1.png", png(64, 48, scene(1)))
+    saved_out = config.OUT
+    config.OUT = out_dir
+    try:
+        with Readable(out_dir):
+            config.READ.append(shared_dir.resolve())
+            got = screenshots.tool_screenshots_check(str(mac_shots), reference=str(win_shots))
+            assert got["ok"] is True and got["pairs"][0]["file"] == "frame-1.png", got
+            assert got["pairs"][0]["ssim_sampled"] == 1.0, got
+            msg = raises(lambda: screenshots.tool_screenshots_check(str(mac_shots), reference=str(outside_shots)))
+            assert "METAL_TRACE_READ" in msg, msg
+    finally:
+        config.OUT = saved_out
