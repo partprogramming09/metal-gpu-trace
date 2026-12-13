@@ -293,9 +293,11 @@ def _pair_files(path_files, path_is_dir, ref_files, ref_is_dir):
 
 
 def _save_flip_map(stem, error_map, np):
-    gray = (np.clip(error_map.squeeze(), 0.0, 1.0) * 255.0).astype(np.uint8)
-    height, width = gray.shape
-    rgb = np.repeat(gray[:, :, None], 3, axis=2)
+    # flip_evaluator returns the map already colour-coded (height x width x 3); a single-channel map is spread to RGB.
+    rgb = (np.clip(error_map, 0.0, 1.0) * 255.0).astype(np.uint8)
+    if rgb.ndim == 2:
+        rgb = np.repeat(rgb[:, :, None], 3, axis=2)
+    height, width = rgb.shape[:2]
     rows = [rgb[y].tobytes() for y in range(height)]
     rel = f"diffs/{stem}-flip.png"
     target = config.OUT / "diffs"
@@ -308,7 +310,7 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=No
     """Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's
     PNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. With `reference` (a PNG,
     or a folder whose PNGs pair with `path`'s by file name; pairs must share one size) it also says how far each one is
-    from its reference: `ssim_sampled` (0 to 1, 1 = same), `worst_ssim` and `worst_rect` (the block that changed most,
+    from its reference: `ssim_sampled` (-1 to 1, 1 = same), `worst_ssim` and `worst_rect` (the block that changed most,
     as fractions), `changed_share`, and `flip_mean` when the `[visual]` extra is installed (Python 3.11 to 3.13; else
     `flip` says how to add it). `min_ssim` (0 to 1) makes each pair below it a `changed` finding; without it no pair is
     judged. `ignore_rects` leaves out areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs
