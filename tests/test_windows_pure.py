@@ -129,3 +129,12 @@ def test_presentmon_block_shape_and_kept_out_of_common():
                                 "present_modes": []}) is None
     common = metrics.common_block({"device": {"platform": "Windows"}, "presentmon": block})
     assert "presentmon" not in common and "presentmon-csv" not in str(common)
+
+
+def test_windows_disk_read_stats_from_samples():
+    """Windows summary computes process_disk_read_mib_s from per-second (time_s, read_bytes) samples."""
+    from metal_gpu_trace import disk_io, metrics
+    mib = 2**20
+    rates = disk_io.rates([(0, 0), (1, 80 * mib), (2, 120 * mib)])
+    got = metrics.stats([rate for _, rate in rates])
+    assert got["count"] == 2 and got["mean"] == 60.0 and got["max"] == 80.0, got

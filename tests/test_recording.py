@@ -2141,3 +2141,24 @@ def test_screenshots_catalogue_and_recording(tmp_path):
             assert "spaces" in str(error), error
     finally:
         config.OUT, recording.run_recording = saved_out, saved_run
+
+
+def test_record_run_sets_app_events_env_and_cleans_up(tmp_path):
+    """record_run sets METAL_TRACE_APP_EVENTS in program_env and removes its private folder in finally."""
+    from metal_gpu_trace import app_events, config, recording
+    seen = {}
+
+    def fake_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, **kw):
+        seen["env"] = program_env
+        seen["events_file"] = kw.get("events_file")
+        assert seen["events_file"] is not None and seen["events_file"].parent.is_dir()
+        return {}
+
+    saved = recording.run_recording, config.OUT
+    recording.run_recording, config.OUT = fake_run, tmp_path
+    try:
+        recording.record_run("ev", 1, "native", "-", str(tmp_path), ["prog"])
+    finally:
+        recording.run_recording, config.OUT = saved
+    assert f"{app_events.ENV}={seen['events_file']}" in seen["env"], seen
+    assert not seen["events_file"].parent.exists(), "events folder must be removed after record_run"

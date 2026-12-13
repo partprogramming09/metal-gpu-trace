@@ -1515,3 +1515,22 @@ def test_unattributed():
     for name, items, check in cases:
         got = perf_report.unattributed(items)
         assert check(got), f"{name}: {got}"
+
+
+def test_attribute_hitches_disk_read_and_rates():
+    """attribute_hitches attributes a hitch with >= 50 MiB/s disk reads to disk_read with disk_read_mib_s, leaves
+    low disk reads as cpu_or_wait, omits disk_read_mib_s when disk is empty, and disk_io.rates skips negative deltas."""
+    from metal_gpu_trace import disk_io
+    mib = 2**20
+    assert disk_io.rates([(0, 0), (1, 100 * mib), (2, 50 * mib), (3, 150 * mib)]) == [
+        (1000.0, 100.0), (3000.0, 100.0)
+    ]
+    starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
+    frames = list(range(len(starts)))
+    totals = [4.0] * len(starts)
+    high = perf_report.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 200.0)])
+    assert high["causes"] == {"disk_read": 1} and high["worst"][0]["disk_read_mib_s"] == 200.0, high
+    low = perf_report.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 1.0)])
+    assert low["causes"] == {"cpu_or_wait": 1} and low["worst"][0]["disk_read_mib_s"] == 1.0, low
+    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    assert none["causes"] == {"cpu_or_wait": 1} and "disk_read_mib_s" not in none["worst"][0], none

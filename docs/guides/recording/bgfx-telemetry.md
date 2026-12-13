@@ -76,6 +76,22 @@ perf_sweep name=cubes workload=drawstress api=mtl variable=dim values=[10,20,30]
 columns for each phase. The block says `comparable: false`: what a column means belongs to the program, so compare
 columns between runs of the same program only.
 
+## Program events (`METAL_TRACE_APP_EVENTS`)
+
+To name what the program was doing during a hitch, write a CSV file to the path in `METAL_TRACE_APP_EVENTS` with header
+`unix_ms,kind,label`: wall-clock milliseconds since the Unix epoch (so both sides share one clock, even under Wine), a
+short event kind (`[A-Za-z0-9_.-]{1,32}`), and an optional label (directory prefixes are stripped and labels are cut to
+64 characters; read is capped at 1 MiB and 10 000 rows).
+
+```csv
+unix_ms,kind,label
+1765656001200,load,level_03.pak
+1765656001450,shader_pso,deferred_lit
+```
+
+The summary records `app_events` (`count`, and `kinds`: the 50 most common) and attaches up to 5 matching events (from 1 s before the hitch to
+its end) onto each entry of `hitches.worst`.
+
 **Not reproduced:** the real bgfx run that writes this file was not made for this guide (the shipped examples do not
 write it); `tests/test_app_metrics.py::test_phase_column_groups_the_other_columns_and_a_file_without_it_is_unchanged`
 reads a file of this shape and the C++ above was not compiled.
