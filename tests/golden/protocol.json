@@ -1274,7 +1274,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoder use"
      },
-     "description": "Checks for too many short encoders (DXMT, Mullion, MoltenVK), top labels, idle time (vsync idles too) and\nGPU_STUCK_NO_PRESENT (`stuck`: {channel, busy_s, span_s, attributed}, None fields on recovery only). Returns\n`suggested_actions`.",
+     "description": "Says whether a saved recording splits its GPU work into too many short encoders (as DXMT, Mullion or MoltenVK\ndo), with encoders and command buffers per frame, short-encoder share, top labels and idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: one GPU submission ran over 1 s with no frame (`stuck`).\n`suggested_actions` says what to call next.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -3607,7 +3607,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoder use"
      },
-     "description": "Checks for too many short encoders (DXMT, Mullion, MoltenVK), top labels, idle time (vsync idles too) and\nGPU_STUCK_NO_PRESENT (`stuck`: {channel, busy_s, span_s, attributed}, None fields on recovery only). Returns\n`suggested_actions`.",
+     "description": "Says whether a saved recording splits its GPU work into too many short encoders (as DXMT, Mullion or MoltenVK\ndo), with encoders and command buffers per frame, short-encoder share, top labels and idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: one GPU submission ran over 1 s with no frame (`stuck`).\n`suggested_actions` says what to call next.",
      "inputSchema": {
       "properties": {
        "fields": {

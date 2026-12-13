@@ -527,9 +527,10 @@ def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ra
 
 @reads_recordings
 def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
-    """Checks for too many short encoders (DXMT, Mullion, MoltenVK), top labels, idle time (vsync idles too) and
-    GPU_STUCK_NO_PRESENT (`stuck`: {channel, busy_s, span_s, attributed}, None fields on recovery only). Returns
-    `suggested_actions`."""
+    """Says whether a saved recording splits its GPU work into too many short encoders (as DXMT, Mullion or MoltenVK
+    do), with encoders and command buffers per frame, short-encoder share, top labels and idle time (vsync idles too).
+    GPU_STUCK_NO_PRESENT: one GPU submission ran over 1 s with no frame (`stuck`).
+    `suggested_actions` says what to call next."""
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
     encoders = s.get("encoders")
