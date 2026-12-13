@@ -7,6 +7,8 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Added
 
+- ✨ `perf_record` (and the experiment tools) take `background_load`, a list of `cpu`, `memory` and `disk`: busy child processes load the machine while it records, to see how a program holds up when the Mac or PC is busy. The summary gets `background_load` (kinds and each child's `mib_s` or `workers`) and `common.background_load`; the children end with the recording, even if the server is killed.
+- ✨ `perf_experiment` (`action=sweep`) over `env:NAME` gives each folder value a `fingerprint` of the files in it, to tell builds of a DLL folder apart.
 - ✨ `perf_compare` now returns `mismatch` when two same-platform runs differ in graphics API (`api.runtime`, `api.translation_layer`), `layer_kind` or dominant `present_mode`, and prepends a setup-mismatch note to `suggested_actions`.
 - ✨ `perf_experiment` (`action=ab`) now returns `equivalence` (paired TOST within `equivalence_pct`, default 3 %, range 0.5–50) and `recommended_rounds` (rounds for 80 % power at zero true difference) per metric.
 - ✨ Program events (`METAL_TRACE_APP_EVENTS`, CSV `unix_ms,kind,label`) are read into `app_events` and attached (up to 5 per hitch) to matching entries in `hitches.worst` using `started_unix_ms`; `kinds` keeps the 50 most common.

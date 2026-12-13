@@ -61,7 +61,7 @@ def test_the_real_result_becomes_a_summary_with_the_shared_shape(tmp_path):
     assert summary["device"] == {"platform": "Windows", "os-version": "10.0.26300.0"} and summary["duration_s"] == 115
     assert summary["gpu"]["frames"] == 3078 and summary["gpu"]["frame_jitter_ms"] == 3.849
     assert summary["gpu"]["source"] == "vegaflow-bench-json"
-    assert set(summary["common"]) == {"frame_pacing", "memory_pressure", "boundness", "submission_overhead", "api"}
+    assert set(summary["common"]) == {"frame_pacing", "memory_pressure", "boundness", "submission_overhead", "api", "background_load"}
     assert "context" not in summary and "system_info" not in summary
 
 

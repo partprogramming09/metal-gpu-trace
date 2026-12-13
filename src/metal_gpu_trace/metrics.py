@@ -74,6 +74,7 @@ def common_block(summary):
         "api": {"runtime": "metal" if gpu and not windows else (found.get("runtime") if found.get("runtime") in RUNTIMES else "unknown"),
                 "translation_layer": (found.get("translation_layer") if windows and isinstance(found.get("translation_layer"), str) else None)
                                      or _layer(layer) or "unknown"},
+        "background_load": list(_dict(s.get("background_load")).get("kinds") or []),
     }
 
 

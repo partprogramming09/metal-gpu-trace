@@ -1,5 +1,6 @@
 """Experiments that record several runs: baseline_record, A/B, cold/warm and sweeps."""
 import math
+import pathlib
 import re
 import statistics
 import sys
@@ -244,6 +245,21 @@ def app_column(metric):
     return metric[len(prefix):]
 
 
+def build_fingerprints(values):
+    """Returns {value: fingerprint} for each value that names an existing folder (a build of a DLL folder): the files
+    directly in it, at most fingerprint.MAX_FILES, in name order. A value that is not a folder has no entry."""
+    found = {}
+    for value in values:
+        try:
+            folder = pathlib.Path(value).expanduser()
+            files = sorted(p for p in folder.iterdir() if p.is_file())[:fingerprint.MAX_FILES] if folder.is_dir() else None
+        except (OSError, RuntimeError):
+            continue
+        if files is not None:
+            found[value] = fingerprint.fingerprint_paths(files)
+    return found
+
+
 def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, metric=None, **record):
     """Records the same program once per value of one variable and returns, per value, the median FPS, 1 % low, GPU ms per
     frame and stutter; with 3 or more numeric values also the line GPU ms follows (fixed ms plus ms per unit) with its
@@ -264,6 +280,7 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
         raise paths.ToolError("at most 24 recordings: fewer values or rounds")
     base_env = recording.check_env(record.pop("env", ""))
     runs = [[] for _ in values]
+    prints = build_fingerprints(values) if variable.startswith("env:") else {}  # before recording: a bad folder fails early
     for rnd in range(rounds):
         for i in (range(len(values)) if rnd % 2 == 0 else reversed(range(len(values)))):
             kwargs = dict(record)
@@ -296,7 +313,8 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
             means = [m for m in (((s.get("app_metrics") or {}).get("columns") or {}).get(column, {}).get("mean")
                                  for s in summaries) if isinstance(m, (int, float)) and not isinstance(m, bool)]
             metrics[metric] = statistics.median(means) if means else None
-        rows.append({"value": value, "runs": names, "metrics": metrics, "spread": spread})
+        rows.append({"value": value, "runs": names, "metrics": metrics, "spread": spread,
+                     **({"fingerprint": prints[value]} if value in prints else {})})
     for key in AB_METRICS:  # the change from the first value, by medians; informational
         for row, found in zip(rows, per_value.get(key, [])):
             row["spread"][key]["effect_size_pct"] = effect_size_pct(per_value[key][0], found)

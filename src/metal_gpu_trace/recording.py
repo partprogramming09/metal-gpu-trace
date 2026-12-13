@@ -15,6 +15,7 @@ import threading
 import time
 
 from metal_gpu_trace import app_events, app_metrics, config, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
+from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
 TIERS = ("light", "standard", "deep")
@@ -35,7 +36,7 @@ def resolve_tier(tier, memory, counters):
 
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
                      api=None, dim=None, memory=None, env="", counters=None, example=None, memory_free_pct=None,
-                     background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None):
+                     background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None, background_load=None):
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
@@ -44,6 +45,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     if tier == "deep" and sys.platform == "win32":
         raise paths.ToolError("deep needs Metal GPU counters: macOS only")
     check_levers(memory_free_pct, background)
+    load_kinds = loadgen.check(background_load)
     shots = check_screenshots(screenshots)
     if shots is not None and (not workload or not workloads.supports_shots(workload, example)):
         raise paths.ToolError("screenshots only applies to a workload/example that supports shots")
@@ -72,7 +74,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     return record(label, seconds, wine, prefix, workdir,
                   [str(program.resolve()), *split_args(args)], program_env, memory, layer=layer, counters=counters,
                   background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
-                  context_extra=extra, shots=shots)
+                  context_extra=extra, shots=shots, load_kinds=load_kinds)
 
 
 def check_screenshots(screenshots):
@@ -417,17 +419,22 @@ def hold_memory_pressure(free_pct, hold_s, wait_s=90):
     raise paths.ToolError("memory_pressure did not reach that free percentage; the Mac may already be below it")
 
 
-def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pct=None, **options):
-    """Runs record_run, holding the Mac at `memory_free_pct` percent free meanwhile when it is given, and stopping
-    that pressure whatever happens."""
+def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pct=None, load_kinds=None, **options):
+    """Runs record_run, holding the Mac at `memory_free_pct` percent free meanwhile when it is given and running the
+    `load_kinds` of loadgen, and stopping both whatever happens."""
     if not paths.name_ok(label, 100):
         raise paths.ToolError("label holds up to 100 letters, digits, '.', '_' and '-'")
     check_levers(memory_free_pct, options.get("background", False))
     preflight.check(wine=wine, command=command, seconds=seconds)
     hold = hold_memory_pressure(memory_free_pct, int(seconds) + 120) if memory_free_pct else None
+    load = None
     try:
+        if load_kinds:
+            load = loadgen.start(load_kinds)
+            options["load"] = (load, load_kinds)
         return record_run(label, seconds, wine, prefix, workdir, command, *args, **options)
     finally:
+        loadgen.stop(load)  # finish() already did on success; it is idempotent
         if hold:
             hold.terminate()
             hold.wait()
@@ -458,11 +465,13 @@ def launched_group(pid):
     # a pid has at most 10 digits; int() raises on a string of over 4300
     return int(text) if len(text) <= 10 and text.isascii() and text.isdigit() and int(text) > 1 else None
 
-def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None, events_file=None):
+def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None, events_file=None, load=None):
     """Adds `layer`, the run's `context` and `tier` to the summary, applies METAL_TRACE_MAX_DISK_MB (the run just recorded
     is `json_path`'s; not while another recording runs, whose .trace is being written into the same folder): when files
     had to go, notes it in the summary's `retention`; writes the JSON and returns the summary. Both engines end here."""
     summary["layer"], summary["context"] = layer, run_context()
+    if load:  # stopped here so the stats are in the summary; the recording is over by now
+        summary["background_load"] = {"kinds": list(load[1]), "children": loadgen.stop(load[0])}
     # fingerprint is left out when empty; env_keys is kept even then, so a run with no variables still compares to one with some
     summary["context"].update({k: v for k, v in (context_extra or {}).items() if v or k == "env_keys"})
     if app_file and (block := app_metrics.safe_read(app_file)):  # the program's own telemetry, when it wrote any
@@ -537,7 +546,7 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
 
 def run_recording(label, seconds, wine, prefix, workdir, command, program_env="", memory=True, layer=None, counters=False,
                   background=False, keep_trace=False, tier=None, app_file=None, context_extra=None,
-                  shots=None, shot_dir=None, events_file=None):
+                  shots=None, shot_dir=None, events_file=None, load=None):
     """Runs perf_record.sh and returns the summary it wrote, stopping the whole recording and deleting its files if
     it overruns; `program_env` adds NAME=VALUE pairs to PERF_ENV, `memory` false sets PERF_MEMORY=0, and `layer`
     names the translation layer a native run goes through (MoltenVK) instead of "native Metal"; `keep_trace` sets KEEP_TRACE=1
@@ -568,7 +577,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             raise paths.ToolError(str(error)) from error
         except OSError as error:
             raise paths.ToolError(f"recording failed: {error}") from error
-        return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file)
+        return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load)
     power_start = perf_report.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
@@ -633,7 +642,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                               f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
-    return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file)
+    return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load)
 
 
 def _validation_hints(validation, limit=5):

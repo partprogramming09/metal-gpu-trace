@@ -46,7 +46,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -68,6 +68,19 @@
        "background": {
         "description": "(launch) macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
         "type": "boolean"
+       },
+       "background_load": {
+        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
        },
        "counters": {
         "description": "(launch) default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
@@ -109,7 +122,7 @@
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "(launch) macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
+        "description": "(launch) macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run",
         "type": "integer"
        },
        "prefix": {
@@ -133,7 +146,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
+        "description": "launch: seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
@@ -197,19 +210,32 @@
         "type": "string"
        },
        "api": {
-        "description": "(record) as perf_record's api",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "args": {
-        "description": "(record) as perf_record's args",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "background": {
-        "description": "(record) as perf_record's background",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
+       "background_load": {
+        "description": "(record) as in perf_record",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
+       },
        "cooldown_s": {
-        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop",
         "type": "number"
        },
        "count": {
@@ -217,19 +243,19 @@
         "type": "integer"
        },
        "counters": {
-        "description": "(record) as perf_record's counters",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
        "dim": {
-        "description": "(record) as perf_record's dim",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "env": {
-        "description": "(record) as perf_record's env",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "example": {
-        "description": "(record) as perf_record's example",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "fields": {
@@ -240,11 +266,11 @@
         "type": "array"
        },
        "memory": {
-        "description": "(record) as perf_record's memory",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "(record) as perf_record's memory_free_pct",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "name": {
@@ -252,11 +278,11 @@
         "type": "string"
        },
        "prefix": {
-        "description": "(record) as perf_record's prefix",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "program": {
-        "description": "(record) as perf_record's program",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "runs": {
@@ -267,11 +293,11 @@
         "type": "array"
        },
        "seconds": {
-        "description": "(record) as perf_record's seconds",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "size": {
-        "description": "(record) as perf_record's size",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "skip_s": {
@@ -279,7 +305,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "(record) as perf_record's tier",
+        "description": "(record) as in perf_record",
         "enum": [
          "light",
          "standard",
@@ -288,15 +314,15 @@
         "type": "string"
        },
        "wine": {
-        "description": "(record) as perf_record's wine",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "workdir": {
-        "description": "(record) as perf_record's workdir",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "workload": {
-        "description": "(record) as perf_record's workload",
+        "description": "(record) as in perf_record",
         "type": "string"
        }
       },
@@ -317,7 +343,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary; cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -330,31 +356,44 @@
         "type": "string"
        },
        "api": {
-        "description": "as perf_record's api",
+        "description": "as in perf_record",
         "type": "string"
        },
        "args": {
-        "description": "as perf_record's args",
+        "description": "as in perf_record",
         "type": "string"
        },
        "background": {
-        "description": "as perf_record's background",
+        "description": "as in perf_record",
         "type": "boolean"
        },
+       "background_load": {
+        "description": "as in perf_record",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
+       },
        "cooldown_s": {
-        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop",
         "type": "number"
        },
        "counters": {
-        "description": "as perf_record's counters",
+        "description": "as in perf_record",
         "type": "boolean"
        },
        "dim": {
-        "description": "as perf_record's dim",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "env": {
-        "description": "(sweep, cold_warm) as perf_record's env",
+        "description": "(sweep, cold_warm) as in perf_record",
         "type": "string"
        },
        "env_a": {
@@ -370,7 +409,7 @@
         "type": "number"
        },
        "example": {
-        "description": "as perf_record's example",
+        "description": "as in perf_record",
         "type": "string"
        },
        "fields": {
@@ -389,11 +428,11 @@
         "type": "array"
        },
        "memory": {
-        "description": "as perf_record's memory",
+        "description": "as in perf_record",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "metric": {
@@ -405,11 +444,11 @@
         "type": "string"
        },
        "prefix": {
-        "description": "as perf_record's prefix",
+        "description": "as in perf_record",
         "type": "string"
        },
        "program": {
-        "description": "as perf_record's program",
+        "description": "as in perf_record",
         "type": "string"
        },
        "rounds": {
@@ -417,11 +456,11 @@
         "type": "integer"
        },
        "seconds": {
-        "description": "as perf_record's seconds",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "size": {
-        "description": "as perf_record's size",
+        "description": "as in perf_record",
         "type": "string"
        },
        "skip_s": {
@@ -429,7 +468,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "as perf_record's tier",
+        "description": "as in perf_record",
         "enum": [
          "light",
          "standard",
@@ -452,15 +491,15 @@
         "type": "string"
        },
        "wine": {
-        "description": "as perf_record's wine",
+        "description": "as in perf_record",
         "type": "string"
        },
        "workdir": {
-        "description": "as perf_record's workdir",
+        "description": "as in perf_record",
         "type": "string"
        },
        "workload": {
-        "description": "as perf_record's workload",
+        "description": "as in perf_record",
         "type": "string"
        }
       },
@@ -859,7 +898,7 @@
           "type": "array"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          }
         },
@@ -997,7 +1036,7 @@
           "type": "array"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          },
          "verdict": {
@@ -1049,7 +1088,7 @@
           "type": "number"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          }
         },
@@ -1232,7 +1271,7 @@
           "type": "boolean"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          },
          "why": {
@@ -1984,7 +2023,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2006,6 +2045,19 @@
        "background": {
         "description": "(launch) macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
         "type": "boolean"
+       },
+       "background_load": {
+        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
        },
        "counters": {
         "description": "(launch) default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
@@ -2047,7 +2099,7 @@
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "(launch) macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
+        "description": "(launch) macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run",
         "type": "integer"
        },
        "prefix": {
@@ -2071,7 +2123,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
+        "description": "launch: seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
@@ -2135,19 +2187,32 @@
         "type": "string"
        },
        "api": {
-        "description": "(record) as perf_record's api",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "args": {
-        "description": "(record) as perf_record's args",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "background": {
-        "description": "(record) as perf_record's background",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
+       "background_load": {
+        "description": "(record) as in perf_record",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
+       },
        "cooldown_s": {
-        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0-600, default 0; 60 on a laptop",
         "type": "number"
        },
        "count": {
@@ -2155,19 +2220,19 @@
         "type": "integer"
        },
        "counters": {
-        "description": "(record) as perf_record's counters",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
        "dim": {
-        "description": "(record) as perf_record's dim",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "env": {
-        "description": "(record) as perf_record's env",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "example": {
-        "description": "(record) as perf_record's example",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "fields": {
@@ -2178,11 +2243,11 @@
         "type": "array"
        },
        "memory": {
-        "description": "(record) as perf_record's memory",
+        "description": "(record) as in perf_record",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "(record) as perf_record's memory_free_pct",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "name": {
@@ -2190,11 +2255,11 @@
         "type": "string"
        },
        "prefix": {
-        "description": "(record) as perf_record's prefix",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "program": {
-        "description": "(record) as perf_record's program",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "runs": {
@@ -2205,11 +2270,11 @@
         "type": "array"
        },
        "seconds": {
-        "description": "(record) as perf_record's seconds",
+        "description": "(record) as in perf_record",
         "type": "integer"
        },
        "size": {
-        "description": "(record) as perf_record's size",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "skip_s": {
@@ -2217,7 +2282,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "(record) as perf_record's tier",
+        "description": "(record) as in perf_record",
         "enum": [
          "light",
          "standard",
@@ -2226,15 +2291,15 @@
         "type": "string"
        },
        "wine": {
-        "description": "(record) as perf_record's wine",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "workdir": {
-        "description": "(record) as perf_record's workdir",
+        "description": "(record) as in perf_record",
         "type": "string"
        },
        "workload": {
-        "description": "(record) as perf_record's workload",
+        "description": "(record) as in perf_record",
         "type": "string"
        }
       },
@@ -2255,7 +2320,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary; cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2268,31 +2333,44 @@
         "type": "string"
        },
        "api": {
-        "description": "as perf_record's api",
+        "description": "as in perf_record",
         "type": "string"
        },
        "args": {
-        "description": "as perf_record's args",
+        "description": "as in perf_record",
         "type": "string"
        },
        "background": {
-        "description": "as perf_record's background",
+        "description": "as in perf_record",
         "type": "boolean"
        },
+       "background_load": {
+        "description": "as in perf_record",
+        "items": {
+         "enum": [
+          "cpu",
+          "memory",
+          "disk"
+         ],
+         "type": "string"
+        },
+        "maxItems": 3,
+        "type": "array"
+       },
        "cooldown_s": {
-        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0-600, default 0; 60 on a laptop",
         "type": "number"
        },
        "counters": {
-        "description": "as perf_record's counters",
+        "description": "as in perf_record",
         "type": "boolean"
        },
        "dim": {
-        "description": "as perf_record's dim",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "env": {
-        "description": "(sweep, cold_warm) as perf_record's env",
+        "description": "(sweep, cold_warm) as in perf_record",
         "type": "string"
        },
        "env_a": {
@@ -2308,7 +2386,7 @@
         "type": "number"
        },
        "example": {
-        "description": "as perf_record's example",
+        "description": "as in perf_record",
         "type": "string"
        },
        "fields": {
@@ -2327,11 +2405,11 @@
         "type": "array"
        },
        "memory": {
-        "description": "as perf_record's memory",
+        "description": "as in perf_record",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "metric": {
@@ -2343,11 +2421,11 @@
         "type": "string"
        },
        "prefix": {
-        "description": "as perf_record's prefix",
+        "description": "as in perf_record",
         "type": "string"
        },
        "program": {
-        "description": "as perf_record's program",
+        "description": "as in perf_record",
         "type": "string"
        },
        "rounds": {
@@ -2355,11 +2433,11 @@
         "type": "integer"
        },
        "seconds": {
-        "description": "as perf_record's seconds",
+        "description": "as in perf_record",
         "type": "integer"
        },
        "size": {
-        "description": "as perf_record's size",
+        "description": "as in perf_record",
         "type": "string"
        },
        "skip_s": {
@@ -2367,7 +2445,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "as perf_record's tier",
+        "description": "as in perf_record",
         "enum": [
          "light",
          "standard",
@@ -2390,15 +2468,15 @@
         "type": "string"
        },
        "wine": {
-        "description": "as perf_record's wine",
+        "description": "as in perf_record",
         "type": "string"
        },
        "workdir": {
-        "description": "as perf_record's workdir",
+        "description": "as in perf_record",
         "type": "string"
        },
        "workload": {
-        "description": "as perf_record's workload",
+        "description": "as in perf_record",
         "type": "string"
        }
       },
@@ -2797,7 +2875,7 @@
           "type": "array"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          }
         },
@@ -2935,7 +3013,7 @@
           "type": "array"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          },
          "verdict": {
@@ -2987,7 +3065,7 @@
           "type": "number"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          }
         },
@@ -3170,7 +3248,7 @@
           "type": "boolean"
          },
          "unpresented": {
-          "description": "runs that stopped presenting",
+          "description": "stopped presenting",
           "type": "object"
          },
          "why": {

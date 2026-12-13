@@ -2162,3 +2162,103 @@ def test_record_run_sets_app_events_env_and_cleans_up(tmp_path):
         recording.run_recording, config.OUT = saved
     assert f"{app_events.ENV}={seen['events_file']}" in seen["env"], seen
     assert not seen["events_file"].parent.exists(), "events folder must be removed after record_run"
+
+
+def test_background_load_check():
+    """check keeps one to three distinct kinds in cpu, memory, disk order, and refuses anything else."""
+    from metal_gpu_trace import background_load, paths
+    for value, want in ((None, []), ([], []), (["disk"], ["disk"]), (["disk", "cpu"], ["cpu", "disk"]),
+                        (["memory", "disk", "cpu"], ["cpu", "memory", "disk"])):
+        assert background_load.check(value) == want, value
+    for bad in (["cpu", "cpu"], ["gpu"], ["cpu", "memory", "disk", "cpu"], "cpu", {"cpu": 1}, [1], 7, [["cpu"]]):
+        try:
+            background_load.check(bad)
+            raise AssertionError(bad)
+        except paths.ToolError as error:
+            assert "cpu, memory, disk" in str(error), error
+
+
+def test_background_load_children_report_and_stop(tmp_path):
+    """Each kind starts a real child; stop returns its numbers, can be called again, and leaves no child alive."""
+    from metal_gpu_trace import background_load
+    os.environ[background_load.DISK_MIB_ENV] = "16"
+    try:
+        handle = background_load.start(["cpu", "memory", "disk"])
+    finally:
+        del os.environ[background_load.DISK_MIB_ENV]
+    pids = [proc.pid for _, proc in handle.children]
+    time.sleep(1.0)
+    got = background_load.stop(handle)
+    assert got["cpu"]["workers"] >= 1, got
+    assert got["memory"]["mib_s"] > 0 and got["disk"]["mib_s"] > 0, got
+    assert background_load.stop(handle) == got
+    assert all(not _alive(pid) for pid in pids), pids
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+@posix_only("the holder is killed with SIGKILL")
+def test_background_load_dies_with_a_killed_parent(tmp_path):
+    """A parent that is SIGKILLed cannot stop its load, so the children end by themselves when their stdin pipe closes."""
+    import signal
+    code = ("import sys, time; sys.path.insert(0, sys.argv[1]); from metal_gpu_trace import background_load as b; "
+            "h = b.start(['cpu', 'memory', 'disk']); print(*[p.pid for _, p in h.children], flush=True); time.sleep(60)")
+    holder = subprocess.Popen([sys.executable, "-I", "-c", code, str(ROOT / "src")], stdout=subprocess.PIPE, text=True)
+    try:
+        pids = [int(x) for x in holder.stdout.readline().split()]
+        assert pids and all(_alive(pid) for pid in pids)
+    finally:
+        os.kill(holder.pid, signal.SIGKILL)
+        holder.wait()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and any(_alive(pid) for pid in pids):
+        time.sleep(0.1)
+    alive = [pid for pid in pids if _alive(pid)]
+    for pid in alive:
+        os.kill(pid, signal.SIGKILL)
+    assert not alive, alive
+
+
+def test_a_failing_recording_still_stops_the_load(tmp_path):
+    """record starts the load before the recording and stops it when the recording raises; a good one hands it to finish."""
+    from metal_gpu_trace import preflight, recording
+    started, stopped, seen = [], [], {}
+    saved = preflight.check, recording.loadgen.start, recording.loadgen.stop, recording.record_run
+
+    def fake_run(*args, **kwargs):
+        seen.update(kwargs)
+        raise RuntimeError("boom")
+    preflight.check = lambda **kw: None
+    recording.loadgen.start = lambda kinds: started.append(kinds) or "handle"
+    recording.loadgen.stop = lambda handle: stopped.append(handle) or {}
+    recording.record_run = fake_run
+    try:
+        try:
+            recording.record("x", 5, "native", "-", ".", ["p"], load_kinds=["cpu", "disk"])
+            raise AssertionError("the failure must come out")
+        except RuntimeError:
+            pass
+    finally:
+        preflight.check, recording.loadgen.start, recording.loadgen.stop, recording.record_run = saved
+    assert started == [["cpu", "disk"]] and stopped == ["handle"] and seen["load"] == ("handle", ["cpu", "disk"]), (started, stopped, seen)
+
+
+def test_finish_writes_the_load_into_the_summary(tmp_path):
+    """finish stops the load before writing: the summary lists the kinds, each child's numbers and `common.background_load`."""
+    from metal_gpu_trace import recording
+    saved = recording.loadgen.stop
+    recording.loadgen.stop = lambda handle: {"cpu": {"workers": 6}, "disk": {"mib_s": 812.5}}
+    try:
+        got = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "r.json", None, None, load=("h", ["cpu", "disk"]))
+    finally:
+        recording.loadgen.stop = saved
+    assert got["background_load"] == {"kinds": ["cpu", "disk"], "children": {"cpu": {"workers": 6}, "disk": {"mib_s": 812.5}}}, got
+    assert got["common"]["background_load"] == ["cpu", "disk"], got["common"]
+    plain = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "s.json", None, None)
+    assert "background_load" not in plain and plain["common"]["background_load"] == [], plain
