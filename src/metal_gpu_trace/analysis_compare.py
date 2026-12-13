@@ -3,7 +3,7 @@ ranges a perf_check verdict is judged against. Part of analysis, which re-export
 import datetime
 import re
 
-from metal_gpu_trace import metrics, paths, recording
+from metal_gpu_trace import analysis_advice, metrics, paths, recording
 
 
 UNPRESENTED_NOTE = ("the program stopped presenting (its window hidden behind another, minimized or off screen, or a "
@@ -270,10 +270,40 @@ MATRIX_METRICS = {  # what perf_matrix compares: name -> where in a summary
 }
 
 
+def _run_status(s):
+    if not isinstance(s, dict):
+        return ["ok"]
+    flags = []
+    if analysis_advice.stuck_submission(s) is not None:
+        flags.append("stuck")
+    gpu = s.get("gpu")
+    if isinstance(gpu, dict) and gpu.get("unpresented"):
+        flags.append("unpresented")
+    gpu_activity = s.get("gpu_activity")
+    if isinstance(gpu_activity, dict) and gpu_activity.get("gpu_recovered") is True:
+        flags.append("gpu_recovered")
+    errs = s.get("command_buffer_errors")
+    # without an encoders table the count covers every process, so it says nothing about this run
+    if (isinstance(errs, (int, float)) and not isinstance(errs, bool) and errs > 0
+            and s.get("command_buffer_errors_scope") != "all_processes"):
+        flags.append("cmd_errors")
+    return flags or ["ok"]
+
+
+def _env_keys(s):
+    if not isinstance(s, dict):
+        return None
+    ctx = s.get("context")
+    if not isinstance(ctx, dict):
+        return None
+    keys = ctx.get("env_keys")
+    return {k for k in keys if isinstance(k, str)} if isinstance(keys, list) else None
+
+
 def matrix(summaries, reference):
     """Returns one row per run of `summaries` ({name: summary}, in order): its GPU ms per frame, FPS and encoders per
-    frame (median) and, under `x`, each against the run named `reference` as text ("1.00x" is the reference itself;
-    None where either value is missing or the reference's is 0). Pure: a number a summary lacks is None."""
+    frame (median), `x` against `reference` ("1.00x" is the reference itself; None where missing or reference is 0),
+    `status` flags (or ["ok"]), and `env_diff` against `reference`. Pure: a number a summary lacks is None."""
     def value(s, get):
         try:
             found = get(s)
@@ -281,11 +311,16 @@ def matrix(summaries, reference):
             return None
         return found if isinstance(found, (int, float)) and not isinstance(found, bool) else None
     base = {m: value(summaries[reference], get) for m, get in MATRIX_METRICS.items()}
+    ref_env = _env_keys(summaries[reference])
     rows = []
     for name, s in summaries.items():
         row = {"run": name}
         row.update({m: value(s, get) for m, get in MATRIX_METRICS.items()})
         row["x"] = {m: f"{row[m] / base[m]:.2f}x" if row[m] is not None and base[m] else None for m in MATRIX_METRICS}
+        row["status"] = _run_status(s)
+        run_env = _env_keys(s)
+        row["env_diff"] = ({"only_run": sorted(run_env - ref_env), "only_reference": sorted(ref_env - run_env)}
+                           if run_env is not None and ref_env is not None else None)
         rows.append(row)
     return rows
 
