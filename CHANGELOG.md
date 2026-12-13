@@ -3,14 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.36.0 — 2026-12-12
+
+(A GPU stuck in one submission with no frame is now named, from the work Metal System Trace gives no process; the matrix flags such runs, and the doctor says when PyPI has a newer release. Proof: [docs/evidence/v0.36.0.md](docs/evidence/v0.36.0.md).)
 
 ### Added
 
-- ✨ macOS summaries now count GPU intervals with no process (`pid` is null) in `gpu_unattributed` grouped by `gpu-submission-id` (rows, total busy seconds, per-channel seconds, and the longest submission), and report total own GPU seconds per channel (including unpresented frames) in `gpu.channel_busy_s`.
-- ✨ `perf_doctor` and `doctor` say whether PyPI has a newer release than the running server (`update`: `available` with the version and the manual fix, `ok`, `unknown` when PyPI cannot be read, `off`). It is only a notice: nothing is downloaded or installed, since a host may pin the files it runs. `METAL_TRACE_NO_UPDATE_CHECK=1` turns the PyPI read off; `perf_doctor` is now marked `openWorldHint`.
-- ✨ `perf_diagnose` now reports `GPU_STUCK_NO_PRESENT` and a `stuck` summary when one long GPU submission runs without finishing and the program stops presenting, recommending isolating the translation layer with `perf_ab` instead of keeping the window visible.
-- ✨ `perf_matrix` rows now include `status` (`stuck`, `unpresented`, `gpu_recovered`, `cmd_errors`, or `["ok"]`) and `env_diff` (`only_run` / `only_reference` variable names against the reference, or `None` when `context.env_keys` is missing).
+- ✨ macOS summaries count GPU intervals with no process (`pid` is null) in `gpu_unattributed`, grouped by `gpu-submission-id` (rows, busy seconds, seconds per channel, the longest submission), and report the program's own GPU seconds per channel, unpresented frames included, in `gpu.channel_busy_s`. [proof](docs/evidence/v0.36.0.md#gpu-work-with-no-process-is-counted)
+- 🩺 `perf_diagnose` reports `GPU_STUCK_NO_PRESENT` and a `stuck` summary when one GPU submission with no process runs 1 s or more and the program presents no frame, or stops presenting after a GPU recovery, and suggests isolating the translation layer with `perf_ab` instead of keeping the window visible. [proof](docs/evidence/v0.36.0.md#a-gpu-stuck-in-one-submission-is-named)
+- ✨ `perf_matrix` rows include `status` (`stuck`, `unpresented`, `gpu_recovered`, `cmd_errors`, or `["ok"]`) and `env_diff` (`only_run` / `only_reference` variable names against the reference, or `null` when `context.env_keys` is missing). [proof](docs/evidence/v0.36.0.md#the-matrix-flags-stuck-runs-and-environment-differences)
+- 🔍 `perf_doctor` and `doctor` say whether PyPI has a newer release than the running server (`update`: `available` with the version and the manual fix, `ok`, `unknown` when PyPI cannot be read, `off`). It is only a notice: nothing is downloaded or installed, since a host may pin the files it runs. `METAL_TRACE_NO_UPDATE_CHECK=1` turns the PyPI read off; `perf_doctor` is now marked `openWorldHint`. [proof](docs/evidence/v0.36.0.md#the-doctor-says-when-pypi-has-a-newer-release)
 
 ## 0.35.0 — 2026-12-12
 
