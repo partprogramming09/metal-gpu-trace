@@ -3,16 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.39.0 — 2026-12-13
+
+(Says when two runs are not comparable, names the cause of a hitch, and records while the machine is busy. Proof: [docs/evidence/v0.39.0.md](docs/evidence/v0.39.0.md).)
 
 ### Added
 
-- ✨ `perf_record` (and the experiment tools) take `background_load`, a list of `cpu`, `memory` and `disk`: busy child processes load the machine while it records, to see how a program holds up when the Mac or PC is busy. The summary gets `background_load` (kinds and each child's `mib_s` or `workers`) and `common.background_load`; the load stops 10 s after the recorded seconds, so the read-back runs unloaded, and the children end with the recording even if the server is killed.
-- ✨ `perf_experiment` (`action=sweep`) over `env:NAME` gives each folder value a `fingerprint` of the files in it, to tell builds of a DLL folder apart.
-- ✨ `perf_compare` now returns `mismatch` when two same-platform runs differ in graphics API (`api.runtime`, `api.translation_layer`), `layer_kind` or dominant `present_mode`, and prepends a setup-mismatch note to `suggested_actions`.
-- ✨ `perf_experiment` (`action=ab`) now returns `equivalence` (paired TOST within `equivalence_pct`, default 3 %, range 0.5–50) and `recommended_rounds` (rounds for 80 % power at zero true difference) per metric.
-- ✨ Program events (`METAL_TRACE_APP_EVENTS`, CSV `unix_ms,kind,label`) are read into `app_events` and attached (up to 5 per hitch) to matching entries in `hitches.worst` using `started_unix_ms`; `kinds` keeps the 50 most common.
-- ✨ Per-process disk read sampling (`disk_io.py`, `<run>.disk.csv`, `process_disk_read_mib_s`) attributes hitches with ≥ 50 MiB/s mean disk reads to `disk_read` (with `disk_read_mib_s` on each hitch) instead of `cpu_or_wait`.
+- ✨ `perf_record` (and the experiment tools) take `background_load`, a list of `cpu`, `memory` and `disk`: busy child processes load the machine while it records, to see how a program holds up when the Mac or PC is busy. The summary gets `background_load` (kinds and each child's `mib_s` or `workers`) and `common.background_load`; the load stops 10 s after the recorded seconds, so the read-back runs unloaded, and the children end with the recording even if the server is killed. [proof](docs/evidence/v0.39.0.md#record-under-load)
+- ✨ `perf_experiment` (`action=sweep`) over `env:NAME` gives each folder value a `fingerprint` of the files in it, to tell builds of a DLL folder apart. [proof](docs/evidence/v0.39.0.md#builds-told-apart)
+- ✨ `perf_compare` now returns `mismatch` when two same-platform runs differ in graphics API (`api.runtime`, `api.translation_layer`), `layer_kind` or dominant `present_mode`, and prepends a setup-mismatch note to `suggested_actions`. [proof](docs/evidence/v0.39.0.md#setup-mismatch)
+- ✨ `perf_experiment` (`action=ab`) now returns `equivalence` (paired TOST within `equivalence_pct`, default 3 %, range 0.5–50) and `recommended_rounds` (rounds for 80 % power at zero true difference) per metric. [proof](docs/evidence/v0.39.0.md#equivalence-in-an-ab)
+- ✨ Program events (`METAL_TRACE_APP_EVENTS`, CSV `unix_ms,kind,label`) are read into `app_events` and attached (up to 5 per hitch) to matching entries in `hitches.worst` using `started_unix_ms`; `kinds` keeps the 50 most common. [proof](docs/evidence/v0.39.0.md#program-events-in-hitches)
+- ✨ Per-process disk read sampling (`disk_io.py`, `<run>.disk.csv`, `process_disk_read_mib_s`) attributes hitches with ≥ 50 MiB/s mean disk reads to `disk_read` (with `disk_read_mib_s` on each hitch) instead of `cpu_or_wait`. [proof](docs/evidence/v0.39.0.md#disk-reads-per-process)
 
 ### Fixed
 
