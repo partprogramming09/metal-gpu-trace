@@ -11,7 +11,7 @@ from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, po
 def test_perf_panel_is_gone():
     """The panel was removed in 0.25.0: no tool, and no word about it in what clients read first."""
     from metal_gpu_trace import metal_trace_mcp, registry
-    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 14
+    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 15
     assert "panel" not in metal_trace_mcp.INSTRUCTIONS.lower()
 
 
@@ -154,7 +154,7 @@ def test_server(tmp_path):
     assert [x["uriTemplate"] for x in replies[17]["result"]["resourceTemplates"]] == ["metal-trace://runs/{run}"]
     assert json.loads(replies[26]["result"]["contents"][0]["text"]) == {"gpu": {"frames": 100}}
     assert replies[27]["error"]["code"] == replies[28]["error"]["code"] == -32002, "a bad run name is not found"
-    assert len(replies[2]["result"]["tools"]) == 14
+    assert len(replies[2]["result"]["tools"]) == 15
     assert replies[1]["result"]["capabilities"]["resources"] == {}
     assert "KEEP_TRACE=1" in replies[1]["result"]["instructions"]
     hints = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
@@ -352,7 +352,7 @@ def test_http(tmp_path):
         assert post(ping, path="/other")[0] == 404
         assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}) == (202, None)
         code, tools = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert code == 200 and len(tools["result"]["tools"]) == 14 and "perf_panel" not in json.dumps(tools)
+        assert code == 200 and len(tools["result"]["tools"]) == 15 and "perf_panel" not in json.dumps(tools)
         code, runs = post({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                            "params": {"name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "x"}}})
         assert code == 200 and runs["result"]["structuredContent"]["total"] == 0, runs
@@ -747,7 +747,7 @@ def test_tool_shape(tmp_path):
     from metal_gpu_trace import protocol
     from metal_gpu_trace import metal_trace_mcp
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 14
+    assert len(tools) == 15
     info = next(t for t in tools if t["name"] == "perf_setup")
     assert info["annotations"]["readOnlyHint"] is True and "action" in info["inputSchema"]["properties"], info
     for tool in tools:
@@ -1465,7 +1465,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 32500  # 46 035 before F8; 31 489 after merging 30 tools into 14
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 33000  # 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
@@ -1509,14 +1509,14 @@ def test_instructions_stay_under_3200_bytes_and_keep_the_usage_rules():
         assert rule in text, rule
 
 
-def test_f8_public_tools_list_has_14_names():
-    """tools/list exposes exactly the 14 merged public tools."""
+def test_f8_public_tools_list_has_15_names():
+    """tools/list exposes exactly the 14 merged public tools and perf_runs_delete."""
     from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = [t["name"] for t in tools]
     expected = [
         "perf_record", "perf_baseline", "perf_experiment", "perf_install", "perf_setup",
-        "perf_runs", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
+        "perf_runs", "perf_runs_delete", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
         "capture_read", "perf_export_trace", "screenshots_check", "wine_log_census",
     ]
     assert sorted(names) == sorted(expected), names

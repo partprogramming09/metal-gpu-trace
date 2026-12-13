@@ -1,5 +1,5 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, config, experiments, paths, preflight, project, recording, screenshots, traces, winelog, workloads
+from metal_gpu_trace import analysis, config, experiments, paths, preflight, project, recording, run_delete, screenshots, traces, winelog, workloads
 
 
 OBJECT = {"type": "object"}
@@ -187,6 +187,12 @@ BRANCHES = {
          "min_frames": {**I, "description": "at least this many GPU frames"},
          "only_clean": {"type": "boolean", "description": "leave out noisy_environment and unpresented runs"}}),
         hints("List recordings")),
+    "perf_runs_delete": (run_delete.tool_perf_runs_delete, schema(
+        {"runs": {"type": "array", "items": S, "minItems": 1, "maxItems": 50,
+                  "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference"},
+         "dry_run": {"type": "boolean", "description": "default true: list what would go and change nothing; false deletes"}},
+        ["runs"]),
+        hints("Delete recordings", destructive=True, idempotent=True)),
     "perf_compare": (analysis.tool_perf_compare, schema(
         {"a": {**S, "description": "run name or prev: the reference, such as the run before a change"},
          "b": {**S, "description": "run name or latest: the run to compare against a"},
@@ -457,7 +463,7 @@ def _merged_schema(spec):
 
 PUBLIC_ORDER = (
     "perf_record", "perf_baseline", "perf_experiment", "perf_install", "perf_setup",
-    "perf_runs", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
+    "perf_runs", "perf_runs_delete", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
     "capture_read", "perf_export_trace", "screenshots_check", "wine_log_census",
 )
 

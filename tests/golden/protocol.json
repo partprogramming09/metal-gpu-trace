@@ -8,7 +8,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-06-18",
    "serverInfo": {
     "name": "metal-trace",
@@ -25,7 +25,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-11-25",
    "serverInfo": {
     "name": "metal-trace",
@@ -650,6 +650,49 @@
       "type": "object"
      },
      "title": "List recordings or follow a trend"
+    },
+    {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete recordings"
+     },
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
+     "inputSchema": {
+      "properties": {
+       "dry_run": {
+        "description": "default true: list what would go and change nothing; false deletes",
+        "type": "boolean"
+       },
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "runs": {
+        "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 50,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "runs"
+      ],
+      "type": "object"
+     },
+     "name": "perf_runs_delete",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Delete recordings"
     },
     {
      "annotations": {
@@ -1880,7 +1923,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "resultType": "complete",
    "supportedVersions": [
     "2026-07-28"
@@ -2513,6 +2556,49 @@
       "type": "object"
      },
      "title": "List recordings or follow a trend"
+    },
+    {
+     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Delete recordings"
+     },
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
+     "inputSchema": {
+      "properties": {
+       "dry_run": {
+        "description": "default true: list what would go and change nothing; false deletes",
+        "type": "boolean"
+       },
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "runs": {
+        "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 50,
+        "minItems": 1,
+        "type": "array"
+       }
+      },
+      "required": [
+       "runs"
+      ],
+      "type": "object"
+     },
+     "name": "perf_runs_delete",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Delete recordings"
     },
     {
      "annotations": {

@@ -36,6 +36,7 @@ INSTRUCTIONS = (
     "perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. "
     "perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. "
     "On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. "
+    "perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). "
     "A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A "
     "recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the "
     "screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, "
