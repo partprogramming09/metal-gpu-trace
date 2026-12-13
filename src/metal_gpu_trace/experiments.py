@@ -77,7 +77,57 @@ def drift_detected(values, higher_better):
     return all(d < 0 for d in steps) if higher_better else all(d > 0 for d in steps)
 
 
-def tool_perf_ab(name, env_a, env_b, rounds=1, skip_s=0, cooldown_s=0, fingerprint_paths=None, **record):
+T95 = (6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812, 1.796, 1.782, 1.771, 1.761, 1.753,
+       1.746, 1.740, 1.734, 1.729, 1.725, 1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697)
+T90 = (3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356, 1.350, 1.345, 1.341,
+       1.337, 1.333, 1.330, 1.328, 1.325, 1.323, 1.321, 1.319, 1.318, 1.316, 1.315, 1.314, 1.313, 1.311, 1.310)
+
+
+def _is_finite(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _t_crit(table, df, z):
+    return table[df - 1] if df <= len(table) else z
+
+
+def _paired_diffs(a, b):
+    """Returns 100 * (b_k - a_k) / a_k for each finite pair with non-zero a_k (A B B A neighbours cancel drift)."""
+    return [100 * (bk - ak) / ak for ak, bk in zip(a, b) if _is_finite(ak) and _is_finite(bk) and ak != 0]
+
+
+def equivalence(a, b, bound_pct=3):
+    """Two one-sided tests (TOST at alpha=0.05) on paired percentage differences within ±bound_pct."""
+    d = _paired_diffs(a, b)
+    n = len(d)
+    mean = round(statistics.fmean(d), 2) if n >= 1 else None
+    if n < 3:
+        return {"bound_pct": bound_pct, "n": n, "mean_diff_pct": mean, "ci90_pct": None,
+                "equivalent": None, "reason": "too_few_rounds"}
+    sd = statistics.stdev(d)
+    se = sd / math.sqrt(n)
+    t = _t_crit(T95, n - 1, 1.645)
+    raw_mean = statistics.fmean(d)
+    lo, hi = round(raw_mean - t * se, 2), round(raw_mean + t * se, 2)
+    return {"bound_pct": bound_pct, "n": n, "mean_diff_pct": mean, "ci90_pct": [lo, hi],
+            "equivalent": lo > -bound_pct and hi < bound_pct}
+
+
+def recommended_rounds(a, b, bound_pct=3):
+    """Smallest number of A B B A rounds (2 pairs each) for 80 % TOST power at zero true difference, or None."""
+    d = _paired_diffs(a, b)
+    if len(d) < 2:
+        return None
+    sd = statistics.stdev(d)
+    if sd == 0:
+        return 2
+    for m in range(3, 201):
+        if m >= ((_t_crit(T95, m - 1, 1.645) + _t_crit(T90, m - 1, 1.282)) * sd / bound_pct) ** 2:
+            return math.ceil(m / 2)
+    return None
+
+
+def tool_perf_ab(name, env_a, env_b, rounds=1, equivalence_pct=3, skip_s=0, cooldown_s=0, fingerprint_paths=None, **record):
     """Records the same program with two environments in the order A B B A (`rounds` times) and says per metric whether B
     is better, worse or the same as A, with every value behind it. Runs are `name`-a1, `name`-b1, ... Each takes its
     seconds plus about a minute of read-back. `fingerprint_paths` stops it before the next
@@ -89,6 +139,8 @@ def tool_perf_ab(name, env_a, env_b, rounds=1, skip_s=0, cooldown_s=0, fingerpri
     rounds = int(rounds)
     if not 1 <= rounds <= 5:
         raise paths.ToolError("rounds is 1 to 5")
+    if not _is_finite(equivalence_pct) or not 0.5 <= equivalence_pct <= 50:
+        raise paths.ToolError("equivalence_pct is a number from 0.5 to 50")
     recording.check_env(env_a), recording.check_env(env_b)
     runs, first = {"a": [], "b": []}, None
     if fingerprint_paths:
@@ -105,7 +157,7 @@ def tool_perf_ab(name, env_a, env_b, rounds=1, skip_s=0, cooldown_s=0, fingerpri
             recording.cooldown(cooldown_s)
         label = f"{name}-{side}{len(runs[side]) + 1}"
         runs[side].append(recording.record_new_summary(label, env=env_a if side == "a" else env_b, **record)[0])
-    result = ab_report(name, env_a, env_b, runs, skip_s)
+    result = ab_report(name, env_a, env_b, runs, skip_s, equivalence_pct)
     if fingerprint_paths:
         result["fingerprint"] = (fingerprint.compare(first, fingerprint.fingerprint_paths(fingerprint_paths))
                                  or {"same": True})
@@ -269,7 +321,7 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     return result
 
 
-def ab_report(name, env_a, env_b, runs, skip_s=0):
+def ab_report(name, env_a, env_b, runs, skip_s=0, equivalence_pct=3):
     """Builds perf_ab's answer from the summaries of its runs, named in `runs` as {"a": [...], "b": [...]}, each
     without its first `skip_s` seconds."""
     summaries = {side: [analysis.steady_summary(r, skip_s) for r in names] for side, names in runs.items()}
@@ -286,7 +338,9 @@ def ab_report(name, env_a, env_b, runs, skip_s=0):
         metrics[key] = {"a": values["a"], "b": values["b"], "verdict": ab_verdict(values["a"], values["b"], higher),
                         "cv_pct": {side: cv_pct(v) for side, v in values.items()},
                         "effect_size_pct": effect_size_pct(values["a"], values["b"]),
-                        "drift_detected": {side: drift_detected(v, higher) for side, v in values.items()}}
+                        "drift_detected": {side: drift_detected(v, higher) for side, v in values.items()},
+                        "equivalence": equivalence(values["a"], values["b"], equivalence_pct),
+                        "recommended_rounds": recommended_rounds(values["a"], values["b"], equivalence_pct)}
     frames = [(s.get("gpu") or {}).get("frames", 0) for items in summaries.values() for s in items]
     result = {"name": name, "env_a": env_a, "env_b": env_b, "runs": runs, "metrics": metrics,
               "too_short": min(frames, default=0) < 100}

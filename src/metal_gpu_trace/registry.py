@@ -25,7 +25,7 @@ OUTPUTS = {
     "perf_compare": output({
         "a": N, "b": N, "layer": OBJ, "context": OBJ, "metrics": OBJ, "too_short": STRINGS, "time_apart": OBJ,
         "unpresented": UNPRESENTED, "noisy_environment": OBJ, "screen": OBJ, "power": OBJ, "tier": OBJ, "gpu_state": OBJ,
-        "memory_pressure": OBJ, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
+        "memory_pressure": OBJ, "mismatch": {"type": "array", "items": OBJ}, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
         "suggested_actions": ACTIONS, "skipped_s": NUM, "suggested_skip_s": OBJ, "markdown": N}),
     "perf_diagnose": output({
         "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
@@ -110,7 +110,7 @@ FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
 RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '_', '-'"},
          "program": {**S, "description": "path of the .exe, or of the macOS binary with wine=native"},
-         "seconds": {**I, "description": "seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second"},
+         "seconds": {**I, "description": "seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
          "workdir": {**S, "description": "directory to start in, default the program's own"},
@@ -135,8 +135,8 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
 SAME = {k: {**{t: v[t] for t in ("type", "enum") if t in v}, "description": f"as perf_record's {k}"}
         for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots")}
 
-SKIP = "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them"
-COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled"}
+SKIP = "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them"
+COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled"}
 NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 
 BRANCHES = {
@@ -164,6 +164,7 @@ BRANCHES = {
          "env_a": {**S, "description": "NAME=VALUE pairs for side A, the reference (empty: none)"},
          "env_b": {**S, "description": "NAME=VALUE pairs for side B, the change under test (empty: none)"},
          "rounds": {**I, "description": "A B B A rounds, default 1 (4 recordings), at most 5"},
+         "equivalence_pct": {"type": "number", "description": "% band within which B counts as equal to A (TOST over paired rounds), 0.5-50, default 3"},
          "cooldown_s": COOLDOWN,
                   "skip_s": {"type": "number", "description": SKIP},
          "fingerprint_paths": FILES,
@@ -365,7 +366,8 @@ MERGED = {
             "number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more "
             "numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in "
             "A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in "
-            "fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. "
+            "fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same, "
+            "equivalence (within equivalence_pct; null under 3 pairs) and recommended_rounds. "
             "action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the "
             "shader-compile hitches the first run suffers that the second does not."
         ),

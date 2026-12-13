@@ -41,6 +41,7 @@ def setup(tmp_path, free_gb=500):
     config.OUT = tmp_path / "runs"
     config.OUT.mkdir()
     config.LOCK = tmp_path / "lock"
+    shutil.disk_usage = lambda path: Usage(2 * free_gb * GB, free_gb * GB, free_gb * GB)  # never the host's real disk
     return {"wine": str(wine), "command": [str(program)], "seconds": 30,
             "environ": {"PATH": str(stubs), "TMPDIR": str(tmp_path)}, "read": lambda argv: "no lock here",
             "alive": lambda pid: False}

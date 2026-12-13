@@ -130,6 +130,13 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
     skip = paths.check_skip(skip_s)
     result["suggested_actions"] = [x for r, s in ((a, sa), (b, sb))
                                    for x in suggested_actions(s, r, skip, lambda r=r: _frames_or_none(r))]
+    if result.get("mismatch"):
+        fields = ", ".join(m["field"] for m in result["mismatch"])
+        result["suggested_actions"].insert(0, {
+            "tool": "perf_record", "arguments": {},
+            "reason": f"the runs differ in {fields}: this compares two setups, not one change; "
+                      "record both with the same API, layer and present mode to measure one change",
+        })
     if sa.get("steady"):
         result["skipped_s"] = sa["steady"]["skip_s"]
     settle = {k: v for k, v in ((k, _suggested_skip(r)) for k, r in (("a", a), ("b", b))) if v is not None}

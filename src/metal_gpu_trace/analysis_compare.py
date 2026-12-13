@@ -108,6 +108,29 @@ def time_apart(a, b):
                                        "or heat may differ; record both again close together before calling a change real"}
 
 
+def _dominant_present_mode(s):
+    """Returns the present mode with the largest share in a PresentMon summary, or None."""
+    share = (s.get("presentmon") or {}).get("present_mode_share")
+    if not isinstance(share, dict):
+        return None
+    nums = {k: v for k, v in share.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    return max(nums, key=nums.__getitem__) if nums else None
+
+
+def setup_mismatch(sa, sb):
+    """Returns [{"field", "a", "b"}] for graphics API, translation layer or present mode fields that differ between two
+    summaries; fields missing, None or 'unknown' on either side are skipped."""
+    ca, cb = metrics.common_block(sa), metrics.common_block(sb)
+    pairs = (
+        ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),
+        ("api.translation_layer", ca["api"].get("translation_layer"), cb["api"].get("translation_layer")),
+        ("layer_kind", (metrics.layer_kind(sa) or {}).get("value"), (metrics.layer_kind(sb) or {}).get("value")),
+        ("present_mode", _dominant_present_mode(sa), _dominant_present_mode(sb)),
+    )
+    return [{"field": name, "a": va, "b": vb} for name, va, vb in pairs
+            if va not in (None, "unknown") and vb not in (None, "unknown") and va != vb]
+
+
 def compare_summaries(sa, sb, a, b, short_us=25):
     """perf_compare over two loaded summaries named a and b."""
     numbers = {
@@ -174,6 +197,9 @@ def compare_summaries(sa, sb, a, b, short_us=25):
     if pressure:
         result["memory_pressure"] = pressure
     ma, mb = measurement(sa), measurement(sb)
+    mismatched = setup_mismatch(sa, sb)
+    if ma == mb and mismatched:
+        result["mismatch"] = mismatched
     if ma == mb and sa.get("presentmon") and sb.get("presentmon"):
         pma, pmb = sa["presentmon"], sb["presentmon"]
         result["presentmon"] = {

@@ -3,6 +3,17 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_compare` now returns `mismatch` when two same-platform runs differ in graphics API (`api.runtime`, `api.translation_layer`), `layer_kind` or dominant `present_mode`, and prepends a setup-mismatch note to `suggested_actions`.
+- ✨ `perf_experiment` (`action=ab`) now returns `equivalence` (paired TOST within `equivalence_pct`, default 3 %, range 0.5–50) and `recommended_rounds` (rounds for 80 % power at zero true difference) per metric.
+
+### Fixed
+
+- 🐛 The preflight tests stub the free disk instead of reading the host's, so they pass on a machine with little free space.
+
 ## 0.38.1 — 2026-12-13
 
 (Screenshots from the published test programs: `drawstress` and `bgfx-examples` now come from `workloads-9`, built with the screenshots patch, so `perf_record` with `screenshots` saves PNGs without a local build. Proof: [docs/evidence/v0.38.1.md](docs/evidence/v0.38.1.md).)
