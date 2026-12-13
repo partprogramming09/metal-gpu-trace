@@ -14,13 +14,15 @@ def shown(value):
 
 
 def baseline_users():
-    """Returns {run: the name of the first baseline that lists it}."""
+    """Returns {run name, casefolded: the name of the first baseline that lists it}; casefolded because a case-insensitive
+    disk holds RunA.json and runa.json as one file."""
     if not os.path.lexists(config.BASELINES):
         return {}
     users = {}
     for name, entry in paths.read_object(config.BASELINES, config.BASELINES.name).items():
         for run in entry.get("runs", ()) if isinstance(entry, dict) and isinstance(entry.get("runs"), list) else ():
-            users.setdefault(run, name)
+            if isinstance(run, str):  # a hand-edited file may hold anything; only names can match a run
+                users.setdefault(run.casefold(), name)
     return users
 
 
@@ -34,13 +36,27 @@ def files_of(run, present, out):
         if name not in present:
             continue
         path = out / name
-        mode = os.lstat(path).st_mode
+        try:
+            mode = os.lstat(path).st_mode
+        except OSError as error:
+            raise paths.ToolError(f"could not read {name} ({type(error).__name__}); try again") from None
         if stat.S_ISLNK(mode):
             raise paths.ToolError(f"{name} is a link; perf_runs_delete does not follow links, remove it yourself")
         if not (stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and suffix == ".trace")) or path.resolve().parent != out:
             raise paths.ToolError(f"{name} is not a file of the recording; nothing was deleted")
         found.append((name, path, stat.S_ISDIR(mode)))
     return found
+
+
+def take_lock():
+    """Holds the recording lock the way perf_record.sh takes it (an atomic mkdir holding the owner's pid), so no recording
+    starts while files go; a recording that holds it first, or a lock left by a killed one, refuses the delete."""
+    try:
+        config.LOCK.parent.mkdir(parents=True, exist_ok=True)
+        os.mkdir(config.LOCK)
+    except OSError:
+        raise paths.ToolError("a recording is running: wait for it to end, then delete") from None
+    (config.LOCK / "pid").write_text(str(os.getpid()))
 
 
 def tool_perf_runs_delete(runs, dry_run=True):
@@ -61,6 +77,9 @@ def tool_perf_runs_delete(runs, dry_run=True):
     present = set(os.listdir(out)) if out.is_dir() else set()
     users = baseline_users()
     plan = []
+    for run in runs:
+        if not isinstance(run, str) or not paths.name_ok(run):
+            raise paths.ToolError(f"{shown(run)}: a run name holds only letters, digits, '.', '_' and '-'; take it from perf_runs")
     for run in dict.fromkeys(runs):
         try:
             paths.run_path(run)
@@ -68,17 +87,21 @@ def tool_perf_runs_delete(runs, dry_run=True):
             raise paths.ToolError(f"{shown(run)}: {error}") from None
         if run + ".json" not in present:
             raise paths.ToolError(f"no run {shown(run)}; perf_runs lists them")
-        if run in users:
-            raise paths.ToolError(f"{run} is part of the reference {users[run]}; drop that reference first "
+        if run.casefold() in users:
+            raise paths.ToolError(f"{run} is part of the reference {users[run.casefold()]}; drop that reference first "
                                   "(perf_baseline with another set of runs replaces it)")
         plan.append((run, files_of(run, present, out)))
     names = [name for _, files in plan for name, _, _ in files]
     size = sum(retention.size_of(path) for _, files in plan for _, path, _ in files)
     if not dry_run:
-        for _, files in plan:
-            for name, path, is_dir in reversed(files):  # the summary goes last, so a failed run is still listed
-                try:
-                    shutil.rmtree(path) if is_dir else path.unlink()
-                except OSError as error:
-                    raise paths.ToolError(f"could not delete {name} ({type(error).__name__}); the runs before it are gone") from None
+        take_lock()
+        try:
+            for _, files in plan:
+                for name, path, is_dir in reversed(files):  # the summary goes last, so a failed run is still listed
+                    try:
+                        shutil.rmtree(path) if is_dir else path.unlink()
+                    except OSError as error:
+                        raise paths.ToolError(f"could not delete {name} ({type(error).__name__}); the runs before it are gone") from None
+        finally:
+            shutil.rmtree(config.LOCK, ignore_errors=True)
     return {"dry_run": dry_run, "deleted": [run for run, _ in plan], "files": names, "bytes": size}

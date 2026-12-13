@@ -1569,3 +1569,19 @@ def test_f8_branch_validation_unknown_action_and_readonly_hints(tmp_path):
         pub_ro = registry.TOOLS[pub_name][2].get("readOnlyHint")
         for branch_name in spec["actions"].values():
             assert registry.BRANCHES[branch_name][2].get("readOnlyHint") == pub_ro, (pub_name, branch_name)
+
+
+def test_route_rejects_bad_arguments_and_present_bad_action():
+    """Non-object arguments say so; an action that is present but not a known string is unknown, not missing."""
+    from metal_gpu_trace import metal_trace_mcp, paths, registry  # noqa: F401
+    cases = [("perf_runs", ["x"], "arguments must be an object"), ("perf_runs", "x", "arguments must be an object"),
+             ("perf_runs", {"action": None}, "unknown action None"), ("perf_runs", {"action": 3}, "unknown action 3"),
+             ("perf_runs", {"action": "nope"}, "unknown action 'nope'"), ("perf_install", {}, "missing argument action")]
+    for name, arguments, message in cases:
+        try:
+            registry.route(name, arguments)
+        except paths.ToolError as error:
+            assert message in str(error), (name, arguments, str(error))
+        else:
+            raise AssertionError((name, arguments))
+    assert registry.route("perf_runs", None) == ("perf_runs", None) and registry.route("perf_runs", {})[0] == "perf_runs"

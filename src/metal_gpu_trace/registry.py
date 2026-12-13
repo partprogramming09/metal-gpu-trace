@@ -497,12 +497,11 @@ def route(name, arguments):
     """Routes a public or old tool call to (branch_name, arguments_without_action)."""
     if name in MERGED:
         spec = MERGED[name]
-        if isinstance(arguments, dict):
-            args = dict(arguments)
-            action = args.pop("action", spec["default"])
-        else:
-            args, action = arguments, spec["default"]
-        if action is None:
+        if arguments and not isinstance(arguments, dict):
+            raise paths.ToolError("bad arguments: arguments must be an object")
+        args = dict(arguments) if isinstance(arguments, dict) else arguments
+        action = args.pop("action", spec["default"]) if isinstance(args, dict) else spec["default"]
+        if action is None and not (isinstance(arguments, dict) and "action" in arguments):
             raise paths.ToolError(f"bad arguments: missing argument action (one of {', '.join(spec['actions'])})")
         if not isinstance(action, str) or action not in spec["actions"]:
             raise paths.ToolError(f"bad arguments: unknown action {action!r} (one of {', '.join(spec['actions'])})")

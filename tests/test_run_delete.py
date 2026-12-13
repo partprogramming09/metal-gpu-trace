@@ -122,3 +122,58 @@ def test_tools_list_and_call_end_to_end(tmp_path):
     make(tmp_path, "a")
     result = worker.call("perf_runs_delete", {"runs": ["a"], "dry_run": False})
     assert result["structuredContent"]["deleted"] == ["a"] and os.listdir(tmp_path) == [], result
+
+
+@with_dir
+def test_baseline_match_ignores_case(tmp_path):
+    make(tmp_path, "RunA")
+    (tmp_path / "baselines.json").write_text(json.dumps({"ref": {"runs": ["runa", 7, None]}}))
+    fails(lambda: run_delete.tool_perf_runs_delete(["RunA"], dry_run=False), "reference ref")
+    assert (tmp_path / "RunA.json").exists()
+
+
+@with_dir
+def test_non_string_run_names_are_tool_errors(tmp_path):
+    make(tmp_path, "a")
+    for bad in ({"x": 1}, 3, None, ["a"], "a b"):
+        fails(lambda bad=bad: run_delete.tool_perf_runs_delete(["a", bad], dry_run=False), "run name")
+    assert (tmp_path / "a.json").exists()
+
+
+@with_dir
+def test_a_vanishing_file_names_only_the_file(tmp_path):
+    make(tmp_path, "a")
+    real = os.lstat
+
+    def lstat(path, *a, **k):
+        if str(path).endswith("a.rss.csv"):
+            raise FileNotFoundError(2, "gone", str(path))
+        return real(path, *a, **k)
+    os.lstat = lstat
+    try:
+        try:
+            run_delete.tool_perf_runs_delete(["a"])
+        except paths.ToolError as error:
+            assert "a.rss.csv" in str(error) and str(tmp_path) not in str(error), str(error)
+        else:
+            raise AssertionError("no ToolError")
+    finally:
+        os.lstat = real
+
+
+@with_dir
+def test_lock_is_held_while_deleting_and_released_after(tmp_path):
+    make(tmp_path, "a")
+    seen = []
+    real = run_delete.shutil.rmtree
+
+    def spy(path, *a, **k):
+        if path != config.LOCK:
+            seen.append(os.path.isdir(config.LOCK))
+        return real(path, *a, **k)
+    run_delete.shutil.rmtree = spy
+    try:
+        run_delete.tool_perf_runs_delete(["a"], dry_run=False)
+    finally:
+        run_delete.shutil.rmtree = real
+    assert seen == [True] and not os.path.lexists(config.LOCK)
