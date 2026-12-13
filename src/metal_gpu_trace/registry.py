@@ -286,7 +286,7 @@ BRANCHES = {
                           "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
          "reference": {**S, "description": "reference PNG or folder to compare by file name"},
          "save_diff": {"type": "boolean", "description": "write FLIP map PNGs under METAL_TRACE_OUT ([visual] extra)"},
-         "min_ssim": {"type": "number", "description": "0-1: flag pair as changed if ssim_sampled or worst_ssim is below"}},
+         "min_ssim": {"type": "number", "description": "0-1: a pair with an SSIM under it is changed"}},
         ["path"]),
                           hints("Flag black, flat, frozen or flickering screenshots")),
     "wine_log_census": (winelog.tool_wine_log_census, schema(
