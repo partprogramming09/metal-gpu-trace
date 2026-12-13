@@ -322,3 +322,34 @@ def test_reference_flip_when_installed(tmp_path):
     assert isinstance(pair["flip_mean"], float) and 0.0 <= pair["flip_mean"] <= 1.0, pair
     assert pair["flip_map"] == "diffs/a-flip.png", pair
     assert (tmp_path / "out" / "diffs" / "a-flip.png").is_file()
+
+
+def test_a_diff_map_never_writes_through_a_link(tmp_path):
+    saved_out = config.OUT
+    config.OUT = tmp_path / "out"
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep")
+    try:
+        (config.OUT / "diffs").mkdir(parents=True)
+        (config.OUT / "diffs" / "a-flip.png").symlink_to(victim)
+        assert screenshots._write_diff("a-flip.png", b"new") == "diffs/a-flip.png"
+        assert victim.read_text() == "keep"
+        assert (config.OUT / "diffs" / "a-flip.png").read_bytes() == b"new"
+        assert [p.name for p in (config.OUT / "diffs").iterdir()] == ["a-flip.png"]
+        (config.OUT / "diffs" / "a-flip.png").unlink()
+        (config.OUT / "diffs").rmdir()
+        (config.OUT / "diffs").symlink_to(tmp_path)
+        try:
+            screenshots._write_diff("a-flip.png", b"new")
+            raise AssertionError("a linked diffs folder was written")
+        except paths.ToolError as e:
+            assert "link" in str(e)
+        assert not (tmp_path / "a-flip.png").exists()
+    finally:
+        config.OUT = saved_out
+
+
+def test_screenshots_check_says_it_can_write():
+    from metal_gpu_trace import registry
+    hints = registry.TOOLS["screenshots_check"][2]
+    assert hints["readOnlyHint"] is False and hints["destructiveHint"] is False, hints

@@ -224,7 +224,7 @@ def _in_rects(x, y, width, height, rects):
 
 
 def ssim_sampled(test_frame, ref_frame, rects=(), step=STEP):
-    """Returns (mean_ssim, worst_rect) over non-overlapping windows of sampled Rec.601 luminance."""
+    """Returns (mean_ssim, worst_ssim, worst_rect) over non-overlapping windows of sampled Rec.601 luminance."""
     width, height, t_ch, t_rows = test_frame
     _, _, r_ch, r_rows = ref_frame
     xs = list(range(0, width, step))
@@ -299,18 +299,37 @@ def _save_flip_map(stem, error_map, np):
         rgb = np.repeat(rgb[:, :, None], 3, axis=2)
     height, width = rgb.shape[:2]
     rows = [rgb[y].tobytes() for y in range(height)]
-    rel = f"diffs/{stem}-flip.png"
+    return _write_diff(f"{stem}-flip.png", encode_png(width, height, rows))
+
+
+def _write_diff(name, data):
+    """Writes `data` as METAL_TRACE_OUT/diffs/`name` and returns its relative path."""
     target = config.OUT / "diffs"
+    if os.path.islink(target):
+        raise paths.ToolError("METAL_TRACE_OUT/diffs is a link; remove it to save diff maps")
     target.mkdir(parents=True, exist_ok=True)
-    (target / f"{stem}-flip.png").write_bytes(encode_png(width, height, rows))
-    return rel
+    # an exclusive temporary name, never through a link, renamed over the old map: two calls never mix their bytes,
+    # and a link left at the map's name is replaced rather than followed
+    temporary = target / f".{name}.{os.urandom(4).hex()}.tmp"
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o666)
+    try:
+        with os.fdopen(descriptor, "wb") as out:
+            out.write(data)
+        os.replace(temporary, target / name)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+    return f"diffs/{name}"
 
 
 def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=None, save_diff=False, min_ssim=None):
     """Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.
-    `reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (block that
-    changed most) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in
-    METAL_TRACE_OUT or METAL_TRACE_READ, read-only unless `save_diff`. Checks a run drew, or drew as before; timing:
+    `reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed
+    block) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in
+    METAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:
     perf_diagnose; Wine draws nothing: wine_log_census. Returns {"frames", "ok", "findings"}, + "pairs", "flip",
     "unmatched"."""
     rects = check_rects(ignore_rects)
