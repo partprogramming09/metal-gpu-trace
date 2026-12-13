@@ -42,7 +42,7 @@ If an entry is missing or wrong:
 
 - An unknown **name** raises `no workload '<name>'; workload_list lists them` (`workloads.py::workload_entry`); an unknown **api**, **example**, **dim** or **size** raises the messages in [The test programs](./test-programs.md#how-a-request-becomes-a-command).
 - A **missing field** (say `apis`) would raise a `KeyError` that the tool wrapper turns into an error (**probable**: not traced, not tested).
-- Tests check the shipped file: drawstress must have a 64-character hash and an `https` url, `mtl-x64` must be `rosetta`, and `bgfx-examples` must come from `workloads-8` (`tests/test_recording.py::test_rosetta_layer`, `tests/test_recording.py::test_workloads`; not run).
+- Tests check the shipped file: drawstress must have a 64-character hash and an `https` url, `mtl-x64` must be `rosetta`, and `bgfx-examples` must come from `workloads-9` (`tests/test_recording.py::test_rosetta_layer`, `tests/test_recording.py::test_workloads`; not run).
 
 **To add a program:** build and upload an archive with the workflow, take the SHA-256 of what was uploaded, add the entry
 with its `bytes`, and add a test that reads the shipped entry. Pin by hash: the code refuses anything else (`workloads.py::tool_workload_fetch`).

@@ -73,8 +73,8 @@ new release is a new folder, never an overwrite ([E4, E5](./evidence-data.md)):
 
 | Workload | Release tag | SHA-256 (full) |
 |---|---|---|
-| `drawstress` | `workloads-3` | `2b3b01fa2dd0a7d5a1629046305319130d58ce4d843bd22c3f736071c0bfde2e` |
-| `bgfx-examples` | `workloads-8` | `1d120363981ced4ae01dad57085258206fbc84f35bd9bcdcfe656b1af355d091` |
+| `drawstress` | `workloads-9` | `33b9619cfac4dfcef3d0095d6cbb9095bf51caad0c9cdad0f462ad0325ca9d6b` |
+| `bgfx-examples` | `workloads-9` | `3573ccc5edd7df645e2e5ca2c745c4a2e41d043be0c909fee261c6cd6c8bd0da` |
 | `godot` | `workloads-9` | `a85320f08e1ac2721288441a5317796de4673a6df6fc727b71c135503adc09c5` |
 
 - Built from source by `.github/workflows/workloads.yml` and uploaded to the project's GitHub releases with a `.sha256`
