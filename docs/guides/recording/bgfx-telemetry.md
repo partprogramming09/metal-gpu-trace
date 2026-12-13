@@ -89,7 +89,7 @@ unix_ms,kind,label
 1765656001450,shader_pso,deferred_lit
 ```
 
-The summary records `app_events` (`count`, `kinds`) and attaches up to 5 matching events (from 1 s before the hitch to
+The summary records `app_events` (`count`, and `kinds`: the 50 most common) and attaches up to 5 matching events (from 1 s before the hitch to
 its end) onto each entry of `hitches.worst`.
 
 **Not reproduced:** the real bgfx run that writes this file was not made for this guide (the shipped examples do not

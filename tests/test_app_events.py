@@ -85,3 +85,12 @@ def test_macos_read_bytes_self():
         return
     val = disk_io.read_bytes(os.getpid())
     assert isinstance(val, int) and val >= 0, val
+
+
+def test_app_events_kinds_keep_only_the_most_common():
+    events = [(i, f"k{i}", "") for i in range(200)] + [(500, "load", "")] * 3
+    summary = {}
+    app_events.attach(summary, {"events": events})
+    kinds = summary["app_events"]["kinds"]
+    assert len(kinds) == app_events.MAX_KINDS and kinds["load"] == 3
+    assert summary["app_events"]["count"] == 203

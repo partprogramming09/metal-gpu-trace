@@ -14,6 +14,8 @@ MAX_BYTES = 1 * 2**20
 MAX_EVENTS = 10_000
 MAX_LABEL = 64
 MAX_HITCH_EVENTS = 5
+# a program that puts ids in `kind` could fill the summary with 10 000 keys; count stays exact
+MAX_KINDS = 50
 HITCH_LEAD_MS = 1000  # the hitch plus the second before it: the two clocks agree to a few hundred ms
 KIND = re.compile(r"[A-Za-z0-9_.-]{1,32}")
 
@@ -101,7 +103,7 @@ def attach(summary, parsed):
     if not parsed:
         return
     events = parsed.get("events") or []
-    kinds = dict(collections.Counter(kind for _, kind, _ in events).most_common())
+    kinds = dict(collections.Counter(kind for _, kind, _ in events).most_common(MAX_KINDS))
     block = {"source": "app-file", "count": len(events), "kinds": kinds}
     if parsed.get("truncated"):
         block["truncated"] = True
