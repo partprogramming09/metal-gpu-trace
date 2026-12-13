@@ -315,9 +315,18 @@ MERGED = {
         "default": "launch",
         "hints": hints("Record a program", destructive=True),
         "doc": (
-            "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the "
-            "program at the end). action=launch (default): starts a program or workload and records it. "
-            "action=attach: attaches to an already-running process by pid or name without stopping it."
+            "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the "
+            "runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; "
+            "for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one "
+            "setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. "
+            "action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier "
+            "light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native "
+            "program it launched; refused before it starts when program and workload are both missing, a Wine run has "
+            "no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs "
+            "about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. "
+            "action=attach: records an already-running process, by pid or name, for seconds (default 20) without "
+            "stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the "
+            "summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name."
         ),
     },
     "perf_baseline": {
@@ -325,9 +334,15 @@ MERGED = {
         "default": "save",
         "hints": hints("Save or record a reference", destructive=True, idempotent=False),
         "doc": (
-            "Manages named performance references (baselines) for perf_check. action=save (default): lists "
-            "references, shows one reference, or saves existing runs under a name. action=record: records several "
-            "equal runs in a row and saves them as a reference (records and writes files)."
+            "Saves and reads named references (baselines): the range that several equal runs span, which perf_check "
+            "(action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs "
+            "once use perf_compare instead. action=save (default): with no arguments lists the references; name alone "
+            "shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under "
+            "name and silently replaces a reference of that name. action=record: records count equal runs (default 3, "
+            "1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves "
+            "them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the "
+            "baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of "
+            "references."
         ),
     },
     "perf_experiment": {
@@ -335,10 +350,18 @@ MERGED = {
         "default": None,
         "hints": hints("Run a multi-recording experiment", destructive=True),
         "doc": (
-            "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). "
-            "action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. "
-            "action=ab: records two settings in A B B A order to cancel drift. "
-            "action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter."
+            "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop "
+            "perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already "
+            "recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program "
+            "afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests "
+            "between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, "
+            "rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value "
+            "number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more "
+            "numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in "
+            "A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in "
+            "fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. "
+            "action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the "
+            "shader-compile hitches the first run suffers that the second does not."
         ),
     },
     "perf_install": {
@@ -346,9 +369,14 @@ MERGED = {
         "default": None,
         "hints": hints("Download a test program or PresentMon", destructive=False, idempotent=True, open_world=True),
         "doc": (
-            "Downloads external binaries from the network (writes to cache/local app data). "
-            "action=workload: downloads and builds a test program listed by perf_setup (action=workloads). "
-            "action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture."
+            "Downloads what recording needs that the package does not ship, from the network into the user cache "
+            "(~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there "
+            "is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says "
+            "something is missing; it records nothing (perf_record does). action=workload: fetches a test program by "
+            "name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: "
+            "Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked "
+            "against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the "
+            "program was installed."
         ),
     },
     "perf_setup": {
@@ -357,11 +385,14 @@ MERGED = {
         "default": "doctor",
         "hints": hints("Inspect setup, project, GPU family or workloads", open_world=True),
         "doc": (
-            "Reads environment, project, GPU hardware facts or available workloads (read-only). "
-            "action=doctor (default): checks whether recording tools, disk and permissions are ready. "
-            "action=project: shows the active project and its recordings folder. "
-            "action=gpu_family: returns Apple GPU family facts for a family or chip name. "
-            "action=workloads: lists built-in test programs and whether each is downloaded."
+            "Reads how this machine and project are set up, without recording or writing anything; run it first, and "
+            "again when a recording is refused. To list recordings use perf_runs; to download what is missing use "
+            "perf_install. action=doctor (default): checks the recording tools, Wine, disk, permissions and the lock, "
+            "each check with fatal and a solution, and says whether a newer version is out. action=project: the "
+            "active project from metal-gpu-trace.json and its runs folder. action=gpu_family: Apple's published facts "
+            "for one GPU family (Apple7) or chip (M1 Pro): its chips, features and limits; an unknown name is an "
+            "error. action=workloads: the built-in test programs and whether each is downloaded. Returns the checks, "
+            "the project, the family facts or the workload list."
         ),
     },
     "perf_runs": {
@@ -369,9 +400,14 @@ MERGED = {
         "default": "list",
         "hints": hints("List recordings or follow a trend"),
         "doc": (
-            "Reads saved recordings in the runs folder (read-only). "
-            "action=list (default): lists saved runs with optional filters (paged). "
-            "action=history: follows metrics over time across runs sharing a name prefix."
+            "Lists recordings already saved in the runs folder (METAL_TRACE_OUT, plus METAL_TRACE_READ), read-only; "
+            "use it to find run names for perf_compare, perf_check or perf_diagnose, and perf_runs_delete to remove "
+            "runs. action=list (default): runs newest first with frames, FPS, GPU ms per frame, memory peaks and "
+            "translation layer; prefix, layer, tier, min_frames and only_clean filter by AND; paged with offset "
+            "(default 0) and limit (default 50, max 500). action=history: every run whose name starts with prefix "
+            "(required), oldest first, with FPS, 1% low, GPU ms, stutter, hitches and peak memory and the change from "
+            "first to last; skip_s drops start-up, and no matching run is an error. Returns {total, offset, rows, "
+            "next_offset} or the history rows."
         ),
     },
     "perf_compare": {
@@ -379,9 +415,13 @@ MERGED = {
         "default": "pair",
         "hints": hints("Compare two or more recordings"),
         "doc": (
-            "Compares saved recordings without recording anything new (read-only). "
-            "action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. "
-            "action=matrix: compares 3 to 8 runs side by side against a reference run."
+            "Says how much two or more saved runs differ, read-only and recording nothing. Use it for what changed "
+            "between runs; for a pass/fail verdict against a reference or limits use perf_check, and for why one run "
+            "is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of "
+            "GPU ms, FPS, stutter and memory, the encoder breakdown (short_us, default 25) and suggested_actions; "
+            "markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs "
+            "side by side against reference (default the first); a repeated name is an error. Runs under 100 frames "
+            "or of different tiers compare poorly. Returns the deltas, notes and suggested_actions."
         ),
     },
     "perf_check": {
@@ -389,9 +429,14 @@ MERGED = {
         "default": "baseline",
         "hints": hints("Check a run against a reference or budgets"),
         "doc": (
-            "Judges a saved recording against a reference or numeric limits (read-only). "
-            "action=baseline (default): checks a run against a saved perf_baseline reference. "
-            "action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets."
+            "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see "
+            "how much two runs differ use perf_compare; to save the reference first use perf_baseline. "
+            "action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails "
+            "when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run "
+            "against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is "
+            "assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An "
+            "unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, "
+            "value, ok}]."
         ),
     },
     "perf_diagnose": {
@@ -399,9 +444,13 @@ MERGED = {
         "default": "encoders",
         "hints": hints("Diagnose encoders or Metal memory"),
         "doc": (
-            "Diagnoses bottlenecks in a saved recording (read-only). "
-            "action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. "
-            "action=memory: breaks down Metal resource allocations and drops by resource type."
+            "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, "
+            "for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into "
+            "too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by "
+            "default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are "
+            "refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; "
+            "refused when the run has no resource_allocations (record it with tier standard or deep). Returns the "
+            "findings and suggested_actions; run the first one that fits."
         ),
     },
     "trace_query": {
@@ -409,10 +458,14 @@ MERGED = {
         "default": "query",
         "hints": hints("Inspect a kept .trace or tables file"),
         "doc": (
-            "Reads tables from a kept macOS .trace or tables file (read-only). "
-            "action=query (default): queries rows, windows or aggregates from one table (paged). "
-            "action=tables: lists the tables present in the trace. "
-            "action=count: counts rows per table and busiest processes."
+            "Reads the raw Instruments tables of one run when its summary is not enough, read-only. It reads the kept "
+            ".trace (tier deep or KEEP_TRACE=1), else the run's <run>.tables.sqlite; with neither it is an error. "
+            "perf_runs (tables_kept) says which runs have them; perf_diagnose and perf_compare answer the usual "
+            "questions first. action=query (default): rows of one schema (letters, digits and -), optionally inside "
+            "window_ms (1-3600000); where, columns, group_by, aggregates and order_by work on the tables file only; "
+            "paged with offset (default 0) and limit (default 50, max 500). action=tables: the schemas present. "
+            "action=count: rows per schema and the busiest processes. Returns {total, offset, rows, next_offset}, the "
+            "table list or the counts."
         ),
     },
     "capture_read": {
@@ -420,10 +473,14 @@ MERGED = {
         "default": "summary",
         "hints": hints("Inspect or compare .gputrace captures"),
         "doc": (
-            "Reads Xcode .gputrace GPU captures (read-only). "
-            "action=summary (default): summarizes a single .gputrace bundle. "
-            "action=diff: compares two .gputrace bundles. "
-            "action=records: reads a capture's records (paged)."
+            "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit "
+            "inside METAL_TRACE_OUT or METAL_TRACE_READ. Use it to see what happens inside one frame; to time many "
+            "frames record with perf_record and compare with perf_compare. action=summary (default): command buffers, "
+            "encoders, draws, debug groups and the 100 most frequent calls of capture, with calls_total. action=diff: "
+            "a against b, totals per Metal call (a, b, delta) and the 100 debug groups that changed most. "
+            "action=records: one page of raw command-stream records (offset, size, id, name), paged with offset "
+            "(default 0) and limit (default 100, max 500). Returns the summary, the diff or {total, offset, rows, "
+            "next_offset}."
         ),
     },
 }

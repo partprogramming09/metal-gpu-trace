@@ -11,7 +11,9 @@ from metal_gpu_trace import analysis, config, gputrace_read, paths, perf_report,
 
 def tool_perf_export_trace(run):
     """Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and
-    chrome://tracing: one slice per GPU frame. Returns the file name and the number of frames."""
+    chrome://tracing: one slice per GPU frame. Use it to look at frame timing on a timeline; for numbers use perf_compare
+    or perf_diagnose, and for the raw Instruments rows trace_query. It writes one file and records nothing; a run with no
+    per-frame file is an error (record it again). Returns the file name and the number of frames."""
     run = analysis.resolve_run(run)
     paths.run_path(run)
     source = table_files.find(config.OUT, f"{run}.frames")
