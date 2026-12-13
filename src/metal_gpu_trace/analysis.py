@@ -512,9 +512,9 @@ def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ra
     if idle_share is not None:
         out.append(f"GPU idle share {idle_share:.0%}; GPU {gpu_ms:.1f} ms against {interval_ms:.1f} ms between frames.")
     if bottleneck == "GPU_STUCK_NO_PRESENT":
-        ch = (stuck or {}).get("channel") or "unknown"
         busy = (stuck or {}).get("busy_s")
-        out.append(f"The GPU was busy {busy if busy is not None else 0} s in a single {ch} submission and the program did not present.")
+        out.append(f"The GPU was busy {busy} s in a single {stuck.get('channel') or 'GPU'} submission and the program did not "
+                   "present." if busy is not None else "The GPU had to be recovered and the program did not present.")
     if bottleneck == "MEMORY_PRESSURE_SUSPECTED":
         basis = f"{MEMORY_RAM_SHARE:.0%} of the RAM" if ram_known else "the fixed limit"
         out.append(f"Working set {working_set:.0f} MiB is above {limit_mib:.0f} MiB ({basis}) with uneven frame times.")
@@ -640,10 +640,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     stuck = stuck if bottleneck == "GPU_STUCK_NO_PRESENT" else None
     stalled = unpresented(**{run: s})
     if bottleneck == "GPU_STUCK_NO_PRESENT":
-        ch = stuck["channel"] or "unknown"
-        busy = stuck["busy_s"] if stuck["busy_s"] is not None else 0
-        recommendations.insert(0, f"A single {ch} GPU submission ran {busy} s without finishing and the program did not present "
-                                  "(probably the program's: Metal does not attribute it): isolate the translation layer and record 10 s.")
+        what = (f"A single {stuck['channel'] or 'GPU'} submission ran {stuck['busy_s']} s without finishing (probably the "
+                "program's: Metal does not attribute it)" if stuck["busy_s"] is not None else "The GPU had to be recovered")
+        recommendations.insert(0, f"{what} and the program did not present: isolate the translation layer and record 10 s.")
     elif stalled:
         recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
                                   "minimized, or a load that presented nothing): that work does not count as frames and this "
@@ -670,7 +669,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
             "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
             **({"unpresented": stalled} if stalled else {}),
-            "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run))}
+            "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run), stuck)}
 
 
 @reads_recordings

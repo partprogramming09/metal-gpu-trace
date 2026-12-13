@@ -1975,6 +1975,24 @@ def test_diagnose_gpu_stuck_no_present(tmp_path):
                 "gpu_unattributed": {"rows": 1, "busy_s": 0.012, "by_channel_s": {"Render": 0.012},
                                      "longest_submission": {"busy_s": 0.012, "span_s": 0.012, "rows": 1, "channel": "Render"}},
             }, "DISPLAY_SYNCED", None),
+            # 5. a GPU recovery after it stopped presenting, with no long submission: the verdict without invented numbers
+            ("recovered_only", {
+                "gpu": {"frames": 0, "unpresented": {"from_s": 1.0}}, "encoders": enc, "gpu_idle": {},
+                "gpu_activity": {"gpu_recovered": True, "recoveries": 1},
+            }, "GPU_STUCK_NO_PRESENT", {"channel": None, "busy_s": None, "span_s": None, "attributed": False}),
+            # 6. same with a short 0.2 s submission: it is not the stuck one, so it is not named
+            ("recovered_short", {
+                "gpu": {"frames": 0, "unpresented": {"from_s": 1.0}}, "encoders": enc, "gpu_idle": {},
+                "gpu_activity": {"gpu_recovered": True, "recoveries": 1},
+                "gpu_unattributed": {"rows": 1, "busy_s": 0.2, "by_channel_s": {"Compute": 0.2},
+                                     "longest_submission": {"busy_s": 0.2, "span_s": 0.2, "rows": 1, "channel": "Compute"}},
+            }, "GPU_STUCK_NO_PRESENT", {"channel": None, "busy_s": None, "span_s": None, "attributed": False}),
+            # 7. memory pressure wins over a stuck submission, and the next action follows that verdict
+            ("memory_and_stuck", {
+                "gpu": {**healthy_gpu, "frame_jitter_ms": 9.0, "unpresented": {"from_s": 5.0}},
+                "encoders": enc, "gpu_idle": {"idle_share": 0.40}, "process_rss_mib": {"max": 999999.0},
+                "gpu_activity": {"gpu_recovered": True, "recoveries": 1},
+            }, "MEMORY_PRESSURE_SUSPECTED", None),
         ]
         for name, summary, want_bottleneck, want_stuck in cases:
             (tmp_path / f"{name}.json").write_text(json.dumps(summary))
@@ -1991,6 +2009,14 @@ def test_diagnose_gpu_stuck_no_present(tmp_path):
                 assert not any("too short" in a["reason"] for a in got["suggested_actions"]), got["suggested_actions"]
                 assert not any(a["tool"] == "perf_record" and "window visible" in a["reason"]
                                for a in got["suggested_actions"]), got["suggested_actions"]
+            elif name.startswith("recovered_"):
+                assert not any(" 0 s" in t or "0.2 s" in t or "unknown" in t for t in got["why"] + got["recommendations"]), got
+                assert got["suggested_actions"][0]["tool"] == "perf_ab", got["suggested_actions"]
+            elif name == "memory_and_stuck":
+                assert not any(a["tool"] == "perf_ab" and a["arguments"] == {} for a in got["suggested_actions"]), \
+                    got["suggested_actions"]
+                assert any(a["tool"] == "perf_record" and "window visible" in a["reason"]
+                           for a in got["suggested_actions"]), got["suggested_actions"]
             elif name == "unpres_plain":
                 assert any("window visible" in r for r in got["recommendations"]), got["recommendations"]
                 assert any(a["tool"] == "perf_record" and "window visible" in a["reason"]

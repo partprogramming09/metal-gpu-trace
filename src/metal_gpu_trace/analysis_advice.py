@@ -17,7 +17,7 @@ STUCK_SUBMISSION_S = 1.0  # one unattributed GPU submission at least this long w
 def stuck_submission(summary):
     """Returns {"channel", "busy_s", "span_s", "attributed": False} when one unattributed GPU submission ran at least
     STUCK_SUBMISSION_S with zero frames, or when the run stopped presenting with a GPU recovery or a long unattributed
-    submission; else None. When triggered only by gpu_recovered without a long submission, channel/busy_s/span_s are None."""
+    submission; else None. Without a long submission (only gpu_recovered), channel, busy_s and span_s are None."""
     gpu = summary.get("gpu") if isinstance(summary.get("gpu"), dict) else {}
     unattr = summary.get("gpu_unattributed") if isinstance(summary.get("gpu_unattributed"), dict) else {}
     longest = unattr.get("longest_submission") if isinstance(unattr.get("longest_submission"), dict) else None
@@ -26,7 +26,7 @@ def stuck_submission(summary):
     long_sub = busy is not None and busy >= STUCK_SUBMISSION_S
     frames = _number(gpu.get("frames"))
     if (long_sub and frames == 0) or (gpu.get("unpresented") and (activity.get("gpu_recovered") is True or long_sub)):
-        src = longest or {}
+        src = longest if long_sub else {}  # a short submission is not the one that hung
         return {"channel": src.get("channel"), "busy_s": src.get("busy_s"), "span_s": src.get("span_s"),
                 "attributed": False}
     return None
@@ -48,11 +48,12 @@ def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
-def suggested_actions(summary, run, skip_s=0, rows=None):
+def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
     """Returns what to call next for a run, as [{"tool", "arguments", "reason"}] (empty when nothing applies): `tool` is one
     of this server's, `arguments` only what the rule knows (the program's own arguments are not known, and the reason says
     so). `rows` is the run's frames from read_frames, None when it has no per-frame file; a function that returns them is
-    called only when a rule needs them."""
+    called only when a rule needs them. `stuck` is perf_diagnose's stuck_submission once it chose its verdict (a memory
+    verdict leaves it None); left out, it is worked out from the summary."""
     summary = summary if isinstance(summary, dict) else {}
     gpu, hitches = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("gpu", "hitches"))
     causes = hitches.get("causes") if isinstance(hitches.get("causes"), dict) else {}
@@ -72,7 +73,7 @@ def suggested_actions(summary, run, skip_s=0, rows=None):
         if skip is not None and skip > skip_s:
             add("perf_compare", {"skip_s": skip}, f"every shader hitch among the 20 longest ends within the first {skip} s: "
                 "compare without that start-up (this reads only the 20 longest hitches)")
-    stuck = stuck_submission(summary)
+    stuck = stuck_submission(summary) if stuck is ... else stuck
     if stuck:
         add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
             "translation-layer switch to compare")
