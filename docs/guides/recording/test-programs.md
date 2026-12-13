@@ -24,6 +24,12 @@ checked against what the program should do (`tool_workload_list`, `workloads.py:
 `21-deferred`, `48-drawindirect` in `bgfx-examples`), which accept `perf_record`'s `screenshots` parameter to save
 deterministic PNG frames into `<run>.shots/`.
 
+On Windows native runs, `perf_record` with `screenshots` writes the same `<run>.shots/` folder. To compare a Mac run
+against a Windows run, copy the Windows `<run>.shots/` folder to the Mac (or share its parent folder), add that folder
+to `METAL_TRACE_READ`, and call `screenshots_check` with `path=<mac run>.shots` and `reference=<windows run>.shots`.
+Different GPUs never reach an SSIM of 1.0, so pick `min_ssim` after measuring a baseline pair, and make sure both
+captures have the same size in physical pixels (watch macOS Retina scaling and Windows DPI scaling).
+
 ## How a request becomes a command
 
 `workload_command`, `workloads.py::workload_command`:

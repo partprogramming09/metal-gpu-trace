@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
@@ -238,7 +239,10 @@ def clean_runs(out_dir, keep_runs):
             if related.suffix == ".trace":  # the same rule as prune_runs.sh: only the disk quota frees a .trace
                 continue
             try:
-                related.unlink()
+                if related.is_dir() and not related.is_symlink():
+                    shutil.rmtree(related)
+                else:
+                    related.unlink()
             except OSError:
                 pass
 
