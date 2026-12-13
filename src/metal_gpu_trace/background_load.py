@@ -213,10 +213,12 @@ def _work(kind):
             sum(range(10000))
         return
     if kind == "memory":
-        src, dst = bytearray(128 * MIB), bytearray(128 * MIB)
+        src, dst = memoryview(bytearray(128 * MIB)), memoryview(bytearray(128 * MIB))
+        step = 8 * MIB  # counted per slice: a slow machine stopped mid-pass still reports what it copied
         while _loading():
-            dst[:] = src
-            _state["bytes"] += len(src)
+            for at in range(0, len(src), step):
+                dst[at:at + step] = src[at:at + step]
+                _state["bytes"] += step
         return
     total = int(os.environ.get(DISK_MIB_ENV, "1024")) * MIB
     chunk = bytes(8 * MIB)
