@@ -8,6 +8,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Added
 
 - ✨ macOS summaries now count GPU intervals with no process (`pid` is null) in `gpu_unattributed` grouped by `gpu-submission-id` (rows, total busy seconds, per-channel seconds, and the longest submission), and report total own GPU seconds per channel (including unpresented frames) in `gpu.channel_busy_s`.
+- ✨ `perf_doctor` and `doctor` say whether PyPI has a newer release than the running server (`update`: `available` with the version and the manual fix, `ok`, `unknown` when PyPI cannot be read, `off`). It is only a notice: nothing is downloaded or installed, since a host may pin the files it runs. `METAL_TRACE_NO_UPDATE_CHECK=1` turns the PyPI read off; `perf_doctor` is now marked `openWorldHint`.
 
 ## 0.35.0 — 2026-12-12
 
