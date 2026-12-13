@@ -3,16 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.38.0 — 2026-12-13
+
+(Screenshots you can compare: `screenshots_check` measures how much each screenshot differs from a reference, and `perf_record` can save the same frames of a patched bgfx workload on every run. Proof: [docs/evidence/v0.38.0.md](docs/evidence/v0.38.0.md).)
 
 ### Added
 
-- 📸 `perf_record` accepts `screenshots` (1 to 8 positive frame numbers) for patched bgfx workloads (`drawstress` and `bgfx-examples` `16-shadowmaps`, `21-deferred`, `48-drawindirect`): sets `BGFX_FIXED_DT`, `BGFX_SHOT_FRAMES` and `BGFX_SHOT_DIR`, saves PNGs to `<run>.shots/`, records the saved and missing frames in the summary's `screenshots` (no folder when the program saved none), deletes `.shots/` with `perf_runs_delete`, and adds a `screenshots_check` step to the `compare-layer` prompt.
-- ✨ `screenshots_check` accepts `reference` (a PNG or folder of PNGs to compare against by file name), `min_ssim` (0–1 threshold to flag a pair as `changed` when `ssim_sampled` or `worst_ssim` falls below it) and `save_diff` (writes each pair's FLIP error map PNG under `METAL_TRACE_OUT` when available). Always computes standard-library windowed SSIM on sampled luminance (`ssim_sampled`, `worst_ssim`, `changed_share`, `worst_rect`, `unmatched`); adds NVIDIA FLIP (`flip_mean`) when the optional `[visual]` extra is installed (`pip install metal-gpu-trace[visual]`: `numpy` ~22 MB + `flip-evaluator` ~0.4 MB, prebuilt wheels for Python 3.8–3.13 only; base install keeps zero dependencies).
+- ✨ `screenshots_check` accepts `reference` (a PNG or folder of PNGs to compare against by file name), `min_ssim` (0–1 threshold to flag a pair as `changed` when `ssim_sampled` or `worst_ssim` falls below it) and `save_diff` (writes each pair's FLIP error map PNG under `METAL_TRACE_OUT` when available). Always computes standard-library windowed SSIM on sampled luminance (`ssim_sampled`, `worst_ssim`, `changed_share`, `worst_rect`, `unmatched`); adds NVIDIA FLIP (`flip_mean`) when the optional `[visual]` extra is installed (`pip install metal-gpu-trace[visual]`: `numpy` ~22 MB + `flip-evaluator` ~0.4 MB, prebuilt wheels for Python 3.8–3.13 only; base install keeps zero dependencies). [proof](docs/evidence/v0.38.0.md#screenshots-compared-with-a-reference)
+- 🧪 `perf_record` accepts `screenshots` (1 to 8 positive frame numbers) for patched bgfx workloads (`drawstress` and `bgfx-examples` `16-shadowmaps`, `21-deferred`, `48-drawindirect`): sets `BGFX_FIXED_DT`, `BGFX_SHOT_FRAMES` and `BGFX_SHOT_DIR`, saves PNGs to `<run>.shots/`, records the saved and missing frames in the summary's `screenshots` (no folder when the program saved none), deletes `.shots/` with `perf_runs_delete`, and adds a `screenshots_check` step to the `compare-layer` prompt. Experimental: the published workload binaries predate the patch, so a real run saving PNGs was not shown. [proof](docs/evidence/v0.38.0.md#deterministic-screenshots-while-recording)
 
 ### Fixed
 
-- 🧹 On Windows, pruning old runs now removes each run's `<run>.shots/` folder (previously `unlink` failed on directories and left `.shots/` behind).
+- 🛠️ On Windows, pruning old runs now removes each run's `<run>.shots/` folder (previously `unlink` failed on directories and left `.shots/` behind). [proof](docs/evidence/v0.38.0.md#windows-prune-removes-screenshot-folders)
 
 ## 0.37.1 — 2026-12-13
 
