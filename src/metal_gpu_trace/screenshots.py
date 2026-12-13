@@ -7,9 +7,11 @@ import stat
 import struct
 import zlib
 
-from metal_gpu_trace import paths
+from metal_gpu_trace import config, paths
 
 STEP = 4  # pixels sampled per axis step: the statistics need no full scan
+COMPARE_WINDOW = 4  # sampled pixels per SSIM window side
+FLIP_REASON = "pip install metal-gpu-trace[visual] (Python 3.11 to 3.13)"
 FLAT_SHARE = 0.999  # share of samples within FLAT_SPREAD of the first one that makes a frame flat
 FLAT_SPREAD = 4
 BLACK_MEAN = 8  # a flat frame whose first sample averages under this is black
@@ -185,23 +187,149 @@ def files_of(path):
     return [where]
 
 
-def tool_screenshots_check(path, sequence=False, ignore_rects=None):
-    """Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's
-    PNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves
-    out areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or
-    METAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,
-    and wine_log_census when a Wine program fails to draw. Returns {"frames", "ok", "findings": [{"file", "problem"}]}."""
+def _chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def encode_png(width, height, rgb_rows):
+    """Encodes an 8-bit RGB PNG from a sequence of `height` rows of `width * 3` bytes."""
+    raw = bytearray()
+    for row in rgb_rows:
+        raw.append(0)
+        raw += row
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return SIGNATURE + _chunk(b"IHDR", header) + _chunk(b"IDAT", zlib.compress(bytes(raw))) + _chunk(b"IEND", b"")
+
+
+def _load_flip():
+    """Imports numpy before flip_evaluator; importing flip_evaluator without numpy aborts the process."""
+    try:
+        import numpy
+        import flip_evaluator
+    except Exception:
+        return None, None
+    return numpy, flip_evaluator
+
+
+def _to_rgb_float(frame, np):
+    width, height, channels, rows = frame
+    arr = np.frombuffer(b"".join(rows), dtype=np.uint8).reshape((height, width, channels))
+    if channels == 4:
+        arr = arr[:, :, :3]
+    return arr.astype(np.float32) / 255.0
+
+
+def _in_rects(x, y, width, height, rects):
+    return any(x0 * width <= x < x1 * width and y0 * height <= y < y1 * height for x0, y0, x1, y1 in rects)
+
+
+def ssim_sampled(test_frame, ref_frame, rects=(), step=STEP):
+    """Returns (mean_ssim, worst_rect) over non-overlapping windows of sampled Rec.601 luminance."""
+    width, height, t_ch, t_rows = test_frame
+    _, _, r_ch, r_rows = ref_frame
+    xs = list(range(0, width, step))
+    ys = list(range(0, height, step))
+    win = COMPARE_WINDOW
+    c1, c2 = (0.01 * 255.0) ** 2, (0.03 * 255.0) ** 2
+    scores = []
+    worst_score = 2.0
+    worst_rect = [0.0, 0.0, 0.0, 0.0]
+    for wy in range(0, len(ys), win):
+        y_slice = ys[wy:wy + win]
+        for wx in range(0, len(xs), win):
+            x_slice = xs[wx:wx + win]
+            n = 0
+            sx = sy = sxx = syy = sxy = 0.0
+            for y in y_slice:
+                t_row, r_row = t_rows[y], r_rows[y]
+                for x in x_slice:
+                    if rects and _in_rects(x, y, width, height, rects):
+                        continue
+                    ti, ri = x * t_ch, x * r_ch
+                    lx = 0.299 * t_row[ti] + 0.587 * t_row[ti + 1] + 0.114 * t_row[ti + 2]
+                    ly = 0.299 * r_row[ri] + 0.587 * r_row[ri + 1] + 0.114 * r_row[ri + 2]
+                    sx += lx
+                    sy += ly
+                    sxx += lx * lx
+                    syy += ly * ly
+                    sxy += lx * ly
+                    n += 1
+            if not n:
+                continue
+            mx, my = sx / n, sy / n
+            vx = max(0.0, sxx / n - mx * mx)
+            vy = max(0.0, syy / n - my * my)
+            cov = sxy / n - mx * my
+            score = ((2.0 * mx * my + c1) * (2.0 * cov + c2)) / ((mx * mx + my * my + c1) * (vx + vy + c2))
+            scores.append(score)
+            if score < worst_score:
+                worst_score = score
+                x0 = x_slice[0] / width
+                y0 = y_slice[0] / height
+                x1 = min(1.0, (x_slice[-1] + step) / width)
+                y1 = min(1.0, (y_slice[-1] + step) / height)
+                worst_rect = [round(x0, 4), round(y0, 4), round(x1, 4), round(y1, 4)]
+    if not scores:
+        return 1.0, 1.0, [0.0, 0.0, 0.0, 0.0]
+    return round(sum(scores) / len(scores), 4), round(worst_score, 4), worst_rect
+
+
+def _pair_files(path_files, path_is_dir, ref_files, ref_is_dir):
+    if not path_is_dir and not ref_is_dir:
+        return [(path_files[0], ref_files[0])], []
+    ref_by_name = {f.name: f for f in ref_files}
+    test_names = {f.name for f in path_files}
+    pairs, unmatched = [], []
+    for f in path_files:
+        if f.name in ref_by_name:
+            pairs.append((f, ref_by_name[f.name]))
+        else:
+            unmatched.append(f.name)
+    for r in ref_files:
+        if r.name not in test_names:
+            unmatched.append(r.name)
+    unmatched.sort(key=natural)
+    return pairs, unmatched
+
+
+def _save_flip_map(stem, error_map, np):
+    gray = (np.clip(error_map.squeeze(), 0.0, 1.0) * 255.0).astype(np.uint8)
+    height, width = gray.shape
+    rgb = np.repeat(gray[:, :, None], 3, axis=2)
+    rows = [rgb[y].tobytes() for y in range(height)]
+    rel = f"diffs/{stem}-flip.png"
+    target = config.OUT / "diffs"
+    target.mkdir(parents=True, exist_ok=True)
+    (target / f"{stem}-flip.png").write_bytes(encode_png(width, height, rows))
+    return rel
+
+
+def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=None, save_diff=False, min_ssim=None):
+    """Flags black, uniform, and (with `sequence`) frozen or flickering PNGs; with `reference` compares matching files
+    by windowed SSIM (`ssim_sampled`, `worst_ssim`, `worst_rect`) and optional FLIP (`[visual]` extra, Python 3.11-3.13;
+    `save_diff` writes error maps under METAL_TRACE_OUT). `min_ssim` (0-1) flags pairs as `changed`; `ignore_rects` (up
+    to 8) skips areas. Reads up to 100 PNGs in METAL_TRACE_OUT/READ. Neighbours: perf_diagnose, wine_log_census.
+    Returns {"frames", "ok", "findings"} (+ {"pairs", "flip", "unmatched"} with `reference`)."""
     rects = check_rects(ignore_rects)
     if not isinstance(sequence, bool):
         raise paths.ToolError("sequence is true or false")
+    if not isinstance(save_diff, bool):
+        raise paths.ToolError("save_diff is true or false")
+    if min_ssim is not None and (
+        isinstance(min_ssim, bool) or not isinstance(min_ssim, (int, float)) or not math.isfinite(min_ssim)
+        or not 0 <= min_ssim <= 1
+    ):
+        raise paths.ToolError("min_ssim is a number from 0 to 1")
+    where = paths.allowed(path)
     files = files_of(path)
-    frames, sizes, total = [], set(), 0
+    decoded_by_name, frames, sizes, total = {}, [], set(), 0
     for file in files:
         decoded = decode(read_file(file), file.name)
         total += decoded[0] * decoded[1]
         if total > MAX_TOTAL_PIXELS:
             raise paths.ToolError(f"{file.name}: at most {MAX_TOTAL_PIXELS} pixels are read in one call; check fewer or smaller screenshots")
         sizes.add(decoded[:2])
+        decoded_by_name[file.name] = decoded
         frames.append(sample(decoded, rects))
     if sequence and len(sizes) > 1:
         raise paths.ToolError("the screenshots of a sequence share one size; these do not")
@@ -220,4 +348,55 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None):
         for i in range(1, len(frames) - 1):
             if diffs[i - 1] > CHANGED and diffs[i] > CHANGED and share_different(frames[i - 1], frames[i + 1]) <= SAME:
                 findings.append({"file": files[i].name, "problem": "flicker"})
-    return {"frames": len(files), "ok": not findings, "findings": findings}
+    result = {"frames": len(files), "ok": not findings, "findings": findings}
+    if reference is None:
+        return result
+    ref_where = paths.allowed(reference)
+    ref_files = files_of(reference)
+    paired, unmatched = _pair_files(files, where.is_dir(), ref_files, ref_where.is_dir())
+    np, flip_mod = _load_flip()
+    flip_info = {"available": True} if flip_mod is not None else {"available": False, "reason": FLIP_REASON}
+    samples_by_name = {f.name: px for f, px in zip(files, frames)}
+    pairs_out = []
+    for test_file, ref_file in paired:
+        test_dec = decoded_by_name[test_file.name]
+        ref_dec = decode(read_file(ref_file), ref_file.name)
+        total += ref_dec[0] * ref_dec[1]
+        if total > MAX_TOTAL_PIXELS:
+            raise paths.ToolError(f"{ref_file.name}: at most {MAX_TOTAL_PIXELS} pixels are read in one call; check fewer or smaller screenshots")
+        if test_dec[:2] != ref_dec[:2]:
+            raise paths.ToolError(
+                f"{test_file.name}: size {test_dec[0]}x{test_dec[1]} differs from reference {ref_dec[0]}x{ref_dec[1]}"
+            )
+        ssim_val, worst_ssim, worst_rect = ssim_sampled(test_dec, ref_dec, rects)
+        test_px = samples_by_name[test_file.name]
+        ref_px = sample(ref_dec, rects)
+        changed = round(share_different(test_px, ref_px), 4) if test_px else 0.0
+        entry = {
+            "file": test_file.name,
+            "ssim_sampled": ssim_val,
+            "worst_ssim": worst_ssim,
+            "flip_mean": None,
+            "changed_share": changed,
+            "worst_rect": worst_rect,
+        }
+        if min_ssim is not None and (ssim_val < min_ssim or worst_ssim < min_ssim):
+            findings.append({"file": test_file.name, "problem": "changed"})
+        if flip_mod is not None:
+            ref_arr = _to_rgb_float(ref_dec, np)
+            test_arr = _to_rgb_float(test_dec, np)
+            width, height = test_dec[:2]
+            for x0, y0, x1, y1 in rects:
+                test_arr[int(y0 * height):int(y1 * height), int(x0 * width):int(x1 * width)] = (
+                    ref_arr[int(y0 * height):int(y1 * height), int(x0 * width):int(x1 * width)]
+                )
+            error_map, mean, _ = flip_mod.evaluate(ref_arr, test_arr, "LDR")
+            entry["flip_mean"] = round(float(mean), 4)
+            if save_diff:
+                entry["flip_map"] = _save_flip_map(test_file.stem, error_map, np)
+        pairs_out.append(entry)
+    result["ok"] = not findings
+    result["pairs"] = pairs_out
+    result["flip"] = flip_info
+    result["unmatched"] = unmatched
+    return result

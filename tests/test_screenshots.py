@@ -238,3 +238,87 @@ def test_a_bad_path_argument_is_a_tool_error(tmp_path):
     with Readable(tmp_path):
         for bad in ("a\0b", 5, None):
             assert raises(lambda bad=bad: screenshots.tool_screenshots_check(bad)), bad
+
+
+def test_reference_comparison_table(tmp_path):
+    """Covers identical images, a masked patch, mismatched sizes, unmatched files, ignore_rects and missing FLIP."""
+    def patch_removed(x, y):
+        if 32 <= x < 64 and 24 <= y < 48:
+            return (255, 255, 255)
+        return scene(1)(x, y)
+
+    cases = [
+        ("same", (64, 48, scene(1)), (64, 48, scene(1)), None, None, None),
+        ("patch", (64, 48, patch_removed), (64, 48, scene(1)), None, None, None),
+        ("patch_threshold", (64, 48, patch_removed), (64, 48, scene(1)), None, 0.99, None),
+        ("ignored_patch", (64, 48, patch_removed), (64, 48, scene(1)), [[0.5, 0.5, 1.0, 1.0]], 0.99, None),
+        ("size_mismatch", (64, 48, scene(1)), (32, 24, scene(1)), None, None, "64x48"),
+        ("unmatched", (64, 48, scene(1)), (64, 48, scene(1)), None, None, None),
+        ("no_flip", (64, 48, scene(1)), (64, 48, scene(1)), None, None, None),
+    ]
+    for name, test_spec, ref_spec, rects, min_ssim, err_needle in cases:
+        case_dir = tmp_path / name
+        t_dir, r_dir = case_dir / "test", case_dir / "ref"
+        t_dir.mkdir(parents=True)
+        r_dir.mkdir(parents=True)
+        write(t_dir, "frame.png", png(*test_spec))
+        write(r_dir, "frame.png", png(*ref_spec))
+        if name == "unmatched":
+            write(t_dir, "only_test.png", png(64, 48, scene(2)))
+            write(r_dir, "only_ref.png", png(64, 48, scene(3)))
+        saved_loader = screenshots._load_flip
+        if name == "no_flip":
+            screenshots._load_flip = lambda: (None, None)
+        try:
+            with Readable(case_dir):
+                if err_needle:
+                    msg = raises(lambda t=t_dir, r=r_dir: screenshots.tool_screenshots_check(str(t), reference=str(r)))
+                    assert err_needle in msg and "32x24" in msg, (name, msg)
+                    continue
+                got = screenshots.tool_screenshots_check(
+                    str(t_dir), reference=str(r_dir), ignore_rects=rects, min_ssim=min_ssim
+                )
+        finally:
+            screenshots._load_flip = saved_loader
+        pair = got["pairs"][0]
+        assert str(case_dir) not in json.dumps(got), (name, got)
+        if name == "same":
+            assert pair["ssim_sampled"] == 1.0 and pair["worst_ssim"] == 1.0 and pair["changed_share"] == 0.0, pair
+        elif name == "patch":
+            assert pair["ssim_sampled"] < 1.0 and pair["worst_ssim"] < pair["ssim_sampled"], pair
+            assert pair["changed_share"] > 0.0 and got["ok"] is True and got["findings"] == [], got
+            x0, y0, x1, y1 = pair["worst_rect"]
+            assert x0 >= 0.5 and y0 >= 0.5 and x1 <= 1.0 and y1 <= 1.0, pair
+        elif name == "patch_threshold":
+            assert got["ok"] is False and got["findings"] == [{"file": "frame.png", "problem": "changed"}], got
+        elif name == "ignored_patch":
+            assert pair["ssim_sampled"] == 1.0 and pair["worst_ssim"] == 1.0 and got["ok"] is True, got
+        elif name == "unmatched":
+            assert got["unmatched"] == ["only_ref.png", "only_test.png"], got
+        elif name == "no_flip":
+            assert got["flip"] == {"available": False, "reason": screenshots.FLIP_REASON}, got
+            assert pair["flip_mean"] is None, pair
+
+
+def test_reference_flip_when_installed(tmp_path):
+    np, flip_mod = screenshots._load_flip()
+    if flip_mod is None:
+        return  # CI without [visual] extra skips FLIP assertions
+    del np
+    t_dir, r_dir = tmp_path / "test", tmp_path / "ref"
+    t_dir.mkdir()
+    r_dir.mkdir()
+    write(t_dir, "a.png", png(64, 48, scene(1)))
+    write(r_dir, "a.png", png(64, 48, scene(2)))
+    saved_out = config.OUT
+    config.OUT = tmp_path / "out"
+    try:
+        with Readable(tmp_path):
+            got = screenshots.tool_screenshots_check(str(t_dir), reference=str(r_dir), save_diff=True)
+    finally:
+        config.OUT = saved_out
+    assert got["flip"] == {"available": True}, got
+    pair = got["pairs"][0]
+    assert isinstance(pair["flip_mean"], float) and 0.0 <= pair["flip_mean"] <= 1.0, pair
+    assert pair["flip_map"] == "diffs/a-flip.png", pair
+    assert (tmp_path / "out" / "diffs" / "a-flip.png").is_file()

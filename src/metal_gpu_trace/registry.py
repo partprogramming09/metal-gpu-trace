@@ -283,7 +283,11 @@ BRANCHES = {
         {"path": {**S, "description": "a PNG, or a folder of PNGs (in a readable folder), 100 at most"},
          "sequence": {"type": "boolean", "description": "true: the PNGs, in name order, are frames of one run; adds frozen and flicker"},
          "ignore_rects": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "maxItems": 8,
-                          "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"}}, ["path"]),
+                          "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
+         "reference": {**S, "description": "reference PNG or folder to compare by file name"},
+         "save_diff": {"type": "boolean", "description": "write FLIP map PNGs under METAL_TRACE_OUT ([visual] extra)"},
+         "min_ssim": {"type": "number", "description": "0-1: flag pair as changed if ssim_sampled or worst_ssim is below"}},
+        ["path"]),
                           hints("Flag black, flat, frozen or flickering screenshots")),
     "wine_log_census": (winelog.tool_wine_log_census, schema(
         {"path": {**S, "description": "a Wine debug log, or a folder of logs (in a readable folder), 50 at most"},

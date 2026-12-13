@@ -22,6 +22,9 @@ classifiers = [
   "Topic :: System :: Benchmark",
 ]
 
+[project.optional-dependencies]
+visual = ["flip-evaluator>=1.7", "numpy"]
+
 [project.urls]
 Homepage = "https://github.com/partprogramming09/metal-gpu-trace"
 Changelog = "https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md"
