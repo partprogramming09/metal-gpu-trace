@@ -2217,6 +2217,42 @@ def _cpu_seconds(pid):
     return sum(value * 60 ** i for i, value in enumerate(reversed(parts)))
 
 
+def test_background_load_refuses_bad_input_before_any_child():
+    """start checks kinds and seconds itself, so a bad value never spawns a child that exits at once; stop takes anything."""
+    from metal_gpu_trace import background_load, paths
+    for kinds, seconds in [(["gpu"], None), ("memory", None), (["cpu"], 0), (["cpu"], -1), (["cpu"], float("nan")),
+                           (["cpu"], float("inf")), (["cpu"], 86400), (["cpu"], "abc"), (["cpu"], True)]:
+        try:
+            background_load.start(kinds, seconds)
+            raise AssertionError((kinds, seconds))
+        except paths.ToolError:
+            pass
+    for handle in ("x", 1, {}, None):
+        assert background_load.stop(handle) == {}, handle
+
+
+def test_background_load_failing_midway_stops_the_started_children():
+    """Any error while starting, not only OSError, stops the children already running."""
+    from metal_gpu_trace import background_load
+    real, spawned = subprocess.Popen, []
+
+    def flaky(*args, **kwargs):
+        if len(spawned) == 2:
+            raise ValueError("third spawn")
+        spawned.append(real(*args, **kwargs))
+        return spawned[-1]
+    background_load.subprocess.Popen = flaky
+    try:
+        try:
+            background_load.start(["memory", "disk", "cpu"])
+            raise AssertionError("the failure must come out")
+        except ValueError:
+            pass
+    finally:
+        background_load.subprocess.Popen = real
+    assert all(proc.poll() is not None for proc in spawned), [proc.pid for proc in spawned]
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)

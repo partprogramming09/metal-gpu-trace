@@ -8,6 +8,7 @@ import time
 
 KINDS = ("cpu", "memory", "disk")
 STOP_WAIT_S = 5
+MAX_SECONDS = 86400  # the child refuses longer; a recording is at most 3600 s
 MIB = 1 << 20
 DISK_MIB_ENV = "METAL_TRACE_LOAD_DISK_MIB"  # a test hook: the size of the disk child's file, default 1024
 
@@ -84,6 +85,10 @@ def start(kinds, seconds=None):
     With `seconds` a child stops loading when they are up and waits idle for `stop`, so the read-back after a recording
     runs unloaded."""
     from metal_gpu_trace import paths
+    kinds = check(kinds)
+    if seconds is not None and (isinstance(seconds, bool) or not isinstance(seconds, (int, float))
+                                or not 0 < seconds < MAX_SECONDS):  # NaN fails the range test too
+        raise paths.ToolError(f"background_load seconds is a number above 0 and below {MAX_SECONDS}")
     handle, plan = Handle(), []
     for kind in kinds:
         plan += [kind] * (max(1, (os.cpu_count() or 1) - 2) if kind == "cpu" else 1)
@@ -93,7 +98,7 @@ def start(kinds, seconds=None):
     try:
         for kind in plan:
             extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True})
-            proc = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), kind, *([str(float(seconds))] if seconds else [])], stdin=subprocess.PIPE,
+            proc = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), kind, *([str(float(seconds))] if seconds is not None else [])], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **extra)
             handle.children.append((kind, proc))
             if handle.job:
@@ -104,6 +109,9 @@ def start(kinds, seconds=None):
     except OSError as error:
         stop(handle)
         raise paths.ToolError("the background load could not start") from error
+    except BaseException:  # any other failure (or ^C) midway must not leave the started children loading
+        stop(handle)
+        raise
     return handle
 
 
@@ -111,12 +119,12 @@ def _reap(proc):
     """Closes the child's stdin (communicate does) so it reports and exits; kills its group if it does not within STOP_WAIT_S."""
     try:
         out, _ = proc.communicate(timeout=STOP_WAIT_S)
-    except subprocess.TimeoutExpired:
-        out = ""
-    except (OSError, ValueError):
-        out = ""
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        out = b""
     try:
-        if sys.platform == "win32":
+        if proc.returncode is not None:
+            pass  # reaped: its pid may already belong to another process
+        elif sys.platform == "win32":
             proc.kill()
         else:
             os.killpg(proc.pid, 9)  # also any stray of its group
@@ -138,7 +146,7 @@ def _reap(proc):
 
 def stop(handle):
     """Stops every child and returns {kind: {"mib_s": x} or {"workers": n}}; it can be called again and never raises."""
-    if handle is None:
+    if not isinstance(handle, Handle):
         return {}
     if handle.result is not None:
         return handle.result
@@ -232,7 +240,7 @@ def main(argv):
         seconds = float(argv[2]) if len(argv) == 3 else None
     except ValueError:
         seconds = -1.0
-    if len(argv) not in (2, 3) or argv[1] not in KINDS or (seconds is not None and not 0 < seconds < 86400):
+    if len(argv) not in (2, 3) or argv[1] not in KINDS or (seconds is not None and not 0 < seconds < MAX_SECONDS):
         sys.stderr.write("usage: background_load.py cpu|memory|disk [seconds]\n")
         return 2
     started = time.monotonic()
