@@ -299,7 +299,7 @@ def test_workloads(tmp_path):
             workloads.workload_command("demo", "mtl", None, None, "")
             raise AssertionError("an unfetched workload must fail")
         except paths.ToolError as error:
-            assert "workload_fetch" in str(error), error
+            assert "perf_install" in str(error), error
         assert workloads.tool_workload_fetch("demo")["downloaded"] and not workloads.tool_workload_fetch("demo")["downloaded"]
         program, wine, args, env = workloads.workload_command("demo", "mtl", 20, "/opt/wine", "-x")
         assert program.is_file() and os.access(program, os.X_OK) and wine == "native", program
@@ -1613,9 +1613,9 @@ def test_deep_refused_on_windows(tmp_path):
 def test_tier_is_in_the_record_schemas():
     from metal_gpu_trace import registry
     assert registry.RECORD_PROPS["tier"]["enum"] == ["light", "standard", "deep"]
-    for tool in ("perf_record", "perf_baseline_record", "perf_sweep", "perf_ab", "perf_cold_warm"):
+    for tool in ("perf_record", "perf_baseline", "perf_experiment"):
         assert "tier" in registry.TOOLS[tool][1]["properties"], tool
-    for tool in ("perf_compare", "perf_gate", "perf_history"):
+    for tool in ("perf_compare", "perf_check", "perf_diagnose"):
         assert "tier" not in registry.TOOLS[tool][1]["properties"], tool
 
 
@@ -1772,10 +1772,10 @@ def test_bad_cooldown_is_refused_before_recording(tmp_path):
 
 def test_cooldown_in_schema():
     from metal_gpu_trace import registry
-    for tool in ("perf_baseline_record", "perf_ab", "perf_sweep"):
+    for tool in ("perf_baseline", "perf_experiment"):
         assert "cooldown_s" in registry.TOOLS[tool][1]["properties"], tool
     for tool in registry.TOOLS:
-        if tool not in ("perf_baseline_record", "perf_ab", "perf_sweep"):
+        if tool not in ("perf_baseline", "perf_experiment"):
             assert "cooldown_s" not in registry.TOOLS[tool][1].get("properties", {}), tool
 
 
@@ -2040,11 +2040,11 @@ def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
     from metal_gpu_trace import config, recording, registry, worker
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     saved, config.OUT = config.OUT, tmp_path
-    original = registry.TOOLS["perf_record"]
+    original = registry.BRANCHES["perf_record"]
 
     def record(label):
         return recording.finish({"gpu": {"frames": 100}}, tmp_path / f"{label}_20260101-000000.json", {"none": "x"}, "light")
-    registry.TOOLS["perf_record"] = (record, original[1], original[2])
+    registry.BRANCHES["perf_record"] = (record, original[1], original[2])
     try:
         reply = worker.call("perf_record", {"label": "viaengine"})
         assert [c["type"] for c in reply["content"]] == ["text", "resource_link"], reply
@@ -2052,7 +2052,7 @@ def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
         assert (tmp_path / "viaengine_20260101-000000.json").is_file()
         assert recording.RUN.last_run == "viaengine_20260101-000000"
     finally:
-        registry.TOOLS["perf_record"] = original
+        registry.BRANCHES["perf_record"] = original
         recording.RUN.last_run = None
         config.OUT = saved
 

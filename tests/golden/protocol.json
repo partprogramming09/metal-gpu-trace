@@ -8,7 +8,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; project_info says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_gate fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (or perf_baseline_record, which records them) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_gate leaves out the start-up of each run; perf_history follows FPS, hitches and memory across runs with one name prefix; perf_gate says whether a run meets budgets you set. trace_tables, trace_count and trace_query read the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: workload_list, workload_fetch, then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_sweep records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline_record, perf_ab and perf_sweep; use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_memory_breakdown says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-06-18",
    "serverInfo": {
     "name": "metal-trace",
@@ -25,7 +25,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; project_info says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_gate fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (or perf_baseline_record, which records them) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_gate leaves out the start-up of each run; perf_history follows FPS, hitches and memory across runs with one name prefix; perf_gate says whether a run meets budgets you set. trace_tables, trace_count and trace_query read the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: workload_list, workload_fetch, then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_sweep records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline_record, perf_ab and perf_sweep; use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_memory_breakdown says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-11-25",
    "serverInfo": {
     "name": "metal-trace",
@@ -46,35 +46,43 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records `program` (an .exe under Wine, or a macOS binary with wine=\"native\") or a test `workload` for `seconds` with\nMetal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It\nthen stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.\ntier sets memory and counters together; compare recordings of the same tier.",
+     "description": "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the program at the end). action=launch (default): starts a program or workload and records it. action=attach: attaches to an already-running process by pid or name without stopping it.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default launch): launch, attach",
+        "enum": [
+         "launch",
+         "attach"
+        ],
+        "type": "string"
+       },
        "api": {
-        "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(launch) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
-        "description": "program arguments as in a shell",
+        "description": "(launch) program arguments as in a shell",
         "type": "string"
        },
        "background": {
-        "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
+        "description": "(launch) macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
         "type": "boolean"
        },
        "counters": {
-        "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
+        "description": "(launch) default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
         "type": "boolean"
        },
        "dim": {
-        "description": "with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(launch) with drawstress: cube grid side, dim^3 draws per frame",
         "type": "integer"
        },
        "env": {
-        "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
+        "description": "(launch) NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
         "type": "string"
        },
        "example": {
-        "description": "with a workload that lists examples: the one to run",
+        "description": "(launch) with a workload that lists examples: the one to run",
         "type": "string"
        },
        "fields": {
@@ -85,7 +93,7 @@
         "type": "array"
        },
        "fingerprint_paths": {
-        "description": "files to hash into the summary; compare shows changes",
+        "description": "(launch) files to hash into the summary; compare shows changes",
         "items": {
          "type": "string"
         },
@@ -93,35 +101,39 @@
         "type": "array"
        },
        "label": {
-        "description": "run name: letters, digits, '.', '_', '-'",
+        "description": "launch: run name: letters, digits, '.', '_', '-'; attach: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "memory": {
-        "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
+        "description": "(launch) default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
+        "description": "(launch) macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
         "type": "integer"
        },
        "prefix": {
-        "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "description": "(launch) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "type": "string"
+       },
+       "process": {
+        "description": "(attach) pid, or a name in the program's command line such as Game.exe",
         "type": "string"
        },
        "program": {
-        "description": "path of the .exe, or of the macOS binary with wine=native",
+        "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
         "type": "string"
        },
        "seconds": {
-        "description": "seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second",
+        "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
-        "description": "with drawstress: window size, such as 1920x1080",
+        "description": "(launch) with drawstress: window size, such as 1920x1080",
         "type": "string"
        },
        "tier": {
-        "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
+        "description": "(launch) default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
         "enum": [
          "light",
          "standard",
@@ -129,16 +141,20 @@
         ],
         "type": "string"
        },
+       "wait_s": {
+        "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
+       },
        "wine": {
-        "description": "Wine directory holding bin/wine, or native",
+        "description": "(launch) Wine directory holding bin/wine, or native",
         "type": "string"
        },
        "workdir": {
-        "description": "directory to start in, default the program's own",
+        "description": "(launch) directory to start in, default the program's own",
         "type": "string"
        },
        "workload": {
-        "description": "a test program from workload_list (fetch it first) instead of program",
+        "description": "(launch) a test program from perf_setup (action=workloads); download with perf_install first",
         "type": "string"
        }
       },
@@ -159,45 +175,53 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
-      "title": "Record a reference"
+      "title": "Save or record a reference"
      },
-     "description": "Records the same program `count` times with perf_record's arguments and saves the runs as the reference `name` for\nperf_check, returning the range each number spans. Runs are `name`-1, `name`-2, ... Each takes its seconds plus\nabout a minute of read-back.",
+     "description": "Manages named performance references (baselines) for perf_check. action=save (default): lists references, shows one reference, or saves existing runs under a name. action=record: records several equal runs in a row and saves them as a reference (records and writes files).",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default save): save, record",
+        "enum": [
+         "save",
+         "record"
+        ],
+        "type": "string"
+       },
        "api": {
-        "description": "as perf_record's api",
+        "description": "(record) as perf_record's api",
         "type": "string"
        },
        "args": {
-        "description": "as perf_record's args",
+        "description": "(record) as perf_record's args",
         "type": "string"
        },
        "background": {
-        "description": "as perf_record's background",
+        "description": "(record) as perf_record's background",
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
         "type": "number"
        },
        "count": {
-        "description": "equal recordings to make, 1 to 10, default 3",
+        "description": "(record) equal recordings to make, 1 to 10, default 3",
         "type": "integer"
        },
        "counters": {
-        "description": "as perf_record's counters",
+        "description": "(record) as perf_record's counters",
         "type": "boolean"
        },
        "dim": {
-        "description": "as perf_record's dim",
+        "description": "(record) as perf_record's dim",
         "type": "integer"
        },
        "env": {
-        "description": "as perf_record's env",
+        "description": "(record) as perf_record's env",
         "type": "string"
        },
        "example": {
-        "description": "as perf_record's example",
+        "description": "(record) as perf_record's example",
         "type": "string"
        },
        "fields": {
@@ -208,31 +232,38 @@
         "type": "array"
        },
        "memory": {
-        "description": "as perf_record's memory",
+        "description": "(record) as perf_record's memory",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
+        "description": "(record) as perf_record's memory_free_pct",
         "type": "integer"
        },
        "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
+        "description": "save: reference name; alone, shows that reference; record: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "prefix": {
-        "description": "as perf_record's prefix",
+        "description": "(record) as perf_record's prefix",
         "type": "string"
        },
        "program": {
-        "description": "as perf_record's program",
+        "description": "(record) as perf_record's program",
         "type": "string"
        },
+       "runs": {
+        "description": "(save) run names to save as this reference, ideally 3 or more equal runs",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
        "seconds": {
-        "description": "as perf_record's seconds",
+        "description": "(record) as perf_record's seconds",
         "type": "integer"
        },
        "size": {
-        "description": "as perf_record's size",
+        "description": "(record) as perf_record's size",
         "type": "string"
        },
        "skip_s": {
@@ -240,7 +271,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "as perf_record's tier",
+        "description": "(record) as perf_record's tier",
         "enum": [
          "light",
          "standard",
@@ -249,28 +280,26 @@
         "type": "string"
        },
        "wine": {
-        "description": "as perf_record's wine",
+        "description": "(record) as perf_record's wine",
         "type": "string"
        },
        "workdir": {
-        "description": "as perf_record's workdir",
+        "description": "(record) as perf_record's workdir",
         "type": "string"
        },
        "workload": {
-        "description": "as perf_record's workload",
+        "description": "(record) as perf_record's workload",
         "type": "string"
        }
       },
-      "required": [
-       "name"
-      ],
+      "required": [],
       "type": "object"
      },
-     "name": "perf_baseline_record",
+     "name": "perf_baseline",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a reference"
+     "title": "Save or record a reference"
     },
     {
      "annotations": {
@@ -278,11 +307,20 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
-      "title": "Record one run per value of a variable"
+      "title": "Run a multi-recording experiment"
      },
-     "description": "Records the same program once per value of one variable and returns, per value, the median FPS, 1 % low, GPU ms per\nframe and stutter; with 3 or more numeric values also the line GPU ms follows (fixed ms plus ms per unit) with its\nr2. With rounds above 1 the values run in reverse every other round, so drift hits all alike. Runs are `name`-<value\nnumber>-r<round>; each takes its seconds plus about a minute of read-back. `metric` app_metrics.<column> adds that telemetry column per value, with a fit.",
+     "description": "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. action=ab: records two settings in A B B A order to cancel drift. action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (required): sweep, ab, cold_warm",
+        "enum": [
+         "sweep",
+         "ab",
+         "cold_warm"
+        ],
+        "type": "string"
+       },
        "api": {
         "description": "as perf_record's api",
         "type": "string"
@@ -296,7 +334,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
         "type": "number"
        },
        "counters": {
@@ -308,150 +346,15 @@
         "type": "integer"
        },
        "env": {
-        "description": "as perf_record's env",
+        "description": "(sweep, cold_warm) as perf_record's env",
         "type": "string"
-       },
-       "example": {
-        "description": "as perf_record's example",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "memory": {
-        "description": "as perf_record's memory",
-        "type": "boolean"
-       },
-       "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
-        "type": "integer"
-       },
-       "metric": {
-        "description": "app_metrics.<column>, a column of the program's telemetry",
-        "type": "string"
-       },
-       "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "prefix": {
-        "description": "as perf_record's prefix",
-        "type": "string"
-       },
-       "program": {
-        "description": "as perf_record's program",
-        "type": "string"
-       },
-       "rounds": {
-        "description": "default 1, at most 5 and 24 recordings in all",
-        "type": "integer"
-       },
-       "seconds": {
-        "description": "as perf_record's seconds",
-        "type": "integer"
-       },
-       "size": {
-        "description": "as perf_record's size",
-        "type": "string"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       },
-       "tier": {
-        "description": "as perf_record's tier",
-        "enum": [
-         "light",
-         "standard",
-         "deep"
-        ],
-        "type": "string"
-       },
-       "values": {
-        "description": "2 to 8 values of the variable, such as [10, 20, 30] for dim",
-        "items": {
-         "type": [
-          "string",
-          "integer"
-         ]
-        },
-        "type": "array"
-       },
-       "variable": {
-        "description": "what changes: dim, example, api, size, or env:NAME",
-        "type": "string"
-       },
-       "wine": {
-        "description": "as perf_record's wine",
-        "type": "string"
-       },
-       "workdir": {
-        "description": "as perf_record's workdir",
-        "type": "string"
-       },
-       "workload": {
-        "description": "as perf_record's workload",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name",
-       "variable",
-       "values"
-      ],
-      "type": "object"
-     },
-     "name": "perf_sweep",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Record one run per value of a variable"
-    },
-    {
-     "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Record two settings in A B B A order"
-     },
-     "description": "Records the same program with two environments in the order A B B A (`rounds` times) and says per metric whether B\nis better, worse or the same as A, with every value behind it. Runs are `name`-a1, `name`-b1, ... Each takes its\nseconds plus about a minute of read-back. `fingerprint_paths` stops it before the next\nrecording if one of those files changed.",
-     "inputSchema": {
-      "properties": {
-       "api": {
-        "description": "as perf_record's api",
-        "type": "string"
-       },
-       "args": {
-        "description": "as perf_record's args",
-        "type": "string"
-       },
-       "background": {
-        "description": "as perf_record's background",
-        "type": "boolean"
-       },
-       "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
-        "type": "number"
-       },
-       "counters": {
-        "description": "as perf_record's counters",
-        "type": "boolean"
-       },
-       "dim": {
-        "description": "as perf_record's dim",
-        "type": "integer"
        },
        "env_a": {
-        "description": "NAME=VALUE pairs for side A, the reference (empty: none)",
+        "description": "(ab) NAME=VALUE pairs for side A, the reference (empty: none)",
         "type": "string"
        },
        "env_b": {
-        "description": "NAME=VALUE pairs for side B, the change under test (empty: none)",
+        "description": "(ab) NAME=VALUE pairs for side B, the change under test (empty: none)",
         "type": "string"
        },
        "example": {
@@ -466,7 +369,7 @@
         "type": "array"
        },
        "fingerprint_paths": {
-        "description": "files to hash into the summary; compare shows changes",
+        "description": "(ab) files to hash into the summary; compare shows changes",
         "items": {
          "type": "string"
         },
@@ -481,6 +384,10 @@
         "description": "as perf_record's memory_free_pct",
         "type": "integer"
        },
+       "metric": {
+        "description": "(sweep) app_metrics.<column>, a column of the program's telemetry",
+        "type": "string"
+       },
        "name": {
         "description": "name: letters, digits, '.', '_', '-'",
         "type": "string"
@@ -494,7 +401,7 @@
         "type": "string"
        },
        "rounds": {
-        "description": "A B B A rounds, default 1 (4 recordings), at most 5",
+        "description": "(sweep, ab) default 1, at most 5 and 24 recordings in all",
         "type": "integer"
        },
        "seconds": {
@@ -506,7 +413,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(sweep, ab) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -518,113 +425,18 @@
         ],
         "type": "string"
        },
-       "wine": {
-        "description": "as perf_record's wine",
-        "type": "string"
-       },
-       "workdir": {
-        "description": "as perf_record's workdir",
-        "type": "string"
-       },
-       "workload": {
-        "description": "as perf_record's workload",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name",
-       "env_a",
-       "env_b"
-      ],
-      "type": "object"
-     },
-     "name": "perf_ab",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Record two settings in A B B A order"
-    },
-    {
-     "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Record a run twice to find first-seen shader stutter"
-     },
-     "description": "Records the same program twice in a row (stopping it after each run, as perf_record does) and returns what the\nfirst run suffers that the second does not: shader-compile hitches (first minus second, never below 0), each run's\nhitch count and compiler time. Runs are saved as `name`-first and `name`-second. macOS only. Use it when stutter may\nbe first-seen shader compiles; for two different settings use perf_ab, for steady stutter perf_diagnose.",
-     "inputSchema": {
-      "properties": {
-       "api": {
-        "description": "as perf_record's api",
-        "type": "string"
-       },
-       "args": {
-        "description": "as perf_record's args",
-        "type": "string"
-       },
-       "background": {
-        "description": "as perf_record's background",
-        "type": "boolean"
-       },
-       "counters": {
-        "description": "as perf_record's counters",
-        "type": "boolean"
-       },
-       "dim": {
-        "description": "as perf_record's dim",
-        "type": "integer"
-       },
-       "env": {
-        "description": "as perf_record's env",
-        "type": "string"
-       },
-       "example": {
-        "description": "as perf_record's example",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
+       "values": {
+        "description": "(sweep) 2 to 8 values of the variable, such as [10, 20, 30] for dim",
         "items": {
-         "type": "string"
+         "type": [
+          "string",
+          "integer"
+         ]
         },
         "type": "array"
        },
-       "memory": {
-        "description": "as perf_record's memory",
-        "type": "boolean"
-       },
-       "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
-        "type": "integer"
-       },
-       "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "prefix": {
-        "description": "as perf_record's prefix",
-        "type": "string"
-       },
-       "program": {
-        "description": "as perf_record's program",
-        "type": "string"
-       },
-       "seconds": {
-        "description": "as perf_record's seconds",
-        "type": "integer"
-       },
-       "size": {
-        "description": "as perf_record's size",
-        "type": "string"
-       },
-       "tier": {
-        "description": "as perf_record's tier",
-        "enum": [
-         "light",
-         "standard",
-         "deep"
-        ],
+       "variable": {
+        "description": "(sweep) what changes: dim, example, api, size, or env:NAME",
         "type": "string"
        },
        "wine": {
@@ -641,27 +453,39 @@
        }
       },
       "required": [
+       "action",
        "name"
       ],
       "type": "object"
      },
-     "name": "perf_cold_warm",
+     "name": "perf_experiment",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a run twice to find first-seen shader stutter"
+     "title": "Run a multi-recording experiment"
     },
     {
+     "_meta": {
+      "anthropic/requiresUserInteraction": true
+     },
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
       "readOnlyHint": false,
-      "title": "Record a running program"
+      "title": "Download a test program or PresentMon"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
+     "description": "Downloads external binaries from the network (writes to cache/local app data). action=workload: downloads and builds a test program listed by perf_setup (action=workloads). action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (required): workload, presentmon",
+        "enum": [
+         "workload",
+         "presentmon"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -669,98 +493,79 @@
         },
         "type": "array"
        },
-       "label": {
-        "description": "name: letters, digits, '.', '_', '-'",
+       "name": {
+        "description": "(workload) a workload name from perf_setup (action=workloads), such as drawstress",
         "type": "string"
-       },
-       "process": {
-        "description": "pid, or a name in the program's command line such as Game.exe",
-        "type": "string"
-       },
-       "seconds": {
-        "description": "recording length, default 20",
-        "type": "integer"
-       },
-       "wait_s": {
-        "description": "0 to 120, default 0: seconds to wait for the program to start",
-        "type": "number"
        }
       },
       "required": [
-       "label",
-       "process"
+       "action"
       ],
       "type": "object"
      },
-     "name": "perf_attach",
+     "name": "perf_install",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a running program"
+     "title": "Download a test program or PresentMon"
     },
     {
      "annotations": {
       "openWorldHint": true,
       "readOnlyHint": true,
-      "title": "Check the recording setup"
+      "title": "Inspect setup, project, GPU family or workloads"
      },
-     "description": "Checks whether this machine can record now, and changes nothing: Python, the recorder, free disk in the temporary\nand runs folders, the screen lock and the GPU's load. Each entry of `checks` has a status; a failed one names its\nfix in `solution`, and `fatal` says whether it blocks a recording. `update` says whether PyPI has a newer release\n(it reads PyPI, never installs). Use it before the first perf_record or when one is refused; for the active project\nuse project_info, for the Apple GPU family gpu_family.",
+     "description": "Reads environment, project, GPU hardware facts or available workloads (read-only). action=doctor (default): checks whether recording tools, disk and permissions are ready. action=project: shows the active project and its recordings folder. action=gpu_family: returns Apple GPU family facts for a family or chip name. action=workloads: lists built-in test programs and whether each is downloaded.",
      "inputSchema": {
-      "additionalProperties": false,
       "properties": {
+       "action": {
+        "description": "which operation to run (default doctor): doctor, project, gpu_family, workloads",
+        "enum": [
+         "doctor",
+         "project",
+         "gpu_family",
+         "workloads"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
          "type": "string"
         },
         "type": "array"
+       },
+       "name": {
+        "description": "(gpu_family) a family (Apple7 to Apple10) or a chip (M1 Pro, M2, M4 Max, A17 Pro)",
+        "type": "string"
        }
       },
       "required": [],
       "type": "object"
      },
-     "name": "perf_doctor",
+     "name": "perf_setup",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Check the recording setup"
+     "title": "Inspect setup, project, GPU family or workloads"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Show the active project"
+      "title": "List recordings or follow a trend"
      },
-     "description": "Says which project is active: its name, baseline and format, the folder its recordings go to and\nwhere that folder comes from (the project file, METAL_TRACE_OUT or the default ./perf-runs). Without a project\nfile, project and baseline are null.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "project_info",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Show the active project"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "List recordings"
-     },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
+     "description": "Reads saved recordings in the runs folder (read-only). action=list (default): lists saved runs with optional filters (paged). action=history: follows metrics over time across runs sharing a name prefix.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default list): list, history",
+        "enum": [
+         "list",
+         "history"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -769,31 +574,35 @@
         "type": "array"
        },
        "layer": {
-        "description": "layer label holds this word",
+        "description": "(list) layer label holds this word",
         "type": "string"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "list: default 50, at most 500; history: newest runs to keep, default 50",
         "type": "integer"
        },
        "min_frames": {
-        "description": "at least this many GPU frames",
+        "description": "(list) at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(list) default 0",
         "type": "integer"
        },
        "only_clean": {
-        "description": "leave out noisy_environment and unpresented runs",
+        "description": "(list) leave out noisy_environment and unpresented runs",
         "type": "boolean"
        },
        "prefix": {
-        "description": "name starts with this",
+        "description": "list: name starts with this; history: the start of the run names to follow: letters, digits, '.', '_', '-'",
         "type": "string"
        },
+       "skip_s": {
+        "description": "(history) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "type": "number"
+       },
        "tier": {
-        "description": "recorded with this tier",
+        "description": "(list) recorded with this tier",
         "enum": [
          "light",
          "standard",
@@ -807,177 +616,56 @@
      },
      "name": "perf_runs",
      "outputSchema": {
-      "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
+      "anyOf": [
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
        },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
-        "type": "array"
-       },
-       "total": {
-        "type": "integer"
+       {
+        "type": "object"
        }
-      },
-      "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
       ],
       "type": "object"
      },
-     "title": "List recordings"
+     "title": "List recordings or follow a trend"
     },
     {
      "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Compare two recordings"
+      "readOnlyHint": false,
+      "title": "Delete recordings"
      },
-     "description": "Compares two saved recordings, read-only: `a` is the reference and `b` the run after a change. Headline numbers\n(FPS, GPU ms, frame pacing, memory), then the GPU work: encoders and command buffers per frame, share of short\nencoders, idle time, and each encoder label's change, largest first. `layer` says whether both ran on the same\ntranslation layer; `measure` marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are\nflagged. `screen`, `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next.\nFor three or more runs use perf_matrix.",
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
      "inputSchema": {
       "properties": {
-       "a": {
-        "description": "run name or prev: the reference, such as the run before a change",
-        "type": "string"
-       },
-       "b": {
-        "description": "run name or latest: the run to compare against a",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "markdown": {
-        "description": "also return the numbers as Markdown tables, default false",
+       "dry_run": {
+        "description": "default true: list what would go and change nothing; false deletes",
         "type": "boolean"
        },
-       "short_us": {
-        "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
-        "type": "integer"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       }
-      },
-      "required": [
-       "a",
-       "b"
-      ],
-      "type": "object"
-     },
-     "name": "perf_compare",
-     "outputSchema": {
-      "properties": {
-       "a": {
-        "type": "string"
-       },
-       "b": {
-        "type": "string"
-       },
-       "context": {
-        "type": "object"
-       },
-       "encoders": {
-        "type": "object"
-       },
-       "gpu_state": {
-        "type": "object"
-       },
-       "labels": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "layer": {
-        "type": "object"
-       },
-       "markdown": {
-        "type": "string"
-       },
-       "measure": {
-        "type": "object"
-       },
-       "memory_pressure": {
-        "type": "object"
-       },
-       "metrics": {
-        "type": "object"
-       },
-       "noisy_environment": {
-        "type": "object"
-       },
-       "power": {
-        "type": "object"
-       },
-       "screen": {
-        "type": "object"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "suggested_actions": {
-        "items": {
-         "properties": {
-          "arguments": {
-           "type": "object"
-          },
-          "reason": {
-           "type": "string"
-          },
-          "tool": {
-           "type": "string"
-          }
-         },
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "suggested_skip_s": {
-        "type": "object"
-       },
-       "tier": {
-        "type": "object"
-       },
-       "time_apart": {
-        "type": "object"
-       },
-       "too_short": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
-        "type": "object"
-       }
-      },
-      "type": "object"
-     },
-     "title": "Compare two recordings"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Compare three or more recordings"
-     },
-     "description": "Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per\nframe (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of\n`runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a\npair and perf_check against a reference. `too_short`, `unpresented`, `noisy_environment`, `status`, and `env_diff`\nflag runs.",
-     "inputSchema": {
-      "properties": {
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -985,22 +673,14 @@
         },
         "type": "array"
        },
-       "reference": {
-        "description": "the run every ratio is against (1.00x), one of runs; default the first",
-        "type": "string"
-       },
        "runs": {
-        "description": "3 to 8 run names (latest and prev work); one row each",
+        "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference",
         "items": {
          "type": "string"
         },
-        "maxItems": 8,
-        "minItems": 3,
+        "maxItems": 50,
+        "minItems": 1,
         "type": "array"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
        }
       },
       "required": [
@@ -1008,23 +688,37 @@
       ],
       "type": "object"
      },
-     "name": "perf_matrix",
+     "name": "perf_runs_delete",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Compare three or more recordings"
+     "title": "Delete recordings"
     },
     {
      "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Name a reference"
+      "readOnlyHint": true,
+      "title": "Compare two or more recordings"
      },
-     "description": "Names a reference for perf_check, or lists them. With name and runs (equal runs of one program) it saves their\nsummaries as the reference, replacing a previous one, and returns each number's range and `spread_pct`: the noise a\nchange must exceed. With name alone it shows that reference; with nothing it lists them.",
+     "description": "Compares saved recordings without recording anything new (read-only). action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. action=matrix: compares 3 to 8 runs side by side against a reference run.",
      "inputSchema": {
       "properties": {
+       "a": {
+        "description": "(pair) run name or prev: the reference, such as the run before a change",
+        "type": "string"
+       },
+       "action": {
+        "description": "which operation to run (default pair): pair, matrix",
+        "enum": [
+         "pair",
+         "matrix"
+        ],
+        "type": "string"
+       },
+       "b": {
+        "description": "(pair) run name or latest: the run to compare against a",
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -1032,177 +726,156 @@
         },
         "type": "array"
        },
-       "name": {
-        "description": "reference name; alone, shows that reference",
+       "markdown": {
+        "description": "(pair) also return the numbers as Markdown tables, default false",
+        "type": "boolean"
+       },
+       "reference": {
+        "description": "(matrix) the run every ratio is against (1.00x), one of runs; default the first",
         "type": "string"
        },
        "runs": {
-        "description": "run names to save as this reference, ideally 3 or more equal runs",
+        "description": "(matrix) 3 to 8 run names (latest and prev work); one row each",
         "items": {
          "type": "string"
         },
+        "maxItems": 8,
+        "minItems": 3,
         "type": "array"
        },
+       "short_us": {
+        "description": "(pair) an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "type": "integer"
+       },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them; perf_check applies the same cut",
+        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        }
       },
       "required": [],
       "type": "object"
      },
-     "name": "perf_baseline",
+     "name": "perf_compare",
      "outputSchema": {
+      "anyOf": [
+       {
+        "properties": {
+         "a": {
+          "type": "string"
+         },
+         "b": {
+          "type": "string"
+         },
+         "context": {
+          "type": "object"
+         },
+         "encoders": {
+          "type": "object"
+         },
+         "gpu_state": {
+          "type": "object"
+         },
+         "labels": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "layer": {
+          "type": "object"
+         },
+         "markdown": {
+          "type": "string"
+         },
+         "measure": {
+          "type": "object"
+         },
+         "memory_pressure": {
+          "type": "object"
+         },
+         "metrics": {
+          "type": "object"
+         },
+         "noisy_environment": {
+          "type": "object"
+         },
+         "power": {
+          "type": "object"
+         },
+         "screen": {
+          "type": "object"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "suggested_actions": {
+          "items": {
+           "properties": {
+            "arguments": {
+             "type": "object"
+            },
+            "reason": {
+             "type": "string"
+            },
+            "tool": {
+             "type": "string"
+            }
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "suggested_skip_s": {
+          "type": "object"
+         },
+         "tier": {
+          "type": "object"
+         },
+         "time_apart": {
+          "type": "object"
+         },
+         "too_short": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         }
+        },
+        "type": "object"
+       },
+       {
+        "type": "object"
+       }
+      ],
       "type": "object"
      },
-     "title": "Name a reference"
+     "title": "Compare two or more recordings"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Check a run against a reference"
+      "title": "Check a run against a reference or budgets"
      },
-     "description": "Judges a recording against a reference from perf_baseline: regressed when FPS falls under the reference's lowest, or\nGPU ms per frame rises over its highest, by more than margin_pct, or encoders or command buffers per frame exceed\nits highest; improved when a number leaves the range the other way and none regressed; same otherwise. Windows\nagainst Metal is judged on FPS alone. Returns the reasons and perf_compare's comparison.",
+     "description": "Judges a saved recording against a reference or numeric limits (read-only). action=baseline (default): checks a run against a saved perf_baseline reference. action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets.",
      "inputSchema": {
       "properties": {
-       "baseline": {
-        "description": "a reference name from perf_baseline",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "margin_pct": {
-        "description": "how far outside the reference's range FPS or GPU ms per frame may fall before counting, default 3",
-        "type": "number"
-       },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
-        "type": "string"
-       }
-      },
-      "required": [
-       "run",
-       "baseline"
-      ],
-      "type": "object"
-     },
-     "name": "perf_check",
-     "outputSchema": {
-      "properties": {
-       "baseline": {
-        "type": "string"
-       },
-       "comparison": {
-        "type": "object"
-       },
-       "hint": {
-        "type": "string"
-       },
-       "hint_measure": {
-        "type": "string"
-       },
-       "hint_unchecked": {
-        "type": "string"
-       },
-       "improved": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "margin_pct": {
-        "type": "number"
-       },
-       "note": {
-        "type": "string"
-       },
-       "range": {
-        "type": "object"
-       },
-       "regressed": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "run": {
-        "type": "string"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "unchecked": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
-        "type": "object"
-       },
-       "verdict": {
+       "action": {
+        "description": "which operation to run (default baseline): baseline, budgets",
         "enum": [
-         "regressed",
-         "improved",
-         "same"
+         "baseline",
+         "budgets"
         ],
         "type": "string"
-       }
-      },
-      "type": "object"
-     },
-     "title": "Check a run against a reference"
-    },
-    {
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Export frames to Perfetto"
-     },
-     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
+       "baseline": {
+        "description": "(baseline) a reference name from perf_baseline",
         "type": "string"
-       }
-      },
-      "required": [
-       "run"
-      ],
-      "type": "object"
-     },
-     "name": "perf_export_trace",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Export frames to Perfetto"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Check a run against budgets"
-     },
-     "description": "Checks a recording against budgets and says pass or fail: FPS and 1% low floors, ceilings for stutter rate, p95 GPU\nms per frame, hitches and peak Metal MiB. Give at least one. A number the recording lacks fails its budget (value\nnull), and so does a run that stopped presenting (`unpresented`). Returns each budget with its limit, value and\nwhether it held.",
-     "inputSchema": {
-      "properties": {
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -1211,23 +884,27 @@
         "type": "array"
        },
        "fps_1pct_low_min": {
-        "description": "the 1% low FPS must be at least this",
+        "description": "(budgets) the 1% low FPS must be at least this",
         "type": "number"
        },
        "fps_min": {
-        "description": "the FPS must be at least this",
+        "description": "(budgets) the FPS must be at least this",
         "type": "number"
        },
        "gpu_ms_p95_max": {
-        "description": "the p95 GPU ms per frame at most this",
+        "description": "(budgets) the p95 GPU ms per frame at most this",
         "type": "number"
        },
        "hitches_max": {
-        "description": "the number of hitches at most this",
+        "description": "(budgets) the number of hitches at most this",
+        "type": "number"
+       },
+       "margin_pct": {
+        "description": "(baseline) how far outside the reference's range FPS or GPU ms per frame may fall before counting, default 3",
         "type": "number"
        },
        "metal_mib_max": {
-        "description": "the peak Metal memory in MiB at most this",
+        "description": "(budgets) the peak Metal memory in MiB at most this",
         "type": "number"
        },
        "run": {
@@ -1235,11 +912,11 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(budgets) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        },
        "stutter_rate_pct_max": {
-        "description": "the share of stutter frames, in %, at most this",
+        "description": "(budgets) the share of stutter frames, in %, at most this",
         "type": "number"
        }
       },
@@ -1248,102 +925,140 @@
       ],
       "type": "object"
      },
-     "name": "perf_gate",
+     "name": "perf_check",
      "outputSchema": {
-      "properties": {
-       "checks": {
-        "items": {
-         "properties": {
-          "budget": {
+      "anyOf": [
+       {
+        "properties": {
+         "baseline": {
+          "type": "string"
+         },
+         "comparison": {
+          "type": "object"
+         },
+         "hint": {
+          "type": "string"
+         },
+         "hint_measure": {
+          "type": "string"
+         },
+         "hint_unchecked": {
+          "type": "string"
+         },
+         "improved": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "margin_pct": {
+          "type": "number"
+         },
+         "note": {
+          "type": "string"
+         },
+         "range": {
+          "type": "object"
+         },
+         "regressed": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "run": {
+          "type": "string"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "unchecked": {
+          "items": {
            "type": "string"
           },
-          "limit": {
-           "type": "number"
-          },
-          "ok": {
-           "type": "boolean"
-          },
-          "value": {
-           "type": [
-            "number",
-            "null"
-           ]
-          }
+          "type": "array"
          },
-         "type": "object"
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         },
+         "verdict": {
+          "enum": [
+           "regressed",
+           "improved",
+           "same"
+          ],
+          "type": "string"
+         }
         },
-        "type": "array"
+        "type": "object"
        },
-       "hint": {
-        "type": "string"
-       },
-       "pass": {
-        "type": "boolean"
-       },
-       "run": {
-        "type": "string"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
+       {
+        "properties": {
+         "checks": {
+          "items": {
+           "properties": {
+            "budget": {
+             "type": "string"
+            },
+            "limit": {
+             "type": "number"
+            },
+            "ok": {
+             "type": "boolean"
+            },
+            "value": {
+             "type": [
+              "number",
+              "null"
+             ]
+            }
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "hint": {
+          "type": "string"
+         },
+         "pass": {
+          "type": "boolean"
+         },
+         "run": {
+          "type": "string"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         }
+        },
         "type": "object"
        }
-      },
-      "type": "object"
-     },
-     "title": "Check a run against budgets"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Follow a number across runs"
-     },
-     "description": "Lists the recordings whose name starts with `prefix`, oldest first, with FPS, 1% low, GPU ms, stutter, hitches and\npeak Metal MiB, and the change from first to last. A trend is real only above the spread_pct of perf_baseline.\nWindows and Metal runs in one series are flagged.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "limit": {
-        "description": "newest runs to keep, default 50",
-        "type": "integer"
-       },
-       "prefix": {
-        "description": "the start of the run names to follow: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       }
-      },
-      "required": [
-       "prefix"
       ],
       "type": "object"
      },
-     "name": "perf_history",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Follow a number across runs"
+     "title": "Check a run against a reference or budgets"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoder use"
+      "title": "Diagnose encoders or Metal memory"
      },
-     "description": "Says whether a saved recording splits GPU work into too many short encoders (as DXMT, Mullion or MoltenVK do):\nencoders and command buffers per frame, short-encoder share, top labels, idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: a submission ran over 1 s with no frame (`stuck`). `suggested_actions` says what's next.",
+     "description": "Diagnoses bottlenecks in a saved recording (read-only). action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. action=memory: breaks down Metal resource allocations and drops by resource type.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default encoders): encoders, memory",
+        "enum": [
+         "encoders",
+         "memory"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -1352,7 +1067,7 @@
         "type": "array"
        },
        "min_encoders": {
-        "description": "encoders per frame (median) from which the verdict can be yes, default 4",
+        "description": "(encoders) encoders per frame (median) from which the verdict can be yes, default 4",
         "type": "integer"
        },
        "run": {
@@ -1360,11 +1075,15 @@
         "type": "string"
        },
        "short_share": {
-        "description": "share of short encoders from which the verdict is yes, default 0.25",
+        "description": "(encoders) share of short encoders from which the verdict is yes, default 0.25",
         "type": "number"
        },
        "short_us": {
-        "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "description": "(encoders) an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "type": "integer"
+       },
+       "top": {
+        "description": "(memory) how many resource types to keep, the largest allocated first, default 10",
         "type": "integer"
        }
       },
@@ -1375,256 +1094,166 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
-      "properties": {
-       "bottleneck": {
-        "type": "string"
-       },
-       "by_label": {
-        "type": "array"
-       },
-       "command_buffers_per_frame_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "display_synced_hz": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "encoders_per_frame_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "fps": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "gpu_activity": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_idle": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_limiter": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_start_latency_ms_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "hitches": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "recommendations": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "run": {
-        "type": "string"
-       },
-       "short_encoder_share": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "stuck": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "stutter_analysis": {
-        "type": "object"
-       },
-       "suggested_actions": {
-        "items": {
-         "properties": {
-          "arguments": {
+      "anyOf": [
+       {
+        "properties": {
+         "bottleneck": {
+          "type": "string"
+         },
+         "by_label": {
+          "type": "array"
+         },
+         "command_buffers_per_frame_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "display_synced_hz": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "encoders_per_frame_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "fps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "gpu_activity": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_idle": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_limiter": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_start_latency_ms_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "hitches": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "recommendations": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "run": {
+          "type": "string"
+         },
+         "short_encoder_share": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "stuck": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "stutter_analysis": {
+          "type": "object"
+         },
+         "suggested_actions": {
+          "items": {
+           "properties": {
+            "arguments": {
+             "type": "object"
+            },
+            "reason": {
+             "type": "string"
+            },
+            "tool": {
+             "type": "string"
+            }
+           },
            "type": "object"
           },
-          "reason": {
+          "type": "array"
+         },
+         "suggested_skip_s": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "thresholds": {
+          "type": "object"
+         },
+         "too_many_short_encoders": {
+          "type": "boolean"
+         },
+         "too_short": {
+          "type": "boolean"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         },
+         "why": {
+          "items": {
            "type": "string"
           },
-          "tool": {
-           "type": "string"
-          }
-         },
-         "type": "object"
+          "type": "array"
+         }
         },
-        "type": "array"
-       },
-       "suggested_skip_s": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "thresholds": {
         "type": "object"
        },
-       "too_many_short_encoders": {
-        "type": "boolean"
-       },
-       "too_short": {
-        "type": "boolean"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
+       {
         "type": "object"
-       },
-       "why": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        }
-      },
-      "type": "object"
-     },
-     "title": "Diagnose encoder use"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Break down Metal allocations by type"
-     },
-     "description": "Breaks down the Metal allocations of a saved recording by type (texture, buffer, heap...): allocated, still live and\n`gone` per type. A small live share of a large allocated size is churn, the pattern behind a memory spike or a\nstall. Also totals, live memory by mode, allocation rate and peak. Needs a Metal recording above tier light.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
-        "type": "string"
-       },
-       "top": {
-        "description": "how many resource types to keep, the largest allocated first, default 10",
-        "type": "integer"
-       }
-      },
-      "required": [
-       "run"
       ],
       "type": "object"
      },
-     "name": "perf_memory_breakdown",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Break down Metal allocations by type"
+     "title": "Diagnose encoders or Metal memory"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "List a trace's tables"
+      "title": "Inspect a kept .trace or tables file"
      },
-     "description": "Lists the data tables of one recording, read-only: from its .trace when KEEP_TRACE=1 kept it, else from its\ntables file. Use it first to learn table names; then trace_count says how many rows each holds and trace_query reads\nthem.",
+     "description": "Reads tables from a kept macOS .trace or tables file (read-only). action=query (default): queries rows, windows or aggregates from one table (paged). action=tables: lists the tables present in the trace. action=count: counts rows per table and busiest processes.",
      "inputSchema": {
       "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "trace": {
-        "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
+       "action": {
+        "description": "which operation to run (default query): query, tables, count",
+        "enum": [
+         "query",
+         "tables",
+         "count"
+        ],
         "type": "string"
-       }
-      },
-      "required": [
-       "trace"
-      ],
-      "type": "object"
-     },
-     "name": "trace_tables",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "List a trace's tables"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Count a trace's rows"
-     },
-     "description": "Counts the rows of tables of a recording, in all and per process: a table with 0 rows needs another instrument or\nXcode, not a bigger page. Reads the .trace when kept, else the tables file.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        },
-       "tables": {
-        "description": "table names from trace_tables; default the tables that matter for a translation layer",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "trace": {
-        "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
-        "type": "string"
-       }
-      },
-      "required": [
-       "trace"
-      ],
-      "type": "object"
-     },
-     "name": "trace_count",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Count a trace's rows"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Read a trace table"
-     },
-     "description": "Returns one page of rows of one table of a recording as {column: value}, optionally one process's. With window_ms the\npage holds time windows instead ({start_ms, count}, plus duration_ms when the table has a duration column). Rows come\nfrom the .trace when kept, else from the tables file; where, columns, order_by with descending, and group_by with\naggregates filter and summarize the tables file (never SQL) and need it.",
-     "inputSchema": {
-      "properties": {
        "aggregates": {
-        "description": "tables file only: {fn, column}, fn count, sum, avg, min or max; named fn_column",
+        "description": "(query) tables file only: {fn, column}, fn count, sum, avg, min or max; named fn_column",
         "items": {
          "properties": {
           "column": {
@@ -1649,14 +1278,14 @@
         "type": "array"
        },
        "columns": {
-        "description": "tables file only: keep these columns",
+        "description": "(query) tables file only: keep these columns",
         "items": {
          "type": "string"
         },
         "type": "array"
        },
        "descending": {
-        "description": "with order_by, largest first",
+        "description": "(query) with order_by, largest first",
         "type": "boolean"
        },
        "fields": {
@@ -1667,38 +1296,45 @@
         "type": "array"
        },
        "group_by": {
-        "description": "tables file only: group rows by these columns (each group gets its count)",
+        "description": "(query) tables file only: group rows by these columns (each group gets its count)",
         "items": {
          "type": "string"
         },
         "type": "array"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "(query) default 50, at most 500",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(query) default 0",
         "type": "integer"
        },
        "order_by": {
-        "description": "tables file only: a column, or with group_by an aggregate name such as count or sum_duration",
+        "description": "(query) tables file only: a column, or with group_by an aggregate name such as count or sum_duration",
         "type": "string"
        },
        "pid": {
-        "description": "keep only this process's rows",
+        "description": "(query) keep only this process's rows",
         "type": "integer"
        },
        "schema": {
-        "description": "a table name that trace_tables lists, such as metal-gpu-intervals",
+        "description": "(query) a table name that trace_query (action=tables) lists, such as metal-gpu-intervals",
         "type": "string"
+       },
+       "tables": {
+        "description": "(count) table names from trace_query (action=tables); default the tables that matter for a translation layer",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        },
        "trace": {
         "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
         "type": "string"
        },
        "where": {
-        "description": "tables file only, joined by AND: {column, op, value}, op one of = != < <= > >=; a time or size column holds its number as text: compare with a number",
+        "description": "(query) tables file only, joined by AND: {column, op, value}, op one of = != < <= > >=; a time or size column holds its number as text: compare with a number",
         "items": {
          "properties": {
           "column": {
@@ -1733,125 +1369,80 @@
         "type": "array"
        },
        "window_ms": {
-        "description": "1 to 3600000: time windows of this many ms instead of rows (needs a start or time column)",
+        "description": "(query) 1 to 3600000: time windows of this many ms instead of rows (needs a start or time column)",
         "type": "integer"
        }
       },
       "required": [
-       "trace",
-       "schema"
+       "trace"
       ],
       "type": "object"
      },
      "name": "trace_query",
      "outputSchema": {
-      "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
-        "type": "array"
-       },
-       "total": {
-        "type": "integer"
-       }
-      },
-      "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
-      ],
-      "type": "object"
-     },
-     "title": "Read a trace table"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Summarize a capture"
-     },
-     "description": "Reads a Metal .gputrace capture without Xcode: command buffers, encoders, draws, debug groups, and the 100\nmost frequent call ids out of calls_total.",
-     "inputSchema": {
-      "properties": {
-       "capture": {
-        "description": "a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
+      "anyOf": [
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
         },
-        "type": "array"
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "object"
        }
-      },
-      "required": [
-       "capture"
       ],
       "type": "object"
      },
-     "name": "capture_summary",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Summarize a capture"
+     "title": "Inspect a kept .trace or tables file"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Compare two captures"
+      "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Compares two Metal .gputrace captures without Xcode, read-only: totals per Metal call (a, b, delta) and the 100\ndebug groups that changed most. Use it to see what a change did inside one frame; for one capture use\ncapture_summary, for recordings of many frames perf_compare.",
+     "description": "Reads Xcode .gputrace GPU captures (read-only). action=summary (default): summarizes a single .gputrace bundle. action=diff: compares two .gputrace bundles. action=records: reads a capture's records (paged).",
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "the first .gputrace (usually the one before a change)",
+        "description": "(diff) the first .gputrace (usually the one before a change)",
+        "type": "string"
+       },
+       "action": {
+        "description": "which operation to run (default summary): summary, diff, records",
+        "enum": [
+         "summary",
+         "diff",
+         "records"
+        ],
         "type": "string"
        },
        "b": {
-        "description": "the second .gputrace",
+        "description": "(diff) the second .gputrace",
         "type": "string"
        },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [
-       "a",
-       "b"
-      ],
-      "type": "object"
-     },
-     "name": "capture_diff",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Compare two captures"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Read a capture's records"
-     },
-     "description": "Returns one page of the raw records of a .gputrace command stream, read-only, with their Metal call names when\nknown (offset, size, id, signature, name, strings). Use it after capture_summary, to find where a call sits in the\nstream; page with offset and limit.",
-     "inputSchema": {
-      "properties": {
        "capture": {
-        "description": "a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
+        "description": "(summary, records) a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
         "type": "string"
        },
        "fields": {
@@ -1862,47 +1453,87 @@
         "type": "array"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "(records) default 50, at most 500",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(records) default 0",
         "type": "integer"
        }
       },
-      "required": [
-       "capture"
+      "required": [],
+      "type": "object"
+     },
+     "name": "capture_read",
+     "outputSchema": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
+       }
       ],
       "type": "object"
      },
-     "name": "capture_records",
-     "outputSchema": {
+     "title": "Inspect or compare .gputrace captures"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Export frames to Perfetto"
+     },
+     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
+     "inputSchema": {
       "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
         "type": "array"
        },
-       "total": {
-        "type": "integer"
+       "run": {
+        "description": "a run name from perf_runs, latest or prev",
+        "type": "string"
        }
       },
       "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
+       "run"
       ],
       "type": "object"
      },
-     "title": "Read a capture's records"
+     "name": "perf_export_trace",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Export frames to Perfetto"
     },
     {
      "annotations": {
@@ -1986,134 +1617,6 @@
       "type": "object"
      },
      "title": "Count what a Wine log says is missing or wrong"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Apple GPU family facts"
-     },
-     "description": "Apple's published facts for one GPU family (\"Apple7\") or chip (\"M1 Pro\"): its chips, what it adds, its limits, the\nlimits shared by all families, footnotes and source URLs.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "name": {
-        "description": "a family (Apple7 to Apple10) or a chip (M1 Pro, M2, M4 Max, A17 Pro)",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name"
-      ],
-      "type": "object"
-     },
-     "name": "gpu_family",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Apple GPU family facts"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "List test programs"
-     },
-     "description": "Lists the test programs workload_fetch can download, such as bgfx's drawstress: what each measures, its size,\nlicense and APIs, and whether it is already downloaded.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "workload_list",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "List test programs"
-    },
-    {
-     "_meta": {
-      "anthropic/requiresUserInteraction": true
-     },
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Download a test program"
-     },
-     "description": "Downloads a test program from this project's GitHub releases once, checks its SHA-256 against the one this\npackage pins, and keeps it in ~/Library/Caches/metal-gpu-trace; later calls reuse it. The programs are built\nfrom source by the project's workloads workflow. A workload with `downloads` (Godot) also fetches each of those\nzip files from its own publisher, checks its SHA-512 against the one data/workloads.json pins and unzips it into\nthe workload's folder.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "name": {
-        "description": "a workload name from workload_list, such as drawstress",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name"
-      ],
-      "type": "object"
-     },
-     "name": "workload_fetch",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Download a test program"
-    },
-    {
-     "_meta": {
-      "anthropic/requiresUserInteraction": true
-     },
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Install PresentMon (Windows)"
-     },
-     "description": "Windows only: downloads Intel's PresentMon console application (MIT) from its GitHub release, checks its\nSHA-256 against the one this package pins, and keeps it in %LOCALAPPDATA%\\metal-gpu-trace, where perf_record and\nperf_attach find it; later calls reuse it. It needs administrator rights or the Performance Log Users group to run.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "presentmon_install",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Install PresentMon (Windows)"
     }
    ]
   }
@@ -2160,13 +1663,13 @@
      "uri": "metal-trace://runs/latest"
     },
     {
-     "description": "What project_info says: the active project and its recordings folder",
+     "description": "What perf_setup (action=project) says: the active project and its recordings folder",
      "mimeType": "application/json",
      "name": "Active project",
      "uri": "metal-trace://project"
     },
     {
-     "description": "What workload_list says: the test programs and whether each is downloaded",
+     "description": "What perf_setup (action=workloads) says: the test programs and whether each is downloaded",
      "mimeType": "application/json",
      "name": "Test programs",
      "uri": "metal-trace://workloads"
@@ -2196,7 +1699,7 @@
     {
      "arguments": [
       {
-       "description": "a workload from workload_list, default drawstress",
+       "description": "a workload from perf_setup (action=workloads), default drawstress",
        "name": "workload"
       },
       {
@@ -2210,7 +1713,7 @@
     {
      "arguments": [
       {
-       "description": "a workload from workload_list, default drawstress",
+       "description": "a workload from perf_setup (action=workloads), default drawstress",
        "name": "workload"
       },
       {
@@ -2272,7 +1775,7 @@
     {
      "arguments": [
       {
-       "description": "a workload from workload_list, default drawstress",
+       "description": "a workload from perf_setup (action=workloads), default drawstress",
        "name": "workload"
       },
       {
@@ -2298,7 +1801,7 @@
    "messages": [
     {
      "content": {
-      "text": "Compare drawstress in native Metal with drawstress through d3d12 under the Wine in METAL_TRACE_WINE, with the metal-trace tools:\n1. workload_fetch name=drawstress (it is skipped when already downloaded).\n2. perf_record label=drawstress-mtl workload=drawstress api=mtl seconds=20.\n3. perf_record label=drawstress-d3d12 workload=drawstress api=d3d12 seconds=30.\n4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\nReport perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is not enough to call a difference real: repeat both before concluding.",
+      "text": "Compare drawstress in native Metal with drawstress through d3d12 under the Wine in METAL_TRACE_WINE, with the metal-trace tools:\n1. perf_install action=workload name=drawstress (it is skipped when already downloaded).\n2. perf_record label=drawstress-mtl workload=drawstress api=mtl seconds=20.\n3. perf_record label=drawstress-d3d12 workload=drawstress api=d3d12 seconds=30.\n4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\nReport perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is not enough to call a difference real: repeat both before concluding.",
       "type": "text"
      },
      "role": "user"
@@ -2321,6 +1824,9 @@
   "id": 8,
   "jsonrpc": "2.0",
   "result": {
+   "_meta": {
+    "deprecated": "gpu_family is now perf_setup with action=gpu_family; the old name goes in the next minor version"
+   },
    "content": [
     {
      "text": "{\"family\": \"Apple9\", \"mac_chips\": [\"M3 series\", \"M4 series\"], \"other_chips\": [\"A17 Pro\", \"A18\"], \"adds\": [\"full 64-bit atomics\", \"BC pixel formats on every device\", \"mesh draws in indirect command buffers\", \"indirect mesh draw arguments\", \"ICB memory barriers for rendering\", \"row-major matrices in acceleration structures\", \"per-component motion in ray tracing\", \"MetalFX denoised upscaling\", \"Dynamic Caching (registers allocated as the program runs)\"], \"limits\": {\"mesh_grid_threadgroups\": 1048575, \"argument_buffer_samplers_per_stage\": 500000, \"mesh_payload_and_geometry_per_draw\": \"not stated\", \"texture_2d_px\": 16384}, \"same_on_all\": {\"threads_per_threadgroup\": 1024, \"threadgroup_memory_bytes\": 32768, \"mesh_pipeline_payload_bytes\": 16384, \"argument_buffer_textures_or_buffers_per_stage\": 1000000}, \"footnotes\": [\"64-bit atomics: none on Apple7; Apple8 has only ulong min/max, only on macOS; the full set starts with Apple9.\", \"Mesh draws in indirect command buffers start with Apple9; earlier families refuse such mesh pipelines.\", \"Inline constexpr samplers count toward the argument buffer sampler limit.\", \"Mesh shaders on Apple7 and Apple8 can use up to 4 GB of payload and mesh geometry per draw.\", \"Function pointers and ray tracing in render pipelines are not compatible with mesh shading.\"], \"guards\": {\"M1 only\": \"Apple7 && !Apple8\", \"before M3\": \"!Apple9\"}, \"sources\": {\"families\": \"https://developer.apple.com/documentation/metal/mtlgpufamily\", \"feature_set_tables\": \"https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf\", \"feature_set_tables_date\": \"2026-05-21\", \"m3_tech_talk\": \"https://developer.apple.com/videos/play/tech-talks/111375/\"}}",
@@ -2417,7 +1923,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; project_info says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_gate fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (or perf_baseline_record, which records them) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_gate leaves out the start-up of each run; perf_history follows FPS, hitches and memory across runs with one name prefix; perf_gate says whether a run meets budgets you set. trace_tables, trace_count and trace_query read the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: workload_list, workload_fetch, then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_sweep records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline_record, perf_ab and perf_sweep; use tier light to iterate, standard to decide. A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_memory_breakdown says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run; perf_runs (action=history) follows FPS, hitches and memory across runs with one name prefix; perf_check (action=budgets) says whether a run meets budgets you set. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_experiment (action=sweep) records one run per value of a setting and fits GPU ms per frame on the value. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Each tool's arguments say their limits (disk, tier, cooldown).",
    "resultType": "complete",
    "supportedVersions": [
     "2026-07-28"
@@ -2446,35 +1952,43 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records `program` (an .exe under Wine, or a macOS binary with wine=\"native\") or a test `workload` for `seconds` with\nMetal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It\nthen stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.\ntier sets memory and counters together; compare recordings of the same tier.",
+     "description": "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the program at the end). action=launch (default): starts a program or workload and records it. action=attach: attaches to an already-running process by pid or name without stopping it.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default launch): launch, attach",
+        "enum": [
+         "launch",
+         "attach"
+        ],
+        "type": "string"
+       },
        "api": {
-        "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(launch) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
-        "description": "program arguments as in a shell",
+        "description": "(launch) program arguments as in a shell",
         "type": "string"
        },
        "background": {
-        "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
+        "description": "(launch) macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run",
         "type": "boolean"
        },
        "counters": {
-        "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
+        "description": "(launch) default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second",
         "type": "boolean"
        },
        "dim": {
-        "description": "with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(launch) with drawstress: cube grid side, dim^3 draws per frame",
         "type": "integer"
        },
        "env": {
-        "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
+        "description": "(launch) NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
         "type": "string"
        },
        "example": {
-        "description": "with a workload that lists examples: the one to run",
+        "description": "(launch) with a workload that lists examples: the one to run",
         "type": "string"
        },
        "fields": {
@@ -2485,7 +1999,7 @@
         "type": "array"
        },
        "fingerprint_paths": {
-        "description": "files to hash into the summary; compare shows changes",
+        "description": "(launch) files to hash into the summary; compare shows changes",
         "items": {
          "type": "string"
         },
@@ -2493,35 +2007,39 @@
         "type": "array"
        },
        "label": {
-        "description": "run name: letters, digits, '.', '_', '-'",
+        "description": "launch: run name: letters, digits, '.', '_', '-'; attach: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "memory": {
-        "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
+        "description": "(launch) default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
+        "description": "(launch) macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it",
         "type": "integer"
        },
        "prefix": {
-        "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "description": "(launch) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "type": "string"
+       },
+       "process": {
+        "description": "(attach) pid, or a name in the program's command line such as Game.exe",
         "type": "string"
        },
        "program": {
-        "description": "path of the .exe, or of the macOS binary with wine=native",
+        "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
         "type": "string"
        },
        "seconds": {
-        "description": "seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second",
+        "description": "launch: seconds, default 20; 30 under Wine (start-up eats part); the export takes minutes under Wine; macOS needs about 0.8 GB of free disk per second (26 GB for 30 s, 50 GB for 60 s) and refuses to start without it; reading a recording back takes 1 to 14 s per recorded second; attach: recording length, default 20",
         "type": "integer"
        },
        "size": {
-        "description": "with drawstress: window size, such as 1920x1080",
+        "description": "(launch) with drawstress: window size, such as 1920x1080",
         "type": "string"
        },
        "tier": {
-        "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
+        "description": "(launch) default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier",
         "enum": [
          "light",
          "standard",
@@ -2529,16 +2047,20 @@
         ],
         "type": "string"
        },
+       "wait_s": {
+        "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
+        "type": "number"
+       },
        "wine": {
-        "description": "Wine directory holding bin/wine, or native",
+        "description": "(launch) Wine directory holding bin/wine, or native",
         "type": "string"
        },
        "workdir": {
-        "description": "directory to start in, default the program's own",
+        "description": "(launch) directory to start in, default the program's own",
         "type": "string"
        },
        "workload": {
-        "description": "a test program from workload_list (fetch it first) instead of program",
+        "description": "(launch) a test program from perf_setup (action=workloads); download with perf_install first",
         "type": "string"
        }
       },
@@ -2559,45 +2081,53 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
-      "title": "Record a reference"
+      "title": "Save or record a reference"
      },
-     "description": "Records the same program `count` times with perf_record's arguments and saves the runs as the reference `name` for\nperf_check, returning the range each number spans. Runs are `name`-1, `name`-2, ... Each takes its seconds plus\nabout a minute of read-back.",
+     "description": "Manages named performance references (baselines) for perf_check. action=save (default): lists references, shows one reference, or saves existing runs under a name. action=record: records several equal runs in a row and saves them as a reference (records and writes files).",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default save): save, record",
+        "enum": [
+         "save",
+         "record"
+        ],
+        "type": "string"
+       },
        "api": {
-        "description": "as perf_record's api",
+        "description": "(record) as perf_record's api",
         "type": "string"
        },
        "args": {
-        "description": "as perf_record's args",
+        "description": "(record) as perf_record's args",
         "type": "string"
        },
        "background": {
-        "description": "as perf_record's background",
+        "description": "(record) as perf_record's background",
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(record) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
         "type": "number"
        },
        "count": {
-        "description": "equal recordings to make, 1 to 10, default 3",
+        "description": "(record) equal recordings to make, 1 to 10, default 3",
         "type": "integer"
        },
        "counters": {
-        "description": "as perf_record's counters",
+        "description": "(record) as perf_record's counters",
         "type": "boolean"
        },
        "dim": {
-        "description": "as perf_record's dim",
+        "description": "(record) as perf_record's dim",
         "type": "integer"
        },
        "env": {
-        "description": "as perf_record's env",
+        "description": "(record) as perf_record's env",
         "type": "string"
        },
        "example": {
-        "description": "as perf_record's example",
+        "description": "(record) as perf_record's example",
         "type": "string"
        },
        "fields": {
@@ -2608,31 +2138,38 @@
         "type": "array"
        },
        "memory": {
-        "description": "as perf_record's memory",
+        "description": "(record) as perf_record's memory",
         "type": "boolean"
        },
        "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
+        "description": "(record) as perf_record's memory_free_pct",
         "type": "integer"
        },
        "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
+        "description": "save: reference name; alone, shows that reference; record: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "prefix": {
-        "description": "as perf_record's prefix",
+        "description": "(record) as perf_record's prefix",
         "type": "string"
        },
        "program": {
-        "description": "as perf_record's program",
+        "description": "(record) as perf_record's program",
         "type": "string"
        },
+       "runs": {
+        "description": "(save) run names to save as this reference, ideally 3 or more equal runs",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
        "seconds": {
-        "description": "as perf_record's seconds",
+        "description": "(record) as perf_record's seconds",
         "type": "integer"
        },
        "size": {
-        "description": "as perf_record's size",
+        "description": "(record) as perf_record's size",
         "type": "string"
        },
        "skip_s": {
@@ -2640,7 +2177,7 @@
         "type": "number"
        },
        "tier": {
-        "description": "as perf_record's tier",
+        "description": "(record) as perf_record's tier",
         "enum": [
          "light",
          "standard",
@@ -2649,28 +2186,26 @@
         "type": "string"
        },
        "wine": {
-        "description": "as perf_record's wine",
+        "description": "(record) as perf_record's wine",
         "type": "string"
        },
        "workdir": {
-        "description": "as perf_record's workdir",
+        "description": "(record) as perf_record's workdir",
         "type": "string"
        },
        "workload": {
-        "description": "as perf_record's workload",
+        "description": "(record) as perf_record's workload",
         "type": "string"
        }
       },
-      "required": [
-       "name"
-      ],
+      "required": [],
       "type": "object"
      },
-     "name": "perf_baseline_record",
+     "name": "perf_baseline",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a reference"
+     "title": "Save or record a reference"
     },
     {
      "annotations": {
@@ -2678,11 +2213,20 @@
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,
-      "title": "Record one run per value of a variable"
+      "title": "Run a multi-recording experiment"
      },
-     "description": "Records the same program once per value of one variable and returns, per value, the median FPS, 1 % low, GPU ms per\nframe and stutter; with 3 or more numeric values also the line GPU ms follows (fixed ms plus ms per unit) with its\nr2. With rounds above 1 the values run in reverse every other round, so drift hits all alike. Runs are `name`-<value\nnumber>-r<round>; each takes its seconds plus about a minute of read-back. `metric` app_metrics.<column> adds that telemetry column per value, with a fit.",
+     "description": "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. action=ab: records two settings in A B B A order to cancel drift. action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (required): sweep, ab, cold_warm",
+        "enum": [
+         "sweep",
+         "ab",
+         "cold_warm"
+        ],
+        "type": "string"
+       },
        "api": {
         "description": "as perf_record's api",
         "type": "string"
@@ -2696,7 +2240,7 @@
         "type": "boolean"
        },
        "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
+        "description": "(sweep, ab) seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
         "type": "number"
        },
        "counters": {
@@ -2708,150 +2252,15 @@
         "type": "integer"
        },
        "env": {
-        "description": "as perf_record's env",
+        "description": "(sweep, cold_warm) as perf_record's env",
         "type": "string"
-       },
-       "example": {
-        "description": "as perf_record's example",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "memory": {
-        "description": "as perf_record's memory",
-        "type": "boolean"
-       },
-       "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
-        "type": "integer"
-       },
-       "metric": {
-        "description": "app_metrics.<column>, a column of the program's telemetry",
-        "type": "string"
-       },
-       "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "prefix": {
-        "description": "as perf_record's prefix",
-        "type": "string"
-       },
-       "program": {
-        "description": "as perf_record's program",
-        "type": "string"
-       },
-       "rounds": {
-        "description": "default 1, at most 5 and 24 recordings in all",
-        "type": "integer"
-       },
-       "seconds": {
-        "description": "as perf_record's seconds",
-        "type": "integer"
-       },
-       "size": {
-        "description": "as perf_record's size",
-        "type": "string"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       },
-       "tier": {
-        "description": "as perf_record's tier",
-        "enum": [
-         "light",
-         "standard",
-         "deep"
-        ],
-        "type": "string"
-       },
-       "values": {
-        "description": "2 to 8 values of the variable, such as [10, 20, 30] for dim",
-        "items": {
-         "type": [
-          "string",
-          "integer"
-         ]
-        },
-        "type": "array"
-       },
-       "variable": {
-        "description": "what changes: dim, example, api, size, or env:NAME",
-        "type": "string"
-       },
-       "wine": {
-        "description": "as perf_record's wine",
-        "type": "string"
-       },
-       "workdir": {
-        "description": "as perf_record's workdir",
-        "type": "string"
-       },
-       "workload": {
-        "description": "as perf_record's workload",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name",
-       "variable",
-       "values"
-      ],
-      "type": "object"
-     },
-     "name": "perf_sweep",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Record one run per value of a variable"
-    },
-    {
-     "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Record two settings in A B B A order"
-     },
-     "description": "Records the same program with two environments in the order A B B A (`rounds` times) and says per metric whether B\nis better, worse or the same as A, with every value behind it. Runs are `name`-a1, `name`-b1, ... Each takes its\nseconds plus about a minute of read-back. `fingerprint_paths` stops it before the next\nrecording if one of those files changed.",
-     "inputSchema": {
-      "properties": {
-       "api": {
-        "description": "as perf_record's api",
-        "type": "string"
-       },
-       "args": {
-        "description": "as perf_record's args",
-        "type": "string"
-       },
-       "background": {
-        "description": "as perf_record's background",
-        "type": "boolean"
-       },
-       "cooldown_s": {
-        "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled",
-        "type": "number"
-       },
-       "counters": {
-        "description": "as perf_record's counters",
-        "type": "boolean"
-       },
-       "dim": {
-        "description": "as perf_record's dim",
-        "type": "integer"
        },
        "env_a": {
-        "description": "NAME=VALUE pairs for side A, the reference (empty: none)",
+        "description": "(ab) NAME=VALUE pairs for side A, the reference (empty: none)",
         "type": "string"
        },
        "env_b": {
-        "description": "NAME=VALUE pairs for side B, the change under test (empty: none)",
+        "description": "(ab) NAME=VALUE pairs for side B, the change under test (empty: none)",
         "type": "string"
        },
        "example": {
@@ -2866,7 +2275,7 @@
         "type": "array"
        },
        "fingerprint_paths": {
-        "description": "files to hash into the summary; compare shows changes",
+        "description": "(ab) files to hash into the summary; compare shows changes",
         "items": {
          "type": "string"
         },
@@ -2881,6 +2290,10 @@
         "description": "as perf_record's memory_free_pct",
         "type": "integer"
        },
+       "metric": {
+        "description": "(sweep) app_metrics.<column>, a column of the program's telemetry",
+        "type": "string"
+       },
        "name": {
         "description": "name: letters, digits, '.', '_', '-'",
         "type": "string"
@@ -2894,7 +2307,7 @@
         "type": "string"
        },
        "rounds": {
-        "description": "A B B A rounds, default 1 (4 recordings), at most 5",
+        "description": "(sweep, ab) default 1, at most 5 and 24 recordings in all",
         "type": "integer"
        },
        "seconds": {
@@ -2906,7 +2319,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(sweep, ab) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        },
        "tier": {
@@ -2918,113 +2331,18 @@
         ],
         "type": "string"
        },
-       "wine": {
-        "description": "as perf_record's wine",
-        "type": "string"
-       },
-       "workdir": {
-        "description": "as perf_record's workdir",
-        "type": "string"
-       },
-       "workload": {
-        "description": "as perf_record's workload",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name",
-       "env_a",
-       "env_b"
-      ],
-      "type": "object"
-     },
-     "name": "perf_ab",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Record two settings in A B B A order"
-    },
-    {
-     "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Record a run twice to find first-seen shader stutter"
-     },
-     "description": "Records the same program twice in a row (stopping it after each run, as perf_record does) and returns what the\nfirst run suffers that the second does not: shader-compile hitches (first minus second, never below 0), each run's\nhitch count and compiler time. Runs are saved as `name`-first and `name`-second. macOS only. Use it when stutter may\nbe first-seen shader compiles; for two different settings use perf_ab, for steady stutter perf_diagnose.",
-     "inputSchema": {
-      "properties": {
-       "api": {
-        "description": "as perf_record's api",
-        "type": "string"
-       },
-       "args": {
-        "description": "as perf_record's args",
-        "type": "string"
-       },
-       "background": {
-        "description": "as perf_record's background",
-        "type": "boolean"
-       },
-       "counters": {
-        "description": "as perf_record's counters",
-        "type": "boolean"
-       },
-       "dim": {
-        "description": "as perf_record's dim",
-        "type": "integer"
-       },
-       "env": {
-        "description": "as perf_record's env",
-        "type": "string"
-       },
-       "example": {
-        "description": "as perf_record's example",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
+       "values": {
+        "description": "(sweep) 2 to 8 values of the variable, such as [10, 20, 30] for dim",
         "items": {
-         "type": "string"
+         "type": [
+          "string",
+          "integer"
+         ]
         },
         "type": "array"
        },
-       "memory": {
-        "description": "as perf_record's memory",
-        "type": "boolean"
-       },
-       "memory_free_pct": {
-        "description": "as perf_record's memory_free_pct",
-        "type": "integer"
-       },
-       "name": {
-        "description": "name: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "prefix": {
-        "description": "as perf_record's prefix",
-        "type": "string"
-       },
-       "program": {
-        "description": "as perf_record's program",
-        "type": "string"
-       },
-       "seconds": {
-        "description": "as perf_record's seconds",
-        "type": "integer"
-       },
-       "size": {
-        "description": "as perf_record's size",
-        "type": "string"
-       },
-       "tier": {
-        "description": "as perf_record's tier",
-        "enum": [
-         "light",
-         "standard",
-         "deep"
-        ],
+       "variable": {
+        "description": "(sweep) what changes: dim, example, api, size, or env:NAME",
         "type": "string"
        },
        "wine": {
@@ -3041,27 +2359,39 @@
        }
       },
       "required": [
+       "action",
        "name"
       ],
       "type": "object"
      },
-     "name": "perf_cold_warm",
+     "name": "perf_experiment",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a run twice to find first-seen shader stutter"
+     "title": "Run a multi-recording experiment"
     },
     {
+     "_meta": {
+      "anthropic/requiresUserInteraction": true
+     },
      "annotations": {
       "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
       "readOnlyHint": false,
-      "title": "Record a running program"
+      "title": "Download a test program or PresentMon"
      },
-     "description": "Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns\nperf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game\nfirst, or give `wait_s`.",
+     "description": "Downloads external binaries from the network (writes to cache/local app data). action=workload: downloads and builds a test program listed by perf_setup (action=workloads). action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (required): workload, presentmon",
+        "enum": [
+         "workload",
+         "presentmon"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3069,98 +2399,79 @@
         },
         "type": "array"
        },
-       "label": {
-        "description": "name: letters, digits, '.', '_', '-'",
+       "name": {
+        "description": "(workload) a workload name from perf_setup (action=workloads), such as drawstress",
         "type": "string"
-       },
-       "process": {
-        "description": "pid, or a name in the program's command line such as Game.exe",
-        "type": "string"
-       },
-       "seconds": {
-        "description": "recording length, default 20",
-        "type": "integer"
-       },
-       "wait_s": {
-        "description": "0 to 120, default 0: seconds to wait for the program to start",
-        "type": "number"
        }
       },
       "required": [
-       "label",
-       "process"
+       "action"
       ],
       "type": "object"
      },
-     "name": "perf_attach",
+     "name": "perf_install",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Record a running program"
+     "title": "Download a test program or PresentMon"
     },
     {
      "annotations": {
       "openWorldHint": true,
       "readOnlyHint": true,
-      "title": "Check the recording setup"
+      "title": "Inspect setup, project, GPU family or workloads"
      },
-     "description": "Checks whether this machine can record now, and changes nothing: Python, the recorder, free disk in the temporary\nand runs folders, the screen lock and the GPU's load. Each entry of `checks` has a status; a failed one names its\nfix in `solution`, and `fatal` says whether it blocks a recording. `update` says whether PyPI has a newer release\n(it reads PyPI, never installs). Use it before the first perf_record or when one is refused; for the active project\nuse project_info, for the Apple GPU family gpu_family.",
+     "description": "Reads environment, project, GPU hardware facts or available workloads (read-only). action=doctor (default): checks whether recording tools, disk and permissions are ready. action=project: shows the active project and its recordings folder. action=gpu_family: returns Apple GPU family facts for a family or chip name. action=workloads: lists built-in test programs and whether each is downloaded.",
      "inputSchema": {
-      "additionalProperties": false,
       "properties": {
+       "action": {
+        "description": "which operation to run (default doctor): doctor, project, gpu_family, workloads",
+        "enum": [
+         "doctor",
+         "project",
+         "gpu_family",
+         "workloads"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
          "type": "string"
         },
         "type": "array"
+       },
+       "name": {
+        "description": "(gpu_family) a family (Apple7 to Apple10) or a chip (M1 Pro, M2, M4 Max, A17 Pro)",
+        "type": "string"
        }
       },
       "required": [],
       "type": "object"
      },
-     "name": "perf_doctor",
+     "name": "perf_setup",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Check the recording setup"
+     "title": "Inspect setup, project, GPU family or workloads"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Show the active project"
+      "title": "List recordings or follow a trend"
      },
-     "description": "Says which project is active: its name, baseline and format, the folder its recordings go to and\nwhere that folder comes from (the project file, METAL_TRACE_OUT or the default ./perf-runs). Without a project\nfile, project and baseline are null.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "project_info",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Show the active project"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "List recordings"
-     },
-     "description": "Lists the saved recordings, newest first, with frames, FPS, GPU ms per frame, memory peaks and the translation layer\neach ran on; project names the project they belong to. The filters join by AND.",
+     "description": "Reads saved recordings in the runs folder (read-only). action=list (default): lists saved runs with optional filters (paged). action=history: follows metrics over time across runs sharing a name prefix.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default list): list, history",
+        "enum": [
+         "list",
+         "history"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3169,31 +2480,35 @@
         "type": "array"
        },
        "layer": {
-        "description": "layer label holds this word",
+        "description": "(list) layer label holds this word",
         "type": "string"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "list: default 50, at most 500; history: newest runs to keep, default 50",
         "type": "integer"
        },
        "min_frames": {
-        "description": "at least this many GPU frames",
+        "description": "(list) at least this many GPU frames",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(list) default 0",
         "type": "integer"
        },
        "only_clean": {
-        "description": "leave out noisy_environment and unpresented runs",
+        "description": "(list) leave out noisy_environment and unpresented runs",
         "type": "boolean"
        },
        "prefix": {
-        "description": "name starts with this",
+        "description": "list: name starts with this; history: the start of the run names to follow: letters, digits, '.', '_', '-'",
         "type": "string"
        },
+       "skip_s": {
+        "description": "(history) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "type": "number"
+       },
        "tier": {
-        "description": "recorded with this tier",
+        "description": "(list) recorded with this tier",
         "enum": [
          "light",
          "standard",
@@ -3207,177 +2522,56 @@
      },
      "name": "perf_runs",
      "outputSchema": {
-      "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
+      "anyOf": [
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
        },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
-        "type": "array"
-       },
-       "total": {
-        "type": "integer"
+       {
+        "type": "object"
        }
-      },
-      "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
       ],
       "type": "object"
      },
-     "title": "List recordings"
+     "title": "List recordings or follow a trend"
     },
     {
      "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Compare two recordings"
+      "readOnlyHint": false,
+      "title": "Delete recordings"
      },
-     "description": "Compares two saved recordings, read-only: `a` is the reference and `b` the run after a change. Headline numbers\n(FPS, GPU ms, frame pacing, memory), then the GPU work: encoders and command buffers per frame, share of short\nencoders, idle time, and each encoder label's change, largest first. `layer` says whether both ran on the same\ntranslation layer; `measure` marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are\nflagged. `screen`, `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next.\nFor three or more runs use perf_matrix.",
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
      "inputSchema": {
       "properties": {
-       "a": {
-        "description": "run name or prev: the reference, such as the run before a change",
-        "type": "string"
-       },
-       "b": {
-        "description": "run name or latest: the run to compare against a",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "markdown": {
-        "description": "also return the numbers as Markdown tables, default false",
+       "dry_run": {
+        "description": "default true: list what would go and change nothing; false deletes",
         "type": "boolean"
        },
-       "short_us": {
-        "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
-        "type": "integer"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       }
-      },
-      "required": [
-       "a",
-       "b"
-      ],
-      "type": "object"
-     },
-     "name": "perf_compare",
-     "outputSchema": {
-      "properties": {
-       "a": {
-        "type": "string"
-       },
-       "b": {
-        "type": "string"
-       },
-       "context": {
-        "type": "object"
-       },
-       "encoders": {
-        "type": "object"
-       },
-       "gpu_state": {
-        "type": "object"
-       },
-       "labels": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "layer": {
-        "type": "object"
-       },
-       "markdown": {
-        "type": "string"
-       },
-       "measure": {
-        "type": "object"
-       },
-       "memory_pressure": {
-        "type": "object"
-       },
-       "metrics": {
-        "type": "object"
-       },
-       "noisy_environment": {
-        "type": "object"
-       },
-       "power": {
-        "type": "object"
-       },
-       "screen": {
-        "type": "object"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "suggested_actions": {
-        "items": {
-         "properties": {
-          "arguments": {
-           "type": "object"
-          },
-          "reason": {
-           "type": "string"
-          },
-          "tool": {
-           "type": "string"
-          }
-         },
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "suggested_skip_s": {
-        "type": "object"
-       },
-       "tier": {
-        "type": "object"
-       },
-       "time_apart": {
-        "type": "object"
-       },
-       "too_short": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
-        "type": "object"
-       }
-      },
-      "type": "object"
-     },
-     "title": "Compare two recordings"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Compare three or more recordings"
-     },
-     "description": "Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per\nframe (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of\n`runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a\npair and perf_check against a reference. `too_short`, `unpresented`, `noisy_environment`, `status`, and `env_diff`\nflag runs.",
-     "inputSchema": {
-      "properties": {
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3385,22 +2579,14 @@
         },
         "type": "array"
        },
-       "reference": {
-        "description": "the run every ratio is against (1.00x), one of runs; default the first",
-        "type": "string"
-       },
        "runs": {
-        "description": "3 to 8 run names (latest and prev work); one row each",
+        "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference",
         "items": {
          "type": "string"
         },
-        "maxItems": 8,
-        "minItems": 3,
+        "maxItems": 50,
+        "minItems": 1,
         "type": "array"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
        }
       },
       "required": [
@@ -3408,23 +2594,37 @@
       ],
       "type": "object"
      },
-     "name": "perf_matrix",
+     "name": "perf_runs_delete",
      "outputSchema": {
       "type": "object"
      },
-     "title": "Compare three or more recordings"
+     "title": "Delete recordings"
     },
     {
      "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Name a reference"
+      "readOnlyHint": true,
+      "title": "Compare two or more recordings"
      },
-     "description": "Names a reference for perf_check, or lists them. With name and runs (equal runs of one program) it saves their\nsummaries as the reference, replacing a previous one, and returns each number's range and `spread_pct`: the noise a\nchange must exceed. With name alone it shows that reference; with nothing it lists them.",
+     "description": "Compares saved recordings without recording anything new (read-only). action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. action=matrix: compares 3 to 8 runs side by side against a reference run.",
      "inputSchema": {
       "properties": {
+       "a": {
+        "description": "(pair) run name or prev: the reference, such as the run before a change",
+        "type": "string"
+       },
+       "action": {
+        "description": "which operation to run (default pair): pair, matrix",
+        "enum": [
+         "pair",
+         "matrix"
+        ],
+        "type": "string"
+       },
+       "b": {
+        "description": "(pair) run name or latest: the run to compare against a",
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3432,177 +2632,156 @@
         },
         "type": "array"
        },
-       "name": {
-        "description": "reference name; alone, shows that reference",
+       "markdown": {
+        "description": "(pair) also return the numbers as Markdown tables, default false",
+        "type": "boolean"
+       },
+       "reference": {
+        "description": "(matrix) the run every ratio is against (1.00x), one of runs; default the first",
         "type": "string"
        },
        "runs": {
-        "description": "run names to save as this reference, ideally 3 or more equal runs",
+        "description": "(matrix) 3 to 8 run names (latest and prev work); one row each",
         "items": {
          "type": "string"
         },
+        "maxItems": 8,
+        "minItems": 3,
         "type": "array"
        },
+       "short_us": {
+        "description": "(pair) an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "type": "integer"
+       },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them; perf_check applies the same cut",
+        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        }
       },
       "required": [],
       "type": "object"
      },
-     "name": "perf_baseline",
+     "name": "perf_compare",
      "outputSchema": {
+      "anyOf": [
+       {
+        "properties": {
+         "a": {
+          "type": "string"
+         },
+         "b": {
+          "type": "string"
+         },
+         "context": {
+          "type": "object"
+         },
+         "encoders": {
+          "type": "object"
+         },
+         "gpu_state": {
+          "type": "object"
+         },
+         "labels": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "layer": {
+          "type": "object"
+         },
+         "markdown": {
+          "type": "string"
+         },
+         "measure": {
+          "type": "object"
+         },
+         "memory_pressure": {
+          "type": "object"
+         },
+         "metrics": {
+          "type": "object"
+         },
+         "noisy_environment": {
+          "type": "object"
+         },
+         "power": {
+          "type": "object"
+         },
+         "screen": {
+          "type": "object"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "suggested_actions": {
+          "items": {
+           "properties": {
+            "arguments": {
+             "type": "object"
+            },
+            "reason": {
+             "type": "string"
+            },
+            "tool": {
+             "type": "string"
+            }
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "suggested_skip_s": {
+          "type": "object"
+         },
+         "tier": {
+          "type": "object"
+         },
+         "time_apart": {
+          "type": "object"
+         },
+         "too_short": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         }
+        },
+        "type": "object"
+       },
+       {
+        "type": "object"
+       }
+      ],
       "type": "object"
      },
-     "title": "Name a reference"
+     "title": "Compare two or more recordings"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Check a run against a reference"
+      "title": "Check a run against a reference or budgets"
      },
-     "description": "Judges a recording against a reference from perf_baseline: regressed when FPS falls under the reference's lowest, or\nGPU ms per frame rises over its highest, by more than margin_pct, or encoders or command buffers per frame exceed\nits highest; improved when a number leaves the range the other way and none regressed; same otherwise. Windows\nagainst Metal is judged on FPS alone. Returns the reasons and perf_compare's comparison.",
+     "description": "Judges a saved recording against a reference or numeric limits (read-only). action=baseline (default): checks a run against a saved perf_baseline reference. action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets.",
      "inputSchema": {
       "properties": {
-       "baseline": {
-        "description": "a reference name from perf_baseline",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "margin_pct": {
-        "description": "how far outside the reference's range FPS or GPU ms per frame may fall before counting, default 3",
-        "type": "number"
-       },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
-        "type": "string"
-       }
-      },
-      "required": [
-       "run",
-       "baseline"
-      ],
-      "type": "object"
-     },
-     "name": "perf_check",
-     "outputSchema": {
-      "properties": {
-       "baseline": {
-        "type": "string"
-       },
-       "comparison": {
-        "type": "object"
-       },
-       "hint": {
-        "type": "string"
-       },
-       "hint_measure": {
-        "type": "string"
-       },
-       "hint_unchecked": {
-        "type": "string"
-       },
-       "improved": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "margin_pct": {
-        "type": "number"
-       },
-       "note": {
-        "type": "string"
-       },
-       "range": {
-        "type": "object"
-       },
-       "regressed": {
-        "items": {
-         "type": "object"
-        },
-        "type": "array"
-       },
-       "run": {
-        "type": "string"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "unchecked": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
-        "type": "object"
-       },
-       "verdict": {
+       "action": {
+        "description": "which operation to run (default baseline): baseline, budgets",
         "enum": [
-         "regressed",
-         "improved",
-         "same"
+         "baseline",
+         "budgets"
         ],
         "type": "string"
-       }
-      },
-      "type": "object"
-     },
-     "title": "Check a run against a reference"
-    },
-    {
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": false,
-      "readOnlyHint": false,
-      "title": "Export frames to Perfetto"
-     },
-     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
+       "baseline": {
+        "description": "(baseline) a reference name from perf_baseline",
         "type": "string"
-       }
-      },
-      "required": [
-       "run"
-      ],
-      "type": "object"
-     },
-     "name": "perf_export_trace",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Export frames to Perfetto"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Check a run against budgets"
-     },
-     "description": "Checks a recording against budgets and says pass or fail: FPS and 1% low floors, ceilings for stutter rate, p95 GPU\nms per frame, hitches and peak Metal MiB. Give at least one. A number the recording lacks fails its budget (value\nnull), and so does a run that stopped presenting (`unpresented`). Returns each budget with its limit, value and\nwhether it held.",
-     "inputSchema": {
-      "properties": {
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3611,23 +2790,27 @@
         "type": "array"
        },
        "fps_1pct_low_min": {
-        "description": "the 1% low FPS must be at least this",
+        "description": "(budgets) the 1% low FPS must be at least this",
         "type": "number"
        },
        "fps_min": {
-        "description": "the FPS must be at least this",
+        "description": "(budgets) the FPS must be at least this",
         "type": "number"
        },
        "gpu_ms_p95_max": {
-        "description": "the p95 GPU ms per frame at most this",
+        "description": "(budgets) the p95 GPU ms per frame at most this",
         "type": "number"
        },
        "hitches_max": {
-        "description": "the number of hitches at most this",
+        "description": "(budgets) the number of hitches at most this",
+        "type": "number"
+       },
+       "margin_pct": {
+        "description": "(baseline) how far outside the reference's range FPS or GPU ms per frame may fall before counting, default 3",
         "type": "number"
        },
        "metal_mib_max": {
-        "description": "the peak Metal memory in MiB at most this",
+        "description": "(budgets) the peak Metal memory in MiB at most this",
         "type": "number"
        },
        "run": {
@@ -3635,11 +2818,11 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
+        "description": "(budgets) seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
         "type": "number"
        },
        "stutter_rate_pct_max": {
-        "description": "the share of stutter frames, in %, at most this",
+        "description": "(budgets) the share of stutter frames, in %, at most this",
         "type": "number"
        }
       },
@@ -3648,102 +2831,140 @@
       ],
       "type": "object"
      },
-     "name": "perf_gate",
+     "name": "perf_check",
      "outputSchema": {
-      "properties": {
-       "checks": {
-        "items": {
-         "properties": {
-          "budget": {
+      "anyOf": [
+       {
+        "properties": {
+         "baseline": {
+          "type": "string"
+         },
+         "comparison": {
+          "type": "object"
+         },
+         "hint": {
+          "type": "string"
+         },
+         "hint_measure": {
+          "type": "string"
+         },
+         "hint_unchecked": {
+          "type": "string"
+         },
+         "improved": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "margin_pct": {
+          "type": "number"
+         },
+         "note": {
+          "type": "string"
+         },
+         "range": {
+          "type": "object"
+         },
+         "regressed": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "run": {
+          "type": "string"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "unchecked": {
+          "items": {
            "type": "string"
           },
-          "limit": {
-           "type": "number"
-          },
-          "ok": {
-           "type": "boolean"
-          },
-          "value": {
-           "type": [
-            "number",
-            "null"
-           ]
-          }
+          "type": "array"
          },
-         "type": "object"
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         },
+         "verdict": {
+          "enum": [
+           "regressed",
+           "improved",
+           "same"
+          ],
+          "type": "string"
+         }
         },
-        "type": "array"
+        "type": "object"
        },
-       "hint": {
-        "type": "string"
-       },
-       "pass": {
-        "type": "boolean"
-       },
-       "run": {
-        "type": "string"
-       },
-       "skipped_s": {
-        "type": "number"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
+       {
+        "properties": {
+         "checks": {
+          "items": {
+           "properties": {
+            "budget": {
+             "type": "string"
+            },
+            "limit": {
+             "type": "number"
+            },
+            "ok": {
+             "type": "boolean"
+            },
+            "value": {
+             "type": [
+              "number",
+              "null"
+             ]
+            }
+           },
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "hint": {
+          "type": "string"
+         },
+         "pass": {
+          "type": "boolean"
+         },
+         "run": {
+          "type": "string"
+         },
+         "skipped_s": {
+          "type": "number"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         }
+        },
         "type": "object"
        }
-      },
-      "type": "object"
-     },
-     "title": "Check a run against budgets"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Follow a number across runs"
-     },
-     "description": "Lists the recordings whose name starts with `prefix`, oldest first, with FPS, 1% low, GPU ms, stutter, hitches and\npeak Metal MiB, and the change from first to last. A trend is real only above the spread_pct of perf_baseline.\nWindows and Metal runs in one series are flagged.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "limit": {
-        "description": "newest runs to keep, default 50",
-        "type": "integer"
-       },
-       "prefix": {
-        "description": "the start of the run names to follow: letters, digits, '.', '_', '-'",
-        "type": "string"
-       },
-       "skip_s": {
-        "description": "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them",
-        "type": "number"
-       }
-      },
-      "required": [
-       "prefix"
       ],
       "type": "object"
      },
-     "name": "perf_history",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Follow a number across runs"
+     "title": "Check a run against a reference or budgets"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoder use"
+      "title": "Diagnose encoders or Metal memory"
      },
-     "description": "Says whether a saved recording splits GPU work into too many short encoders (as DXMT, Mullion or MoltenVK do):\nencoders and command buffers per frame, short-encoder share, top labels, idle time (vsync idles too).\nGPU_STUCK_NO_PRESENT: a submission ran over 1 s with no frame (`stuck`). `suggested_actions` says what's next.",
+     "description": "Diagnoses bottlenecks in a saved recording (read-only). action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. action=memory: breaks down Metal resource allocations and drops by resource type.",
      "inputSchema": {
       "properties": {
+       "action": {
+        "description": "which operation to run (default encoders): encoders, memory",
+        "enum": [
+         "encoders",
+         "memory"
+        ],
+        "type": "string"
+       },
        "fields": {
         "description": "result paths to keep, dotted: common.frame_pacing",
         "items": {
@@ -3752,7 +2973,7 @@
         "type": "array"
        },
        "min_encoders": {
-        "description": "encoders per frame (median) from which the verdict can be yes, default 4",
+        "description": "(encoders) encoders per frame (median) from which the verdict can be yes, default 4",
         "type": "integer"
        },
        "run": {
@@ -3760,11 +2981,15 @@
         "type": "string"
        },
        "short_share": {
-        "description": "share of short encoders from which the verdict is yes, default 0.25",
+        "description": "(encoders) share of short encoders from which the verdict is yes, default 0.25",
         "type": "number"
        },
        "short_us": {
-        "description": "an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "description": "(encoders) an encoder under this GPU time counts as short: 10, 25 (default), 50, 100, 250, 500 or 1000",
+        "type": "integer"
+       },
+       "top": {
+        "description": "(memory) how many resource types to keep, the largest allocated first, default 10",
         "type": "integer"
        }
       },
@@ -3775,256 +3000,166 @@
      },
      "name": "perf_diagnose",
      "outputSchema": {
-      "properties": {
-       "bottleneck": {
-        "type": "string"
-       },
-       "by_label": {
-        "type": "array"
-       },
-       "command_buffers_per_frame_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "display_synced_hz": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "encoders_per_frame_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "fps": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "gpu_activity": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_idle": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_limiter": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "gpu_start_latency_ms_p50": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "hitches": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "recommendations": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "run": {
-        "type": "string"
-       },
-       "short_encoder_share": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "stuck": {
-        "type": [
-         "object",
-         "null"
-        ]
-       },
-       "stutter_analysis": {
-        "type": "object"
-       },
-       "suggested_actions": {
-        "items": {
-         "properties": {
-          "arguments": {
+      "anyOf": [
+       {
+        "properties": {
+         "bottleneck": {
+          "type": "string"
+         },
+         "by_label": {
+          "type": "array"
+         },
+         "command_buffers_per_frame_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "display_synced_hz": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "encoders_per_frame_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "fps": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "gpu_activity": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_idle": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_limiter": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "gpu_start_latency_ms_p50": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "hitches": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "recommendations": {
+          "items": {
+           "type": "string"
+          },
+          "type": "array"
+         },
+         "run": {
+          "type": "string"
+         },
+         "short_encoder_share": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "stuck": {
+          "type": [
+           "object",
+           "null"
+          ]
+         },
+         "stutter_analysis": {
+          "type": "object"
+         },
+         "suggested_actions": {
+          "items": {
+           "properties": {
+            "arguments": {
+             "type": "object"
+            },
+            "reason": {
+             "type": "string"
+            },
+            "tool": {
+             "type": "string"
+            }
+           },
            "type": "object"
           },
-          "reason": {
+          "type": "array"
+         },
+         "suggested_skip_s": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "thresholds": {
+          "type": "object"
+         },
+         "too_many_short_encoders": {
+          "type": "boolean"
+         },
+         "too_short": {
+          "type": "boolean"
+         },
+         "unpresented": {
+          "description": "runs that stopped presenting",
+          "type": "object"
+         },
+         "why": {
+          "items": {
            "type": "string"
           },
-          "tool": {
-           "type": "string"
-          }
-         },
-         "type": "object"
+          "type": "array"
+         }
         },
-        "type": "array"
-       },
-       "suggested_skip_s": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "thresholds": {
         "type": "object"
        },
-       "too_many_short_encoders": {
-        "type": "boolean"
-       },
-       "too_short": {
-        "type": "boolean"
-       },
-       "unpresented": {
-        "description": "runs that stopped presenting",
+       {
         "type": "object"
-       },
-       "why": {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        }
-      },
-      "type": "object"
-     },
-     "title": "Diagnose encoder use"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Break down Metal allocations by type"
-     },
-     "description": "Breaks down the Metal allocations of a saved recording by type (texture, buffer, heap...): allocated, still live and\n`gone` per type. A small live share of a large allocated size is churn, the pattern behind a memory spike or a\nstall. Also totals, live memory by mode, allocation rate and peak. Needs a Metal recording above tier light.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "run": {
-        "description": "a run name from perf_runs, latest or prev",
-        "type": "string"
-       },
-       "top": {
-        "description": "how many resource types to keep, the largest allocated first, default 10",
-        "type": "integer"
-       }
-      },
-      "required": [
-       "run"
       ],
       "type": "object"
      },
-     "name": "perf_memory_breakdown",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Break down Metal allocations by type"
+     "title": "Diagnose encoders or Metal memory"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "List a trace's tables"
+      "title": "Inspect a kept .trace or tables file"
      },
-     "description": "Lists the data tables of one recording, read-only: from its .trace when KEEP_TRACE=1 kept it, else from its\ntables file. Use it first to learn table names; then trace_count says how many rows each holds and trace_query reads\nthem.",
+     "description": "Reads tables from a kept macOS .trace or tables file (read-only). action=query (default): queries rows, windows or aggregates from one table (paged). action=tables: lists the tables present in the trace. action=count: counts rows per table and busiest processes.",
      "inputSchema": {
       "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "trace": {
-        "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
+       "action": {
+        "description": "which operation to run (default query): query, tables, count",
+        "enum": [
+         "query",
+         "tables",
+         "count"
+        ],
         "type": "string"
-       }
-      },
-      "required": [
-       "trace"
-      ],
-      "type": "object"
-     },
-     "name": "trace_tables",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "List a trace's tables"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Count a trace's rows"
-     },
-     "description": "Counts the rows of tables of a recording, in all and per process: a table with 0 rows needs another instrument or\nXcode, not a bigger page. Reads the .trace when kept, else the tables file.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
        },
-       "tables": {
-        "description": "table names from trace_tables; default the tables that matter for a translation layer",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "trace": {
-        "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
-        "type": "string"
-       }
-      },
-      "required": [
-       "trace"
-      ],
-      "type": "object"
-     },
-     "name": "trace_count",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Count a trace's rows"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Read a trace table"
-     },
-     "description": "Returns one page of rows of one table of a recording as {column: value}, optionally one process's. With window_ms the\npage holds time windows instead ({start_ms, count}, plus duration_ms when the table has a duration column). Rows come\nfrom the .trace when kept, else from the tables file; where, columns, order_by with descending, and group_by with\naggregates filter and summarize the tables file (never SQL) and need it.",
-     "inputSchema": {
-      "properties": {
        "aggregates": {
-        "description": "tables file only: {fn, column}, fn count, sum, avg, min or max; named fn_column",
+        "description": "(query) tables file only: {fn, column}, fn count, sum, avg, min or max; named fn_column",
         "items": {
          "properties": {
           "column": {
@@ -4049,14 +3184,14 @@
         "type": "array"
        },
        "columns": {
-        "description": "tables file only: keep these columns",
+        "description": "(query) tables file only: keep these columns",
         "items": {
          "type": "string"
         },
         "type": "array"
        },
        "descending": {
-        "description": "with order_by, largest first",
+        "description": "(query) with order_by, largest first",
         "type": "boolean"
        },
        "fields": {
@@ -4067,38 +3202,45 @@
         "type": "array"
        },
        "group_by": {
-        "description": "tables file only: group rows by these columns (each group gets its count)",
+        "description": "(query) tables file only: group rows by these columns (each group gets its count)",
         "items": {
          "type": "string"
         },
         "type": "array"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "(query) default 50, at most 500",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(query) default 0",
         "type": "integer"
        },
        "order_by": {
-        "description": "tables file only: a column, or with group_by an aggregate name such as count or sum_duration",
+        "description": "(query) tables file only: a column, or with group_by an aggregate name such as count or sum_duration",
         "type": "string"
        },
        "pid": {
-        "description": "keep only this process's rows",
+        "description": "(query) keep only this process's rows",
         "type": "integer"
        },
        "schema": {
-        "description": "a table name that trace_tables lists, such as metal-gpu-intervals",
+        "description": "(query) a table name that trace_query (action=tables) lists, such as metal-gpu-intervals",
         "type": "string"
+       },
+       "tables": {
+        "description": "(count) table names from trace_query (action=tables); default the tables that matter for a translation layer",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
        },
        "trace": {
         "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path",
         "type": "string"
        },
        "where": {
-        "description": "tables file only, joined by AND: {column, op, value}, op one of = != < <= > >=; a time or size column holds its number as text: compare with a number",
+        "description": "(query) tables file only, joined by AND: {column, op, value}, op one of = != < <= > >=; a time or size column holds its number as text: compare with a number",
         "items": {
          "properties": {
           "column": {
@@ -4133,125 +3275,80 @@
         "type": "array"
        },
        "window_ms": {
-        "description": "1 to 3600000: time windows of this many ms instead of rows (needs a start or time column)",
+        "description": "(query) 1 to 3600000: time windows of this many ms instead of rows (needs a start or time column)",
         "type": "integer"
        }
       },
       "required": [
-       "trace",
-       "schema"
+       "trace"
       ],
       "type": "object"
      },
      "name": "trace_query",
      "outputSchema": {
-      "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
-        "type": "array"
-       },
-       "total": {
-        "type": "integer"
-       }
-      },
-      "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
-      ],
-      "type": "object"
-     },
-     "title": "Read a trace table"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Summarize a capture"
-     },
-     "description": "Reads a Metal .gputrace capture without Xcode: command buffers, encoders, draws, debug groups, and the 100\nmost frequent call ids out of calls_total.",
-     "inputSchema": {
-      "properties": {
-       "capture": {
-        "description": "a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
-        "type": "string"
-       },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
+      "anyOf": [
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
         },
-        "type": "array"
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
+       },
+       {
+        "type": "object"
        }
-      },
-      "required": [
-       "capture"
       ],
       "type": "object"
      },
-     "name": "capture_summary",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Summarize a capture"
+     "title": "Inspect a kept .trace or tables file"
     },
     {
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Compare two captures"
+      "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Compares two Metal .gputrace captures without Xcode, read-only: totals per Metal call (a, b, delta) and the 100\ndebug groups that changed most. Use it to see what a change did inside one frame; for one capture use\ncapture_summary, for recordings of many frames perf_compare.",
+     "description": "Reads Xcode .gputrace GPU captures (read-only). action=summary (default): summarizes a single .gputrace bundle. action=diff: compares two .gputrace bundles. action=records: reads a capture's records (paged).",
      "inputSchema": {
       "properties": {
        "a": {
-        "description": "the first .gputrace (usually the one before a change)",
+        "description": "(diff) the first .gputrace (usually the one before a change)",
+        "type": "string"
+       },
+       "action": {
+        "description": "which operation to run (default summary): summary, diff, records",
+        "enum": [
+         "summary",
+         "diff",
+         "records"
+        ],
         "type": "string"
        },
        "b": {
-        "description": "the second .gputrace",
+        "description": "(diff) the second .gputrace",
         "type": "string"
        },
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [
-       "a",
-       "b"
-      ],
-      "type": "object"
-     },
-     "name": "capture_diff",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Compare two captures"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Read a capture's records"
-     },
-     "description": "Returns one page of the raw records of a .gputrace command stream, read-only, with their Metal call names when\nknown (offset, size, id, signature, name, strings). Use it after capture_summary, to find where a call sits in the\nstream; page with offset and limit.",
-     "inputSchema": {
-      "properties": {
        "capture": {
-        "description": "a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
+        "description": "(summary, records) a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
         "type": "string"
        },
        "fields": {
@@ -4262,47 +3359,87 @@
         "type": "array"
        },
        "limit": {
-        "description": "default 50, at most 500",
+        "description": "(records) default 50, at most 500",
         "type": "integer"
        },
        "offset": {
-        "description": "default 0",
+        "description": "(records) default 0",
         "type": "integer"
        }
       },
-      "required": [
-       "capture"
+      "required": [],
+      "type": "object"
+     },
+     "name": "capture_read",
+     "outputSchema": {
+      "anyOf": [
+       {
+        "type": "object"
+       },
+       {
+        "properties": {
+         "next_offset": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "offset": {
+          "type": "integer"
+         },
+         "rows": {
+          "type": "array"
+         },
+         "total": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "total",
+         "offset",
+         "rows",
+         "next_offset"
+        ],
+        "type": "object"
+       }
       ],
       "type": "object"
      },
-     "name": "capture_records",
-     "outputSchema": {
+     "title": "Inspect or compare .gputrace captures"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Export frames to Perfetto"
+     },
+     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
+     "inputSchema": {
       "properties": {
-       "next_offset": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "offset": {
-        "type": "integer"
-       },
-       "rows": {
+       "fields": {
+        "description": "result paths to keep, dotted: common.frame_pacing",
+        "items": {
+         "type": "string"
+        },
         "type": "array"
        },
-       "total": {
-        "type": "integer"
+       "run": {
+        "description": "a run name from perf_runs, latest or prev",
+        "type": "string"
        }
       },
       "required": [
-       "total",
-       "offset",
-       "rows",
-       "next_offset"
+       "run"
       ],
       "type": "object"
      },
-     "title": "Read a capture's records"
+     "name": "perf_export_trace",
+     "outputSchema": {
+      "type": "object"
+     },
+     "title": "Export frames to Perfetto"
     },
     {
      "annotations": {
@@ -4386,134 +3523,6 @@
       "type": "object"
      },
      "title": "Count what a Wine log says is missing or wrong"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "Apple GPU family facts"
-     },
-     "description": "Apple's published facts for one GPU family (\"Apple7\") or chip (\"M1 Pro\"): its chips, what it adds, its limits, the\nlimits shared by all families, footnotes and source URLs.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "name": {
-        "description": "a family (Apple7 to Apple10) or a chip (M1 Pro, M2, M4 Max, A17 Pro)",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name"
-      ],
-      "type": "object"
-     },
-     "name": "gpu_family",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Apple GPU family facts"
-    },
-    {
-     "annotations": {
-      "openWorldHint": false,
-      "readOnlyHint": true,
-      "title": "List test programs"
-     },
-     "description": "Lists the test programs workload_fetch can download, such as bgfx's drawstress: what each measures, its size,\nlicense and APIs, and whether it is already downloaded.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "workload_list",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "List test programs"
-    },
-    {
-     "_meta": {
-      "anthropic/requiresUserInteraction": true
-     },
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Download a test program"
-     },
-     "description": "Downloads a test program from this project's GitHub releases once, checks its SHA-256 against the one this\npackage pins, and keeps it in ~/Library/Caches/metal-gpu-trace; later calls reuse it. The programs are built\nfrom source by the project's workloads workflow. A workload with `downloads` (Godot) also fetches each of those\nzip files from its own publisher, checks its SHA-512 against the one data/workloads.json pins and unzips it into\nthe workload's folder.",
-     "inputSchema": {
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "name": {
-        "description": "a workload name from workload_list, such as drawstress",
-        "type": "string"
-       }
-      },
-      "required": [
-       "name"
-      ],
-      "type": "object"
-     },
-     "name": "workload_fetch",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Download a test program"
-    },
-    {
-     "_meta": {
-      "anthropic/requiresUserInteraction": true
-     },
-     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false,
-      "title": "Install PresentMon (Windows)"
-     },
-     "description": "Windows only: downloads Intel's PresentMon console application (MIT) from its GitHub release, checks its\nSHA-256 against the one this package pins, and keeps it in %LOCALAPPDATA%\\metal-gpu-trace, where perf_record and\nperf_attach find it; later calls reuse it. It needs administrator rights or the Performance Log Users group to run.",
-     "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-       "fields": {
-        "description": "result paths to keep, dotted: common.frame_pacing",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       }
-      },
-      "required": [],
-      "type": "object"
-     },
-     "name": "presentmon_install",
-     "outputSchema": {
-      "type": "object"
-     },
-     "title": "Install PresentMon (Windows)"
     }
    ],
    "ttlMs": 3600000
@@ -4524,6 +3533,7 @@
   "jsonrpc": "2.0",
   "result": {
    "_meta": {
+    "deprecated": "gpu_family is now perf_setup with action=gpu_family; the old name goes in the next minor version",
     "io.modelcontextprotocol/serverInfo": {
      "name": "metal-trace",
      "version": "<version>"

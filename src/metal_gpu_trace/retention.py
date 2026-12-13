@@ -11,6 +11,10 @@ TRACE, CHROME, TABLES_DB, TABLE = 0, 1, 2, 3
 CURRENT_TRACE = 4  # the run just recorded keeps its .trace until nothing else is left to remove
 TABLES_DB_SUFFIX = ".tables.sqlite"
 TABLE_SUFFIXES = (".frames.csv", ".frames.csv.gz", ".metal_memory.csv", ".metal_memory.csv.gz")
+# every file a recorder writes for a run named R is R + one of these (perf_runs_delete removes exactly these; the .tmp
+# folder and the files of no run are not here)
+RUN_SUFFIXES = (".json", ".trace", ".chrome-trace", TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part", *TABLE_SUFFIXES,
+                ".rss.csv", ".agx.csv", ".presentmon.csv", ".presentmon.err", ".drawstress.log", ".validation.log")
 
 
 def size_of(path):

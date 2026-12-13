@@ -214,7 +214,7 @@ def test_report(tmp_path):
         perf_report.missing_tables(ET.fromstring("<trace-toc/>"))
         raise AssertionError("a trace without metal-gpu-intervals must fail")
     except ValueError as error:
-        assert "trace_tables" in str(error), error
+        assert "trace_query" in str(error), error
 
 def test_encoders(tmp_path):
     """Encoders, command buffers, short encoders, labels and idle gaps come out exact for two hand-made frames."""

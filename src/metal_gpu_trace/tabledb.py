@@ -252,7 +252,7 @@ def select(conn, table, where=None, columns_=None, order_by=None, descending=Non
     `aggregates`) as {column: value}. ValueError says what is wrong with an argument; nothing reaches the file before
     every argument is checked."""
     if table not in tables(conn):
-        raise ValueError(f"{table} is not in the tables file; trace_tables lists its tables")
+        raise ValueError(f"{table} is not in the tables file; trace_query (action=tables) lists its tables")
     allowed, every = columns(conn, table)
     if descending is not None and not isinstance(descending, bool):
         raise ValueError("descending is true or false")

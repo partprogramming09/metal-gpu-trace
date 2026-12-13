@@ -20,7 +20,7 @@ def text_of(name, arguments=None):
 def tools_named(text):
     """The words of `text` that start a tool call: a tool name followed by a space and `name=`, `run=`, `a=` ... or the
     tool's name between backticks is not used by these prompts, so only `tool_name key=` counts."""
-    return set(re.findall(r"\b([a-z]+_[a-z_]+)(?= [a-z_]+=)", text))
+    return set(re.findall(r"(?<!=)\b([a-z]+_[a-z_]+)(?= [a-z_]+=)", text))
 
 
 def test_both_prompts_are_listed_with_their_arguments():
@@ -32,7 +32,7 @@ def test_both_prompts_are_listed_with_their_arguments():
 
 def test_diagnose_stutter_follows_the_tools_in_order():
     text = text_of("diagnose-stutter", {"workload": "drawstress"})
-    steps = [text.index(word) for word in ("perf_cold_warm", "first_seen_hitches", "perf_diagnose")]
+    steps = [text.index(word) for word in ("perf_experiment action=cold_warm", "first_seen_hitches", "perf_diagnose")]
     assert steps == sorted(steps) and "workload=drawstress" in text, text
 
 
@@ -81,7 +81,7 @@ def test_prompt_arguments_exist_in_each_tools_schema():
 
 def test_bisect_regression_records_the_baseline_before_it_starts_bisecting():
     text = text_of("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123"})
-    assert text.index("perf_baseline_record name=bisect-good") < text.index("git bisect start"), text
+    assert text.index("perf_baseline action=record name=bisect-good") < text.index("git bisect start"), text
     assert "baseline=bisect-good" in text
 
 
@@ -121,7 +121,7 @@ def test_every_recording_step_that_names_a_workload_names_its_api():
                             ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123"}),
                             ("audit-bgfx", None), ("setup-ci-gate", None), ("setup-ci-gate", {"api": "d3d12"})):
         text = text_of(name, arguments)
-        calls = re.findall(r"\b(?:perf_record|perf_cold_warm|perf_baseline_record) [^\n.]*workload=\S+[^\n]*", text)
+        calls = re.findall(r"\b(?:perf_record|perf_experiment|perf_baseline) [^\n.]*workload=\S+[^\n]*", text)
         assert calls and all(re.search(r"\bapi=(mtl|d3d12)\b", c) for c in calls), (name, calls)
     assert "api=d3d12" in text_of("diagnose-stutter", {"api": "d3d12"})
 
@@ -129,7 +129,7 @@ def test_every_recording_step_that_names_a_workload_names_its_api():
 def test_both_prompts_fetch_the_workload_before_recording_it():
     for name, arguments in (("diagnose-stutter", None), ("bisect-regression", {"good_rev": "v1.0", "bad_rev": "abc123"})):
         text = text_of(name, arguments)
-        assert text.index("workload_fetch name=drawstress") < text.index("perf_"), (name, text)
+        assert text.index("perf_install action=workload name=drawstress") < text.index("perf_experiment" if name == "diagnose-stutter" else "perf_baseline"), (name, text)
 
 
 def test_bisect_regression_lists_both_revisions_as_required():
@@ -148,17 +148,17 @@ def test_the_three_newer_prompts_are_listed_and_render_their_arguments():
     assert "perf_check run=latest baseline=" not in text_of("triage-regression"), "no reference: it compares two runs"
     assert "perf_compare a=<" in text_of("triage-regression")
     assert "perf_check run=r9 baseline=ref" in text_of("triage-regression", {"run": "r9", "baseline": "ref"})
-    assert "d3d11" in text_of("audit-bgfx", {"api": "d3d11"}) and "perf_cold_warm" in text_of("audit-bgfx")
+    assert "d3d11" in text_of("audit-bgfx", {"api": "d3d11"}) and "perf_experiment action=cold_warm" in text_of("audit-bgfx")
     ci = text_of("setup-ci-gate", {"name": "mine", "workload": "drawstress", "api": "d3d12"})
-    assert "perf_baseline_record name=mine" in ci and "metal-gpu-trace check <run> mine" in ci and "api=d3d12" in ci
+    assert "perf_baseline action=record name=mine" in ci and "metal-gpu-trace check <run> mine" in ci and "api=d3d12" in ci
 
 
 def test_audit_bgfx_sweeps_with_the_arguments_perf_sweep_takes():
     """The sweep step names a variable and values perf_sweep accepts, and the metrics it reads exist in the tools."""
     text = text_of("audit-bgfx")
     assert "variable=dim" in text and "values=[10, 20, 30]" in text and "first_seen_hitches" in text
-    assert {"perf_doctor", "perf_sweep", "perf_cold_warm", "perf_memory_breakdown"} <= tools_named(text) | {"perf_doctor", "perf_memory_breakdown"}
-    assert {"perf_doctor", "perf_memory_breakdown"} <= set(registry.TOOLS)
+    assert {"perf_setup", "perf_experiment", "perf_diagnose"} <= tools_named(text)
+    assert {"perf_setup", "perf_diagnose"} <= set(registry.TOOLS)
 
 
 def test_new_prompts_drop_arguments_that_are_not_plain_names():

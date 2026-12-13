@@ -1298,22 +1298,22 @@ def _tools(actions):
 def test_actions_cold_warm_on_shader_hitches():
     from metal_gpu_trace import analysis
     got = analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(200.0)), "game_1")
-    assert got[0] == {"tool": "perf_cold_warm", "arguments": {"name": "game-cw"}, "reason": got[0]["reason"]}, got
+    assert got[0] == {"tool": "perf_experiment", "arguments": {"action": "cold_warm", "name": "game-cw"}, "reason": got[0]["reason"]}, got
     assert "game_1" in got[0]["reason"] and "same program arguments" in got[0]["reason"]
-    assert _tools(got) == ["perf_cold_warm"], "no frames file: no skip_s rule"
+    assert _tools(got) == ["perf_experiment"], "no frames file: no skip_s rule"
 
 
 def test_actions_skip_s_from_startup_compile():
     from metal_gpu_trace import analysis
     got = analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(1400.0)), "game_1", rows=FRAMES)
-    assert _tools(got) == ["perf_cold_warm", "perf_compare"], got
+    assert _tools(got) == ["perf_experiment", "perf_compare"], got
     assert got[1]["arguments"] == {"skip_s": 2} and "20 longest" in got[1]["reason"], got[1]  # 1.4 s, rounded up
 
 
 def test_actions_skip_s_not_suggested_when_late_or_already_skipped():
     from metal_gpu_trace import analysis
     late = analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(9000.0)), "r", rows=FRAMES)  # 9 s > 25 % of 20 s
-    assert _tools(late) == ["perf_cold_warm"], late
+    assert _tools(late) == ["perf_experiment"], late
     early = _actions_summary(hitches=_shader_hitches(1400.0))
     assert "perf_compare" not in _tools(analysis.suggested_actions(early, "r", skip_s=2, rows=FRAMES)), "already skipped"
     assert "perf_compare" in _tools(analysis.suggested_actions(early, "r", skip_s=1, rows=FRAMES))
@@ -1324,7 +1324,7 @@ def test_actions_skip_s_not_suggested_when_late_or_already_skipped():
 def test_actions_without_frames_file_skips_rule_2():
     from metal_gpu_trace import analysis
     got = analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(1400.0)), "r", rows=None)
-    assert "perf_compare" not in _tools(got) and "perf_cold_warm" in _tools(got)
+    assert "perf_compare" not in _tools(got) and "perf_experiment" in _tools(got)
     assert "perf_compare" not in _tools(analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(1400.0)), "r", rows=[]))
 
 
@@ -1352,10 +1352,10 @@ def test_actions_thermal():
     from metal_gpu_trace import analysis
     drift = _actions_summary(gpu={"frames": 300, "throttling_analysis": {"thermal_throttling_detected": True}})
     got = analysis.suggested_actions(drift, "r")
-    assert got[0]["tool"] == "perf_ab" and got[0]["arguments"] == {"cooldown_s": 60}, got
+    assert got[0]["tool"] == "perf_experiment" and got[0]["arguments"] == {"action": "ab", "cooldown_s": 60}, got
     assert "starting value, not a measurement" in got[0]["reason"]
     by_cause = analysis.suggested_actions(_actions_summary(hitches=_shader_hitches(200.0, cause="thermal")), "r")
-    assert _tools(by_cause) == ["perf_ab"], by_cause
+    assert _tools(by_cause) == ["perf_experiment"], by_cause
 
 
 def test_actions_empty_for_clean_run():
@@ -1397,9 +1397,9 @@ def test_diagnose_and_compare_have_the_field(tmp_path):
         s = json.loads((tmp_path / "a.json").read_text())
         (tmp_path / "a.json").write_text(json.dumps({**s, "label": "a", "duration_s": 4.0}))
         diagnosed = analysis.tool_perf_diagnose("a")
-        assert "recommendations" in diagnosed and _tools(diagnosed["suggested_actions"]) == ["perf_cold_warm"], diagnosed["suggested_actions"]
+        assert "recommendations" in diagnosed and _tools(diagnosed["suggested_actions"]) == ["perf_experiment"], diagnosed["suggested_actions"]
         compared = analysis.tool_perf_compare("a", "b")
-        assert [(x["tool"]) for x in compared["suggested_actions"]].count("perf_cold_warm") == 2, compared["suggested_actions"]
+        assert [(x["tool"]) for x in compared["suggested_actions"]].count("perf_experiment") == 2, compared["suggested_actions"]
         assert any("a:" in x["reason"] for x in compared["suggested_actions"]) and any("b:" in x["reason"] for x in compared["suggested_actions"])
         clean = {k: v for k, v in s.items() if k != "hitches"}
         (tmp_path / "b.json").write_text(json.dumps(clean))
@@ -1467,9 +1467,9 @@ def test_actions_label_and_rows_edge_cases():
     for label, expected in (("", "r_1-cw"), (long_label, "x" * 90 + "-cw"), ("g" * 90, "g" * 90 + "-cw"), (7, "r_1-cw"),
                             ("bad label!", "r_1-cw")):
         got = analysis.suggested_actions(_actions_summary(label=label, hitches=hitches), "r_1")
-        assert got[0]["arguments"] == {"name": expected}, (label, got[0])
+        assert got[0]["arguments"] == {"action": "cold_warm", "name": expected}, (label, got[0])
     for rows in ([()], [[]], [None], [("a", "b")], lambda: None, lambda: [()]):
-        assert _tools(analysis.suggested_actions(_actions_summary(hitches=hitches), "r", rows=rows)) == ["perf_cold_warm"], rows
+        assert _tools(analysis.suggested_actions(_actions_summary(hitches=hitches), "r", rows=rows)) == ["perf_experiment"], rows
 
 
 def test_frames_are_read_only_when_a_rule_needs_them(tmp_path):
@@ -1667,15 +1667,17 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
     finally:
         config.OUT, config.BASELINES = saved
     for name, results in answers.items():
-        schema = advertised[name]
+        pub = registry.DEPRECATED[name][0] if name in registry.DEPRECATED else name
+        schema = registry.OUTPUTS[name]
+        assert schema in advertised[pub].get("anyOf", [advertised[pub]]), (name, pub)
         assert schema != registry.OBJECT and "required" not in schema and schema["properties"], name
         for result in results:
             assert set(result) <= set(schema["properties"]), (name, set(result) - set(schema["properties"]))
             assert conforms(result, schema) is None, (name, conforms(result, schema))
     assert any("unpresented" in r for r in answers["perf_gate"] + answers["perf_diagnose"]), "an optional key was exercised"
     assert any("markdown" in r for r in answers["perf_compare"])
-    assert conforms({"pass": "yes"}, advertised["perf_gate"]) is not None, "the checker does fail on a wrong type"
-    assert conforms({"verdict": "meh"}, advertised["perf_check"]) is not None
+    assert conforms({"pass": "yes"}, registry.OUTPUTS["perf_gate"]) is not None, "the checker does fail on a wrong type"
+    assert conforms({"verdict": "meh"}, registry.OUTPUTS["perf_check"]) is not None
 
 
 def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
@@ -2033,16 +2035,16 @@ def test_diagnose_gpu_stuck_no_present(tmp_path):
                 assert any("Compute" in r and "24.0 s" in r and "isolate the translation layer" in r
                            for r in got["recommendations"]), got["recommendations"]
                 assert not any("window visible" in r for r in got["recommendations"]), got["recommendations"]
-                assert got["suggested_actions"][0] == {**got["suggested_actions"][0], "tool": "perf_ab", "arguments": {}}, \
+                assert got["suggested_actions"][0] == {**got["suggested_actions"][0], "tool": "perf_experiment", "arguments": {"action": "ab"}}, \
                     got["suggested_actions"]
                 assert not any("too short" in a["reason"] for a in got["suggested_actions"]), got["suggested_actions"]
                 assert not any(a["tool"] == "perf_record" and "window visible" in a["reason"]
                                for a in got["suggested_actions"]), got["suggested_actions"]
             elif name.startswith("recovered_"):
                 assert not any(" 0 s" in t or "0.2 s" in t or "unknown" in t for t in got["why"] + got["recommendations"]), got
-                assert got["suggested_actions"][0]["tool"] == "perf_ab", got["suggested_actions"]
+                assert got["suggested_actions"][0]["tool"] == "perf_experiment", got["suggested_actions"]
             elif name == "memory_and_stuck":
-                assert not any(a["tool"] == "perf_ab" and a["arguments"] == {} for a in got["suggested_actions"]), \
+                assert not any(a["tool"] == "perf_experiment" and a["arguments"] == {"action": "ab"} for a in got["suggested_actions"]), \
                     got["suggested_actions"]
                 assert any(a["tool"] == "perf_record" and "window visible" in a["reason"]
                            for a in got["suggested_actions"]), got["suggested_actions"]

@@ -5,9 +5,42 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Added
+
+- 🗑️ `perf_runs_delete` (the 15th tool) deletes recordings from the runs folder: `runs` (1 to 50 names from `perf_runs`) and `dry_run`, true by default, which lists the files and bytes and changes nothing. It removes only each run's own files (`<run>.json`, `.trace`, tables, samplers), never follows a link, and refuses the whole call while a recording runs or when a saved reference lists one of the runs.
+
 ### Changed
 
 - 📝 Every tool parameter has a description in `tools/list`, and `perf_doctor`, `perf_compare`, `perf_cold_warm`, `trace_tables`, `capture_diff`, `capture_records` and `wine_log_census` say when to use them and which sibling to use instead; no tool name, argument or result changed.
+- 🔀 Merged the 30 MCP tools into 14 public tools in `tools/list` (shrinking `tools/list` from 46 035 to 32 970 characters, `perf_runs_delete` included). All 20 replaced tool names remain callable in `tools/call` for one minor version with their exact old arguments and result, plus `_meta.deprecated`:
+
+  | Old tool | New tool | `action` |
+  | --- | --- | --- |
+  | `perf_attach` | `perf_record` | `attach` |
+  | `perf_baseline_record` | `perf_baseline` | `record` |
+  | `perf_sweep` | `perf_experiment` | `sweep` |
+  | `perf_ab` | `perf_experiment` | `ab` |
+  | `perf_cold_warm` | `perf_experiment` | `cold_warm` |
+  | `workload_fetch` | `perf_install` | `workload` |
+  | `presentmon_install` | `perf_install` | `presentmon` |
+  | `perf_doctor` | `perf_setup` | `doctor` |
+  | `project_info` | `perf_setup` | `project` |
+  | `gpu_family` | `perf_setup` | `gpu_family` |
+  | `workload_list` | `perf_setup` | `workloads` |
+  | `perf_history` | `perf_runs` | `history` |
+  | `perf_matrix` | `perf_compare` | `matrix` |
+  | `perf_gate` | `perf_check` | `budgets` |
+  | `perf_memory_breakdown` | `perf_diagnose` | `memory` |
+  | `trace_tables` | `trace_query` | `tables` |
+  | `trace_count` | `trace_query` | `count` |
+  | `capture_summary` | `capture_read` | `summary` |
+  | `capture_diff` | `capture_read` | `diff` |
+  | `capture_records` | `capture_read` | `records` |
+
+### Fixed
+
+- The test that compares `perf_doctor` with the `doctor` command no longer fails when the Mac's GPU load changes
+  between its two readings.
 
 ## 0.36.0 — 2026-12-12
 

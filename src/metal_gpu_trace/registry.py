@@ -1,5 +1,5 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, config, experiments, preflight, project, recording, screenshots, traces, winelog, workloads
+from metal_gpu_trace import analysis, config, experiments, paths, preflight, project, recording, run_delete, screenshots, traces, winelog, workloads
 
 
 OBJECT = {"type": "object"}
@@ -80,9 +80,9 @@ RESOURCES = {"metal-trace://gpu-families": ("Apple GPU families", config.FAMILIE
     for key in config.FAMILIES["families"]} | {
     "metal-trace://runs/latest": ("Newest recording", "The saved summary of the newest recording in the runs folder",
                                   lambda: analysis.latest_summary()),
-    "metal-trace://project": ("Active project", "What project_info says: the active project and its recordings folder",
+    "metal-trace://project": ("Active project", "What perf_setup (action=project) says: the active project and its recordings folder",
                               project.tool_project_info),
-    "metal-trace://workloads": ("Test programs", "What workload_list says: the test programs and whether each is downloaded",
+    "metal-trace://workloads": ("Test programs", "What perf_setup (action=workloads) says: the test programs and whether each is downloaded",
                                 workloads.tool_workload_list)}
 
 S, I = {"type": "string"}, {"type": "integer"}
@@ -115,7 +115,7 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
          "workdir": {**S, "description": "directory to start in, default the program's own"},
          "args": {**S, "description": "program arguments as in a shell"},
-         "workload": {**S, "description": "a test program from workload_list (fetch it first) instead of program"},
+         "workload": {**S, "description": "a test program from perf_setup (action=workloads); download with perf_install first"},
          "api": {**S, "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)"},
          "dim": {**I, "description": "with drawstress: cube grid side, dim^3 draws per frame"},
          "example": {**S, "description": "with a workload that lists examples: the one to run"},
@@ -137,7 +137,7 @@ SKIP = "seconds to leave out at the start (shaders compile, resources load), def
 COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled"}
 NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 
-TOOLS = {
+BRANCHES = {
     "perf_record": (recording.tool_perf_record, schema(RECORD_PROPS, ["label"]), hints("Record a program", destructive=True)),
     "perf_baseline_record": (experiments.tool_perf_baseline_record, schema(
         {"name": NAME,
@@ -187,6 +187,12 @@ TOOLS = {
          "min_frames": {**I, "description": "at least this many GPU frames"},
          "only_clean": {"type": "boolean", "description": "leave out noisy_environment and unpresented runs"}}),
         hints("List recordings")),
+    "perf_runs_delete": (run_delete.tool_perf_runs_delete, schema(
+        {"runs": {"type": "array", "items": S, "minItems": 1, "maxItems": 50,
+                  "description": "1 to 50 run names as perf_runs lists them; none may be in a perf_baseline reference"},
+         "dry_run": {"type": "boolean", "description": "default true: list what would go and change nothing; false deletes"}},
+        ["runs"]),
+        hints("Delete recordings", destructive=True, idempotent=True)),
     "perf_compare": (analysis.tool_perf_compare, schema(
         {"a": {**S, "description": "run name or prev: the reference, such as the run before a change"},
          "b": {**S, "description": "run name or latest: the run to compare against a"},
@@ -246,11 +252,11 @@ TOOLS = {
     "trace_tables": (traces.tool_trace_tables, schema({"trace": TRACE}, ["trace"]), hints("List a trace's tables")),
     "trace_count": (traces.tool_trace_count, schema(
         {"trace": TRACE,
-         "tables": {"type": "array", "items": S, "description": "table names from trace_tables; default the tables "
+         "tables": {"type": "array", "items": S, "description": "table names from trace_query (action=tables); default the tables "
                                                                  "that matter for a translation layer"}}, ["trace"]),
                     hints("Count a trace's rows")),
     "trace_query": (traces.tool_trace_query, schema(
-        {"trace": TRACE, "schema": {**S, "description": "a table name that trace_tables lists, such as metal-gpu-intervals"},
+        {"trace": TRACE, "schema": {**S, "description": "a table name that trace_query (action=tables) lists, such as metal-gpu-intervals"},
          "pid": {**I, "description": "keep only this process's rows"},
          "window_ms": {"type": "integer", "description": "1 to 3600000: time windows of this many ms instead of rows (needs a start or time column)"},
          "where": {"type": "array", "description": "tables file only, joined by AND: {column, op, value}, op one of = != < <= > >=; a time or size column holds its number as text: compare with a number",
@@ -288,25 +294,253 @@ TOOLS = {
         ["name"]), hints("Apple GPU family facts")),
     "workload_list": (workloads.tool_workload_list, schema({}), hints("List test programs")),
     "workload_fetch": (workloads.tool_workload_fetch, schema(
-        {"name": {**S, "description": "a workload name from workload_list, such as drawstress"}}, ["name"]),
+        {"name": {**S, "description": "a workload name from perf_setup (action=workloads), such as drawstress"}}, ["name"]),
         hints("Download a test program", destructive=False, idempotent=True, open_world=True)),
     "presentmon_install": (workloads.tool_presentmon_install, schema({}),
                            hints("Install PresentMon (Windows)", destructive=False, idempotent=True, open_world=True)),
 }
+
+
+def _doc(text):
+    """Returns a tiny placeholder whose __doc__ is `text` for merged entries in TOOLS."""
+    def _merged():
+        pass
+    _merged.__doc__ = text
+    return _merged
+
+
+MERGED = {
+    "perf_record": {
+        "actions": {"launch": "perf_record", "attach": "perf_attach"},
+        "default": "launch",
+        "hints": hints("Record a program", destructive=True),
+        "doc": (
+            "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the "
+            "program at the end). action=launch (default): starts a program or workload and records it. "
+            "action=attach: attaches to an already-running process by pid or name without stopping it."
+        ),
+    },
+    "perf_baseline": {
+        "actions": {"save": "perf_baseline", "record": "perf_baseline_record"},
+        "default": "save",
+        "hints": hints("Save or record a reference", destructive=True, idempotent=False),
+        "doc": (
+            "Manages named performance references (baselines) for perf_check. action=save (default): lists "
+            "references, shows one reference, or saves existing runs under a name. action=record: records several "
+            "equal runs in a row and saves them as a reference (records and writes files)."
+        ),
+    },
+    "perf_experiment": {
+        "actions": {"sweep": "perf_sweep", "ab": "perf_ab", "cold_warm": "perf_cold_warm"},
+        "default": None,
+        "hints": hints("Run a multi-recording experiment", destructive=True),
+        "doc": (
+            "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). "
+            "action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. "
+            "action=ab: records two settings in A B B A order to cancel drift. "
+            "action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter."
+        ),
+    },
+    "perf_install": {
+        "actions": {"workload": "workload_fetch", "presentmon": "presentmon_install"},
+        "default": None,
+        "hints": hints("Download a test program or PresentMon", destructive=False, idempotent=True, open_world=True),
+        "doc": (
+            "Downloads external binaries from the network (writes to cache/local app data). "
+            "action=workload: downloads and builds a test program listed by perf_setup (action=workloads). "
+            "action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture."
+        ),
+    },
+    "perf_setup": {
+        "actions": {"doctor": "perf_doctor", "project": "project_info", "gpu_family": "gpu_family",
+                    "workloads": "workload_list"},
+        "default": "doctor",
+        "hints": hints("Inspect setup, project, GPU family or workloads", open_world=True),
+        "doc": (
+            "Reads environment, project, GPU hardware facts or available workloads (read-only). "
+            "action=doctor (default): checks whether recording tools, disk and permissions are ready. "
+            "action=project: shows the active project and its recordings folder. "
+            "action=gpu_family: returns Apple GPU family facts for a family or chip name. "
+            "action=workloads: lists built-in test programs and whether each is downloaded."
+        ),
+    },
+    "perf_runs": {
+        "actions": {"list": "perf_runs", "history": "perf_history"},
+        "default": "list",
+        "hints": hints("List recordings or follow a trend"),
+        "doc": (
+            "Reads saved recordings in the runs folder (read-only). "
+            "action=list (default): lists saved runs with optional filters (paged). "
+            "action=history: follows metrics over time across runs sharing a name prefix."
+        ),
+    },
+    "perf_compare": {
+        "actions": {"pair": "perf_compare", "matrix": "perf_matrix"},
+        "default": "pair",
+        "hints": hints("Compare two or more recordings"),
+        "doc": (
+            "Compares saved recordings without recording anything new (read-only). "
+            "action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. "
+            "action=matrix: compares 3 to 8 runs side by side against a reference run."
+        ),
+    },
+    "perf_check": {
+        "actions": {"baseline": "perf_check", "budgets": "perf_gate"},
+        "default": "baseline",
+        "hints": hints("Check a run against a reference or budgets"),
+        "doc": (
+            "Judges a saved recording against a reference or numeric limits (read-only). "
+            "action=baseline (default): checks a run against a saved perf_baseline reference. "
+            "action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets."
+        ),
+    },
+    "perf_diagnose": {
+        "actions": {"encoders": "perf_diagnose", "memory": "perf_memory_breakdown"},
+        "default": "encoders",
+        "hints": hints("Diagnose encoders or Metal memory"),
+        "doc": (
+            "Diagnoses bottlenecks in a saved recording (read-only). "
+            "action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. "
+            "action=memory: breaks down Metal resource allocations and drops by resource type."
+        ),
+    },
+    "trace_query": {
+        "actions": {"query": "trace_query", "tables": "trace_tables", "count": "trace_count"},
+        "default": "query",
+        "hints": hints("Inspect a kept .trace or tables file"),
+        "doc": (
+            "Reads tables from a kept macOS .trace or tables file (read-only). "
+            "action=query (default): queries rows, windows or aggregates from one table (paged). "
+            "action=tables: lists the tables present in the trace. "
+            "action=count: counts rows per table and busiest processes."
+        ),
+    },
+    "capture_read": {
+        "actions": {"summary": "capture_summary", "diff": "capture_diff", "records": "capture_records"},
+        "default": "summary",
+        "hints": hints("Inspect or compare .gputrace captures"),
+        "doc": (
+            "Reads Xcode .gputrace GPU captures (read-only). "
+            "action=summary (default): summarizes a single .gputrace bundle. "
+            "action=diff: compares two .gputrace bundles. "
+            "action=records: reads a capture's records (paged)."
+        ),
+    },
+}
+
+
+def _merged_schema(spec):
+    """Builds the union inputSchema for a merged public tool from its branches."""
+    actions = spec["actions"]
+    default = spec["default"]
+    action_names = list(actions)
+    action_desc = (f"which operation to run (default {default}): {', '.join(action_names)}" if default
+                   else f"which operation to run (required): {', '.join(action_names)}")
+    props = {"action": {"type": "string", "enum": action_names, "description": action_desc}}
+    seen = {}  # prop_name -> list of (action_name, prop_schema)
+    for act, branch in actions.items():
+        for k, v in BRANCHES[branch][1].get("properties", {}).items():
+            seen.setdefault(k, []).append((act, v))
+    for k, entries in seen.items():
+        # Pick the richest schema (preferring one that doesn't start with "as perf_record's")
+        base = next((v for _, v in entries if not v.get("description", "").startswith("as perf_record's")), entries[0][1])
+        prop = dict(base)
+        if len(entries) < len(actions):
+            acts = ", ".join(a for a, _ in entries)
+            prop["description"] = f"({acts}) {prop.get('description', '')}".strip()
+        elif len({v.get("description") for _, v in entries}) > 1:
+            # Shared across all branches with differing descriptions: mention each action's meaning concisely
+            parts = [f"{a}: {v.get('description', '')}" for a, v in entries]
+            prop["description"] = "; ".join(parts)
+        props[k] = prop
+    required = (["action"] if default is None else [])
+    branch_reqs = [set(BRANCHES[b][1].get("required", ())) for b in actions.values()]
+    for k in props:
+        if k != "action" and all(k in req for req in branch_reqs):
+            required.append(k)
+    return schema(props, required)
+
+
+PUBLIC_ORDER = (
+    "perf_record", "perf_baseline", "perf_experiment", "perf_install", "perf_setup",
+    "perf_runs", "perf_runs_delete", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
+    "capture_read", "perf_export_trace", "screenshots_check", "wine_log_census",
+)
+
+TOOLS = {
+    name: ((_doc(MERGED[name]["doc"]), _merged_schema(MERGED[name]), MERGED[name]["hints"])
+           if name in MERGED else BRANCHES[name])
+    for name in PUBLIC_ORDER
+}
+
+# old tool name -> (public tool name, action) for the 20 old names not in TOOLS
+DEPRECATED = {
+    branch: (pub, act)
+    for pub, spec in MERGED.items()
+    for act, branch in spec["actions"].items()
+    if branch not in TOOLS
+}
+
 # Claude Code asks the user before every call of these tools
-META = {"workload_fetch": {"anthropic/requiresUserInteraction": True},
-        "presentmon_install": {"anthropic/requiresUserInteraction": True}}
+META = {"perf_install": {"anthropic/requiresUserInteraction": True}}
+
+
+def deprecation_notice(name):
+    """Returns the deprecation message when `name` is an old tool name, else None."""
+    if name not in DEPRECATED:
+        return None
+    pub, act = DEPRECATED[name]
+    return f"{name} is now {pub} with action={act}; the old name goes in the next minor version"
+
+
+def route(name, arguments):
+    """Routes a public or old tool call to (branch_name, arguments_without_action)."""
+    if name in MERGED:
+        spec = MERGED[name]
+        if arguments and not isinstance(arguments, dict):
+            raise paths.ToolError("bad arguments: arguments must be an object")
+        args = dict(arguments) if isinstance(arguments, dict) else arguments
+        action = args.pop("action", spec["default"]) if isinstance(args, dict) else spec["default"]
+        if action is None and not (isinstance(arguments, dict) and "action" in arguments):
+            raise paths.ToolError(f"bad arguments: missing argument action (one of {', '.join(spec['actions'])})")
+        if not isinstance(action, str) or action not in spec["actions"]:
+            raise paths.ToolError(f"bad arguments: unknown action {action!r} (one of {', '.join(spec['actions'])})")
+        return spec["actions"][action], args
+    if name in BRANCHES or name in TOOLS:
+        return name, dict(arguments) if isinstance(arguments, dict) else arguments
+    raise paths.ToolError(f"unknown tool {name}")
+
+
+def entry_for(branch_name):
+    """Returns the (fn, schema, hints) tuple for a resolved branch or dynamically-registered tool."""
+    return BRANCHES.get(branch_name) or TOOLS.get(branch_name)
+
+
+def _branch_output_schema(branch_name):
+    return PAGED if branch_name in PAGED_TOOLS else OUTPUTS.get(branch_name, OBJECT)
+
+
+def output_schema(name):
+    """Returns the outputSchema for `name` in tools/list (anyOf when a merged tool's branches differ)."""
+    if name not in MERGED:
+        return _branch_output_schema(name)
+    schemas = []
+    for branch in MERGED[name]["actions"].values():
+        s = _branch_output_schema(branch)
+        if s not in schemas:
+            schemas.append(s)
+    return schemas[0] if len(schemas) == 1 else {"type": "object", "anyOf": schemas}
 
 PROMPTS = {
     "compare-layer": {
         "description": "Records a test program in native Metal and under a translation layer, then diagnoses and "
                        "compares both runs",
-        "arguments": [{"name": "workload", "description": "a workload from workload_list, default drawstress"},
+        "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
                       {"name": "api", "description": "the API run under Wine: d3d12 (default) or d3d11"}],
     },
     "diagnose-stutter": {
         "description": "Records a program twice to tell first-seen shader stutter from steady stutter, then diagnoses it",
-        "arguments": [{"name": "workload", "description": "a workload from workload_list, default drawstress"},
+        "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
                       {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"}],
     },
     "bisect-regression": {
@@ -335,7 +569,7 @@ PROMPTS = {
     "setup-ci-gate": {
         "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands "
                        "a job runs",
-        "arguments": [{"name": "workload", "description": "a workload from workload_list, default drawstress"},
+        "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
                       {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"},
                       {"name": "name", "description": "the reference's name, default ci-baseline"}],
     },
@@ -347,7 +581,7 @@ def prompt_compare_layer(workload="drawstress", api="d3d12"):
     return (
         f"Compare {workload} in native Metal with {workload} through {api} under the Wine in METAL_TRACE_WINE, with "
         "the metal-trace tools:\n"
-        f"1. workload_fetch name={workload} (it is skipped when already downloaded).\n"
+        f"1. perf_install action=workload name={workload} (it is skipped when already downloaded).\n"
         f"2. perf_record label={workload}-mtl workload={workload} api=mtl seconds=20.\n"
         f"3. perf_record label={workload}-{api} workload={workload} api={api} seconds=30.\n"
         "4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\n"
@@ -364,8 +598,8 @@ def prompt_diagnose_stutter(workload="drawstress", api="mtl"):
     """Returns the steps of the diagnose-stutter prompt for `workload` run with `api`."""
     return (
         f"Find out whether {workload} stutters because pipelines are built while it runs, with the metal-trace tools:\n"
-        f"1. workload_fetch name={workload} (it is skipped when already downloaded).\n"
-        f"2. perf_cold_warm name={workload}-stutter workload={workload} api={api} seconds=30. It records the program twice.\n"
+        f"1. perf_install action=workload name={workload} (it is skipped when already downloaded).\n"
+        f"2. perf_experiment action=cold_warm name={workload}-stutter workload={workload} api={api} seconds=30. It records the program twice.\n"
         "3. Read first_seen_hitches (shader_compile hitches only the first run had), extra_hitches_in_first (hitches of "
         "any cause the first run had more) and compiler_busy_ms of both runs.\n"
         "4. perf_diagnose run=<the first run's name> and perf_diagnose run=<the second run's name>: its stutter_analysis "
@@ -387,8 +621,8 @@ def prompt_bisect_regression(good_rev, bad_rev, workload="drawstress", api="mtl"
     return (
         f"Find the commit that made {workload} slower, between {good_rev} (fast) and {bad_rev} (slow). You run git with "
         "your own permissions: this server runs no commands. Work in the program's repository, with a clean tree.\n"
-        f"1. workload_fetch name={workload} (it is skipped when already downloaded).\n"
-        f"2. git checkout {good_rev}, then perf_baseline_record name=bisect-good workload={workload} api={api} seconds=30.\n"
+        f"1. perf_install action=workload name={workload} (it is skipped when already downloaded).\n"
+        f"2. git checkout {good_rev}, then perf_baseline action=record name=bisect-good workload={workload} api={api} seconds=30.\n"
         f"3. git bisect start {bad_rev} {good_rev}\n"
         f"4. At each step perf_record label=bisect-<short commit> workload={workload} api={api} seconds=30, then "
         "perf_check run=<that run> baseline=bisect-good. It is good when perf_check does not report a regression.\n"
@@ -416,9 +650,9 @@ def prompt_triage_regression(run="latest", baseline=None):
         "layer, tier and measure differences. A flagged run is recorded again before it counts.\n"
         f"3. perf_diagnose run={run}: the bottleneck, the stutter_analysis and the suggested_actions; run the first "
         "suggested action that fits.\n"
-        "4. perf_history prefix=<the start of the run's name> shows the trend: a change smaller than the spread_pct of "
+        "4. perf_runs action=history prefix=<the start of the run's name> shows the trend: a change smaller than the spread_pct of "
         "the reference is noise.\n"
-        f"5. If Metal memory moved, perf_memory_breakdown run={run} says which resource types grew.\n"
+        f"5. If Metal memory moved, perf_diagnose action=memory run={run} says which resource types grew.\n"
         "Report: real regression, noise or unknown, with the numbers that decide it and the one thing to try next. One "
         "pair of runs is not enough: repeat before calling it real."
     )
@@ -429,18 +663,18 @@ def prompt_audit_bgfx(api="d3d12"):
     return (
         f"Audit a bgfx program's Metal path with drawstress, through {api} under the Wine in METAL_TRACE_WINE, with the "
         "metal-trace tools:\n"
-        "1. perf_doctor: fix what it says is missing before you record. workload_fetch name=drawstress (it is skipped "
+        "1. perf_setup action=doctor: fix what it says is missing before you record. perf_install action=workload name=drawstress (it is skipped "
         "when already downloaded).\n"
         f"2. perf_record label=audit-mtl workload=drawstress api=mtl seconds=20, then perf_record label=audit-{api} "
         f"workload=drawstress api={api} seconds=30.\n"
         "3. Right after step 2: perf_compare a=prev b=latest (a run's name is its label with the date and time added, so "
         "take the names from perf_runs if you recorded anything since), then perf_diagnose run=prev and run=latest: "
         "encoders and command buffers per frame, the share of short encoders, the bottleneck.\n"
-        f"4. perf_sweep name=audit-dim variable=dim values=[10, 20, 30] workload=drawstress api={api} seconds=30: does GPU "
+        f"4. perf_experiment action=sweep name=audit-dim variable=dim values=[10, 20, 30] workload=drawstress api={api} seconds=30: does GPU "
         "ms per frame grow with the draw count as a straight line, or does a step show a limit?\n"
-        f"5. perf_cold_warm name=audit-cold workload=drawstress api={api} seconds=30: first_seen_hitches above 0 means "
+        f"5. perf_experiment action=cold_warm name=audit-cold workload=drawstress api={api} seconds=30: first_seen_hitches above 0 means "
         "pipelines are built while it runs.\n"
-        "6. perf_memory_breakdown run=<the layer run of step 2, named in perf_runs>: resource types allocated and dropped.\n"
+        "6. perf_diagnose action=memory run=<the layer run of step 2, named in perf_runs>: resource types allocated and dropped.\n"
         "Report one table per step and the three changes most likely to help, ordered by the evidence. Runs under 100 "
         "frames are too_short, and one pair of runs is not enough to call a difference real: repeat before concluding."
     )
@@ -451,13 +685,13 @@ def prompt_setup_ci_gate(workload="drawstress", api="mtl", name="ci-baseline"):
     return (
         f"Set up a CI gate for {workload} with the metal-trace tools; the job needs a self-hosted macOS runner, because "
         "recording needs Instruments:\n"
-        "1. perf_doctor: fix what it says is missing on the runner's Mac.\n"
-        f"2. workload_fetch name={workload} (it is skipped when already downloaded), then perf_baseline_record "
+        "1. perf_setup action=doctor: fix what it says is missing on the runner's Mac.\n"
+        f"2. perf_install action=workload name={workload} (it is skipped when already downloaded), then perf_baseline action=record "
         f"name={name} workload={workload} api={api} seconds=30 count=3 cooldown_s=60.\n"
         f"3. perf_baseline name={name}: read spread_pct; a reference whose spread is wide cannot catch a small change, "
         "so record it again on a quieter Mac.\n"
         "4. Write metal-gpu-trace.budgets.json in the repository (version 1) with limits a little outside the range "
-        "of the reference, for example fps min and gpu_ms_p95 max; perf_gate run=<one of the reference's runs> with "
+        "of the reference, for example fps min and gpu_ms_p95 max; perf_check action=budgets run=<one of the reference's runs> with "
         "the same numbers tells you they hold.\n"
         "5. The job records the program, then runs `metal-gpu-trace check <run> "
         f"{name}` (exit 1 means regressed) and `metal-gpu-trace gate <run>` (exit 1 means a budget failed); exit 2 "

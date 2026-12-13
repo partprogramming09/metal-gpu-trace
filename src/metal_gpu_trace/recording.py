@@ -52,7 +52,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     if size is not None and not workload:
         raise paths.ToolError("size applies to a workload that lists size_variables")
     if not program:
-        raise paths.ToolError("pass program, or workload and api (workload_list lists them)")
+        raise paths.ToolError("pass program, or workload and api (perf_setup action=workloads lists them)")
     wine = wine or os.environ.get("METAL_TRACE_WINE")
     if not wine:
         if sys.platform != "win32":

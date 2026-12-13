@@ -224,7 +224,7 @@ def missing_tables(toc):
     schemas = {t.attrib.get("schema") for t in toc.iter("table")}
     if "metal-gpu-intervals" not in schemas:
         raise ValueError("the trace has no metal-gpu-intervals table; this Xcode may name it differently: "
-                         "trace_tables lists the tables it has")
+                         "trace_query (action=tables) lists the tables it has")
     return sorted(({"metal-current-allocated-size", "gpu-performance-state-intervals"} | set(OPTIONAL)) - schemas)
 
 

@@ -11,7 +11,7 @@ from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, po
 def test_perf_panel_is_gone():
     """The panel was removed in 0.25.0: no tool, and no word about it in what clients read first."""
     from metal_gpu_trace import metal_trace_mcp, registry
-    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 30
+    assert "perf_panel" not in registry.TOOLS and len(registry.TOOLS) == 15
     assert "panel" not in metal_trace_mcp.INSTRUCTIONS.lower()
 
 
@@ -139,7 +139,7 @@ def test_server(tmp_path):
     tools = {t["name"]: t for t in replies[2]["result"]["tools"]}
     assert all("outputSchema" in t for t in tools.values()), "every tool declares its output"
     paged = replies[3]["result"]["structuredContent"]
-    assert set(tools["perf_runs"]["outputSchema"]["required"]) <= set(paged), paged
+    assert set(tools["perf_runs"]["outputSchema"]["anyOf"][0]["required"]) <= set(paged), paged
     assert [p["name"] for p in replies[22]["result"]["prompts"]] == ["compare-layer", "diagnose-stutter", "bisect-regression",
                                                                          "triage-regression", "audit-bgfx", "setup-ci-gate"]
     steps = replies[23]["result"]["messages"][0]["content"]["text"]
@@ -154,13 +154,13 @@ def test_server(tmp_path):
     assert [x["uriTemplate"] for x in replies[17]["result"]["resourceTemplates"]] == ["metal-trace://runs/{run}"]
     assert json.loads(replies[26]["result"]["contents"][0]["text"]) == {"gpu": {"frames": 100}}
     assert replies[27]["error"]["code"] == replies[28]["error"]["code"] == -32002, "a bad run name is not found"
-    assert len(replies[2]["result"]["tools"]) == 30
+    assert len(replies[2]["result"]["tools"]) == 15
     assert replies[1]["result"]["capabilities"]["resources"] == {}
     assert "KEEP_TRACE=1" in replies[1]["result"]["instructions"]
     hints = {t["name"]: t["annotations"] for t in replies[2]["result"]["tools"]}
     asks = [t["name"] for t in replies[2]["result"]["tools"] if t.get("_meta", {}).get("anthropic/requiresUserInteraction")]
-    assert asks == ["workload_fetch", "presentmon_install"] and hints["workload_fetch"]["openWorldHint"], (asks, hints)
-    assert hints["perf_record"]["destructiveHint"] and not hints["perf_attach"]["destructiveHint"], hints
+    assert asks == ["perf_install"] and hints["perf_install"]["openWorldHint"], (asks, hints)
+    assert hints["perf_record"]["destructiveHint"] and not hints["perf_export_trace"]["destructiveHint"], hints
     assert hints["perf_runs"]["readOnlyHint"] and all(h["title"] for h in hints.values()), hints
     m1 = replies[9]["result"]["structuredContent"]
     assert m1["family"] == "Apple7" and m1["limits"]["mesh_grid_threadgroups"] == 1024, m1
@@ -352,7 +352,7 @@ def test_http(tmp_path):
         assert post(ping, path="/other")[0] == 404
         assert post({"jsonrpc": "2.0", "method": "notifications/initialized"}) == (202, None)
         code, tools = post({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        assert code == 200 and len(tools["result"]["tools"]) == 30 and "perf_panel" not in json.dumps(tools)
+        assert code == 200 and len(tools["result"]["tools"]) == 15 and "perf_panel" not in json.dumps(tools)
         code, runs = post({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                            "params": {"name": "perf_runs", "arguments": {}, "_meta": {"progressToken": "x"}}})
         assert code == 200 and runs["result"]["structuredContent"]["total"] == 0, runs
@@ -725,9 +725,9 @@ def test_live_resources_and_resource_links(tmp_path):
         assert len(worker.call("perf_runs", {"fields": ["run"]})["content"]) == 3, "a cut page still links"
         assert len(worker.call("perf_runs", {"limit": 1})["content"]) == 2
         # perf_record: the run it saved; a failed record adds nothing
-        original = registry.TOOLS["perf_record"]
-        registry.TOOLS["perf_record"] = (lambda label: (setattr(recording.RUN, "last_run", "rec_3"), {"label": label})[1],
-                                         original[1], original[2])
+        original = registry.BRANCHES["perf_record"]
+        registry.BRANCHES["perf_record"] = (lambda label: (setattr(recording.RUN, "last_run", "rec_3"), {"label": label})[1],
+                                            original[1], original[2])
         try:
             done = worker.call("perf_record", {"label": "rec"})
             assert [c["type"] for c in done["content"]] == ["text", "resource_link"]
@@ -736,7 +736,7 @@ def test_live_resources_and_resource_links(tmp_path):
             failed = worker.call("perf_record", {})  # missing label: refused before it runs
             assert failed["isError"] and len(failed["content"]) == 1, failed
         finally:
-            registry.TOOLS["perf_record"] = original
+            registry.BRANCHES["perf_record"] = original
             recording.RUN.last_run = None
     finally:
         config.OUT = saved
@@ -747,9 +747,9 @@ def test_tool_shape(tmp_path):
     from metal_gpu_trace import protocol
     from metal_gpu_trace import metal_trace_mcp
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 30
-    info = next(t for t in tools if t["name"] == "project_info")
-    assert info["annotations"]["readOnlyHint"] is True and list(info["inputSchema"]["properties"]) == ["fields"] and info["inputSchema"]["additionalProperties"] is False, info
+    assert len(tools) == 15
+    info = next(t for t in tools if t["name"] == "perf_setup")
+    assert info["annotations"]["readOnlyHint"] is True and "action" in info["inputSchema"]["properties"], info
     for tool in tools:
         assert tool["title"] == tool["annotations"]["title"], tool["name"]
         if not tool["inputSchema"].get("properties"):
@@ -1269,7 +1269,7 @@ def test_tool_schemas_match_signatures(tmp_path):
     import inspect
     from metal_gpu_trace import registry
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
-    for name, (function, schema, _) in registry.TOOLS.items():
+    for name, (function, schema, _) in registry.BRANCHES.items():
         parameters = inspect.signature(function).parameters.values()
         named = {p.name: p for p in parameters if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
         forwards = any(p.kind == p.VAR_KEYWORD for p in parameters)
@@ -1401,15 +1401,15 @@ def _call_fields(tmp_path, name, arguments):
 def test_fields_projects_a_summary(tmp_path):
     """`fields` keeps only the dotted paths asked for, in structuredContent and in the text alike, and a path that is
     not there is named in _meta without touching the body."""
-    full = _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro"})
-    result = _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro", "fields": ["family", "limits.texture_2d_px", "nope.x"]})
+    full = _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro"})
+    result = _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro", "fields": ["family", "limits.texture_2d_px", "nope.x"]})
     assert result["structuredContent"] == {"family": "Apple7", "limits": {"texture_2d_px": 16384}}
     assert json.loads(result["content"][0]["text"]) == result["structuredContent"]
     assert result["_meta"] == {"fields_missing": ["nope.x"]}
     assert "_meta" not in full and len(full["structuredContent"]) > 2
-    whole = _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro", "fields": ["limits"]})
+    whole = _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro", "fields": ["limits"]})
     assert whole["structuredContent"] == {"limits": full["structuredContent"]["limits"]}
-    assert _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro", "fields": []}) == full  # empty: everything
+    assert _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro", "fields": []}) == full  # empty: everything
 
 
 def test_fields_projects_inside_pages(tmp_path):
@@ -1465,7 +1465,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 46500  # 41 967 with perf_matrix, the three diagnose fields and suggested_skip_s (+1 629); 41 986 with perf_doctor's update notice (+19); 41 991 with perf_diagnose's stuck flag (+5); 41 994 before F7; 46 035 with a description on every parameter (+4 041)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 33000  # 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
@@ -1483,7 +1483,7 @@ def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
         config.MAX_TEXT = saved
     assert refused["isError"] and "smaller page" in refused["content"][0]["text"]
     assert not cut.get("isError") and len(cut["structuredContent"]["rows"]) == 30
-    empty = _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro", "fields": ["limits.nope"]})
+    empty = _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro", "fields": ["limits.nope"]})
     assert empty["structuredContent"] == {} and empty["_meta"] == {"fields_missing": ["limits.nope"]}
 
 
@@ -1507,3 +1507,81 @@ def test_instructions_stay_under_3200_bytes_and_keep_the_usage_rules():
     assert len(text.encode()) < 3200, len(text.encode())
     for rule in ("One recording runs at a time", "30 s or more", "100 frames or more", "repeat a run before calling"):
         assert rule in text, rule
+
+
+def test_f8_public_tools_list_has_15_names():
+    """tools/list exposes exactly the 14 merged public tools and perf_runs_delete."""
+    from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
+    tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    names = [t["name"] for t in tools]
+    expected = [
+        "perf_record", "perf_baseline", "perf_experiment", "perf_install", "perf_setup",
+        "perf_runs", "perf_runs_delete", "perf_compare", "perf_check", "perf_diagnose", "trace_query",
+        "capture_read", "perf_export_trace", "screenshots_check", "wine_log_census",
+    ]
+    assert sorted(names) == sorted(expected), names
+
+
+def test_f8_route_all_30_old_names_and_deprecated_meta(tmp_path):
+    """Every one of the 30 old names routes to itself; old names carry _meta.deprecated, public names do not."""
+    from metal_gpu_trace import metal_trace_mcp, protocol, registry  # noqa: F401
+    old_names = [
+        "perf_record", "perf_baseline_record", "perf_sweep", "perf_ab", "perf_cold_warm",
+        "perf_attach", "perf_doctor", "project_info", "perf_runs", "perf_compare",
+        "perf_matrix", "perf_baseline", "perf_check", "perf_export_trace", "perf_gate",
+        "perf_history", "perf_diagnose", "perf_memory_breakdown", "trace_tables", "trace_count",
+        "trace_query", "capture_summary", "capture_diff", "capture_records", "screenshots_check",
+        "wine_log_census", "gpu_family", "workload_list", "workload_fetch", "presentmon_install",
+    ]
+    assert len(old_names) == 30
+    for old in old_names:
+        branch, cleaned = registry.route(old, {"x": 1})
+        assert branch == old and cleaned == {"x": 1}, (old, branch, cleaned)
+
+    # Same structuredContent via public name+action and via old name; deprecation only on old name
+    pub = _call_fields(tmp_path, "perf_setup", {"action": "gpu_family", "name": "M1 Pro"})
+    old_res = _call_fields(tmp_path, "gpu_family", {"name": "M1 Pro"})
+    assert not pub.get("isError") and not old_res.get("isError")
+    assert pub["structuredContent"] == old_res["structuredContent"]
+    assert "deprecated" not in (pub.get("_meta") or {})
+    assert "perf_setup" in (old_res.get("_meta") or {}).get("deprecated", "")
+    assert "action=gpu_family" in old_res["_meta"]["deprecated"]
+
+    # Default action on a public name that also existed before is not deprecated
+    (tmp_path / "run0_x.json").write_text(json.dumps({"gpu": {"frames": 100}}))
+    default_call = _call_fields(tmp_path, "perf_runs", {})
+    assert not default_call.get("isError")
+    assert "deprecated" not in (default_call.get("_meta") or {})
+
+
+def test_f8_branch_validation_unknown_action_and_readonly_hints(tmp_path):
+    """Cross-branch arguments and unknown actions fail clearly; merged readOnlyHint matches every branch."""
+    from metal_gpu_trace import metal_trace_mcp, registry  # noqa: F401
+    bad_arg = _call_fields(tmp_path, "perf_compare", {"action": "matrix", "a": "r1"})
+    assert bad_arg.get("isError") and "unknown argument a" in bad_arg["content"][0]["text"], bad_arg
+
+    bad_action = _call_fields(tmp_path, "perf_compare", {"action": "nope"})
+    assert bad_action.get("isError")
+    msg = bad_action["content"][0]["text"]
+    assert "pair" in msg and "matrix" in msg, msg
+
+    for pub_name, spec in registry.MERGED.items():
+        pub_ro = registry.TOOLS[pub_name][2].get("readOnlyHint")
+        for branch_name in spec["actions"].values():
+            assert registry.BRANCHES[branch_name][2].get("readOnlyHint") == pub_ro, (pub_name, branch_name)
+
+
+def test_route_rejects_bad_arguments_and_present_bad_action():
+    """Non-object arguments say so; an action that is present but not a known string is unknown, not missing."""
+    from metal_gpu_trace import metal_trace_mcp, paths, registry  # noqa: F401
+    cases = [("perf_runs", ["x"], "arguments must be an object"), ("perf_runs", "x", "arguments must be an object"),
+             ("perf_runs", {"action": None}, "unknown action None"), ("perf_runs", {"action": 3}, "unknown action 3"),
+             ("perf_runs", {"action": "nope"}, "unknown action 'nope'"), ("perf_install", {}, "missing argument action")]
+    for name, arguments, message in cases:
+        try:
+            registry.route(name, arguments)
+        except paths.ToolError as error:
+            assert message in str(error), (name, arguments, str(error))
+        else:
+            raise AssertionError((name, arguments))
+    assert registry.route("perf_runs", None) == ("perf_runs", None) and registry.route("perf_runs", {})[0] == "perf_runs"

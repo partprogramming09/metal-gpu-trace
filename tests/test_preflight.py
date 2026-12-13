@@ -160,7 +160,7 @@ def test_windows_without_presentmon_says_how_to_install_it(tmp_path):
     with Saved():
         report = windows_report(tmp_path, which=lambda name, **kw: None)
         found = [item for item in report["checks"] if item["name"] == "presentmon"]
-        assert found[0]["status"] == "missing" and "presentmon_install" in found[0]["solution"], report
+        assert found[0]["status"] == "missing" and "perf_install" in found[0]["solution"], report
         assert report["ok"] is True, "without PresentMon the engine still records: the report must not refuse it"
 
 
@@ -641,9 +641,11 @@ def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
     import contextlib
     import io
     from metal_gpu_trace import cli, registry, worker
-    assert registry.TOOLS["perf_doctor"][2]["readOnlyHint"] is True
-    saved = os.environ.get("PERF_MIN_FREE_GB"), config.OUT
+    assert registry.TOOLS["perf_setup"][2]["readOnlyHint"] is True
+    saved = os.environ.get("PERF_MIN_FREE_GB"), config.OUT, preflight.perf_report.gpu_load
     os.environ["PERF_MIN_FREE_GB"], config.OUT = "999999999", tmp_path / "runs"
+    # both answers sample the real GPU a moment apart; a fixed load keeps a busy Mac from making them differ
+    preflight.perf_report.gpu_load = lambda *_: {"device_pct": 0.0, "samples": 1}
     try:
         result = worker.call("perf_doctor", {})
         printed = io.StringIO()
@@ -654,7 +656,7 @@ def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
             os.environ.pop("PERF_MIN_FREE_GB")
         else:
             os.environ["PERF_MIN_FREE_GB"] = saved[0]
-        config.OUT = saved[1]
+        config.OUT, preflight.perf_report.gpu_load = saved[1], saved[2]
     report = result["structuredContent"]
     assert not result.get("isError") and report["ok"] is False and code == 2, (result, code)
     lines = printed.getvalue().splitlines()

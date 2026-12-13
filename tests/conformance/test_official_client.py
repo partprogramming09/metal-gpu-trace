@@ -115,42 +115,26 @@ def test_official_client_http(tmp_path):
 # The tools that answer from the sample files prepare() writes, with their arguments; "{tmp}" is the temporary runs
 # folder. perf_baseline saves the reference perf_check reads, so it comes before perf_check.
 SAMPLED = {
-    "project_info": {},
-    "perf_doctor": {},
-    "gpu_family": {"name": "M3"},
-    "workload_list": {},
+    "perf_setup": {"action": "gpu_family", "name": "M3"},
     "perf_runs": {},
     "perf_compare": {"a": "r1_x", "b": "r2_x", "markdown": True},
-    "perf_matrix": {"runs": ["r1_x", "r2_x", "r3_x"]},
     "perf_baseline": {"name": "base", "runs": ["r1_x", "r2_x", "r3_x"]},
     "perf_check": {"run": "r2_x", "baseline": "base"},
-    "perf_gate": {"run": "r2_x", "fps_min": 30, "fps_1pct_low_min": 30, "stutter_rate_pct_max": 5,
-                  "gpu_ms_p95_max": 20, "hitches_max": 5, "metal_mib_max": 1024},
-    "perf_history": {"prefix": "r"},
     "perf_diagnose": {"run": "r1_x"},
-    "perf_memory_breakdown": {"run": "r1_x"},
     "perf_export_trace": {"run": "r1_x"},
-    "trace_tables": {"trace": "r1_x"},
-    "trace_count": {"trace": "r1_x"},
     "trace_query": {"trace": "r1_x", "schema": "metal-gpu-intervals", "limit": 2},
-    "capture_summary": {"capture": "{tmp}/frame.gputrace"},
-    "capture_diff": {"a": "{tmp}/frame.gputrace", "b": "{tmp}/frame2.gputrace"},
-    "capture_records": {"capture": "{tmp}/frame.gputrace"},
+    "capture_read": {"capture": "{tmp}/frame.gputrace"},
     "screenshots_check": {"path": "{tmp}/shot.png"},
     "wine_log_census": {"path": "{tmp}/wine.log"},
+    "perf_runs_delete": {"runs": ["r4_x"]},
 }
 
 # The tools this test cannot call: each records a program on real hardware or downloads something. One line of reason
 # each.
 NEEDS_HARDWARE_OR_NETWORK = {
     "perf_record": "starts xctrace or the Windows engine on a real program",
-    "perf_baseline_record": "records 3 runs on real hardware",
-    "perf_sweep": "records one run per value of a variable",
-    "perf_ab": "records A B B A on real hardware",
-    "perf_cold_warm": "records the same program twice",
-    "perf_attach": "attaches to a program that is already running",
-    "workload_fetch": "downloads a test program over https",
-    "presentmon_install": "downloads PresentMon over https",
+    "perf_experiment": "records multiple runs on real hardware",
+    "perf_install": "downloads a test program or PresentMon over https",
 }
 
 
@@ -230,7 +214,7 @@ def write_png(path):
 
 def prepare(tmp_path):
     """Writes the recordings, tables file, captures, screenshot and Wine log the SAMPLED tools read, offline."""
-    for label, fps in (("r1_x", 60.0), ("r2_x", 61.0), ("r3_x", 59.5)):
+    for label, fps in (("r1_x", 60.0), ("r2_x", 61.0), ("r3_x", 59.5), ("r4_x", 60.5)):
         (tmp_path / f"{label}.json").write_text(json.dumps(summary(label, fps)))
     (tmp_path / "r1_x.frames.csv").write_text("frame,start_ms,gpu_ms_total\n"
                                               + "".join(f"{i},{round(i * 1000 / 60, 3)},16.0\n" for i in range(120)))
