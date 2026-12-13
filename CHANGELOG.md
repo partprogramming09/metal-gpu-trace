@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.37.1 — 2026-12-13
+
+(Tool descriptions an agent can choose from: each of the 15 tools says which neighbour to use instead, every `action` with its defaults and limits, how it fails and what it returns. Proof: [docs/evidence/v0.37.1.md](docs/evidence/v0.37.1.md).)
+
+### Changed
+
+- 📝 Rewrote the descriptions of the 11 merged tools and of `perf_export_trace`, `screenshots_check` and `wine_log_census`: when to use each tool and which one to use instead (one recording, a reference of equal runs or a varied experiment; how much runs differ, pass/fail, or why one is slow), every `action=` with its defaults and ranges, refusals, overwrite and paging, and the result. No tool name, argument or result changed; `tools/list` grows from 32 970 to 39 696 characters, and a test now holds every description to a neighbour, each action and its return. [proof](docs/evidence/v0.37.1.md#descriptions-name-neighbours-actions-and-returns)
+
 ## 0.37.0 — 2026-12-12
 
 (Fewer, better-described tools: the 30 tools are merged into 14, every parameter says what it does, and `perf_runs_delete` clears old recordings; the old names still answer for one minor version. Proof: [docs/evidence/v0.37.0.md](docs/evidence/v0.37.0.md).)

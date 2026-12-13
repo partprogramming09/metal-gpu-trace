@@ -46,7 +46,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the program at the end). action=launch (default): starts a program or workload and records it. action=attach: attaches to an already-running process by pid or name without stopping it.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -177,7 +177,7 @@
       "readOnlyHint": false,
       "title": "Save or record a reference"
      },
-     "description": "Manages named performance references (baselines) for perf_check. action=save (default): lists references, shows one reference, or saves existing runs under a name. action=record: records several equal runs in a row and saves them as a reference (records and writes files).",
+     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under name and silently replaces a reference of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of references.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -309,7 +309,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. action=ab: records two settings in A B B A order to cancel drift. action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -475,7 +475,7 @@
       "readOnlyHint": false,
       "title": "Download a test program or PresentMon"
      },
-     "description": "Downloads external binaries from the network (writes to cache/local app data). action=workload: downloads and builds a test program listed by perf_setup (action=workloads). action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture.",
+     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -515,7 +515,7 @@
       "readOnlyHint": true,
       "title": "Inspect setup, project, GPU family or workloads"
      },
-     "description": "Reads environment, project, GPU hardware facts or available workloads (read-only). action=doctor (default): checks whether recording tools, disk and permissions are ready. action=project: shows the active project and its recordings folder. action=gpu_family: returns Apple GPU family facts for a family or chip name. action=workloads: lists built-in test programs and whether each is downloaded.",
+     "description": "Reads how this machine and project are set up, without recording or writing anything; run it first, and again when a recording is refused. To list recordings use perf_runs; to download what is missing use perf_install. action=doctor (default): checks the recording tools, Wine, disk, permissions and the lock, each check with fatal and a solution, and says whether a newer version is out. action=project: the active project from metal-gpu-trace.json and its runs folder. action=gpu_family: Apple's published facts for one GPU family (Apple7) or chip (M1 Pro): its chips, features and limits; an unknown name is an error. action=workloads: the built-in test programs and whether each is downloaded. Returns the checks, the project, the family facts or the workload list.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -555,7 +555,7 @@
       "readOnlyHint": true,
       "title": "List recordings or follow a trend"
      },
-     "description": "Reads saved recordings in the runs folder (read-only). action=list (default): lists saved runs with optional filters (paged). action=history: follows metrics over time across runs sharing a name prefix.",
+     "description": "Lists recordings already saved in the runs folder (METAL_TRACE_OUT, plus METAL_TRACE_READ), read-only; use it to find run names for perf_compare, perf_check or perf_diagnose, and perf_runs_delete to remove runs. action=list (default): runs newest first with frames, FPS, GPU ms per frame, memory peaks and translation layer; prefix, layer, tier, min_frames and only_clean filter by AND; paged with offset (default 0) and limit (default 50, max 500). action=history: every run whose name starts with prefix (required), oldest first, with FPS, 1% low, GPU ms, stutter, hitches and peak memory and the change from first to last; skip_s drops start-up, and no matching run is an error. Returns {total, offset, rows, next_offset} or the history rows.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -700,7 +700,7 @@
       "readOnlyHint": true,
       "title": "Compare two or more recordings"
      },
-     "description": "Compares saved recordings without recording anything new (read-only). action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. action=matrix: compares 3 to 8 runs side by side against a reference run.",
+     "description": "Says how much two or more saved runs differ, read-only and recording nothing. Use it for what changed between runs; for a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, the encoder breakdown (short_us, default 25) and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -861,7 +861,7 @@
       "readOnlyHint": true,
       "title": "Check a run against a reference or budgets"
      },
-     "description": "Judges a saved recording against a reference or numeric limits (read-only). action=baseline (default): checks a run against a saved perf_baseline reference. action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets.",
+     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
      "inputSchema": {
       "properties": {
        "action": {
@@ -1048,7 +1048,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoders or Metal memory"
      },
-     "description": "Diagnoses bottlenecks in a saved recording (read-only). action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. action=memory: breaks down Metal resource allocations and drops by resource type.",
+     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). Returns the findings and suggested_actions; run the first one that fits.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -1240,7 +1240,7 @@
       "readOnlyHint": true,
       "title": "Inspect a kept .trace or tables file"
      },
-     "description": "Reads tables from a kept macOS .trace or tables file (read-only). action=query (default): queries rows, windows or aggregates from one table (paged). action=tables: lists the tables present in the trace. action=count: counts rows per table and busiest processes.",
+     "description": "Reads the raw Instruments tables of one run when its summary is not enough, read-only. It reads the kept .trace (tier deep or KEEP_TRACE=1), else the run's <run>.tables.sqlite; with neither it is an error. perf_runs (tables_kept) says which runs have them; perf_diagnose and perf_compare answer the usual questions first. action=query (default): rows of one schema (letters, digits and -), optionally inside window_ms (1-3600000); where, columns, group_by, aggregates and order_by work on the tables file only; paged with offset (default 0) and limit (default 50, max 500). action=tables: the schemas present. action=count: rows per schema and the busiest processes. Returns {total, offset, rows, next_offset}, the table list or the counts.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -1421,7 +1421,7 @@
       "readOnlyHint": true,
       "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Reads Xcode .gputrace GPU captures (read-only). action=summary (default): summarizes a single .gputrace bundle. action=diff: compares two .gputrace bundles. action=records: reads a capture's records (paged).",
+     "description": "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit inside METAL_TRACE_OUT or METAL_TRACE_READ. Use it to see what happens inside one frame; to time many frames record with perf_record and compare with perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls of capture, with calls_total. action=diff: a against b, totals per Metal call (a, b, delta) and the 100 debug groups that changed most. action=records: one page of raw command-stream records (offset, size, id, name), paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff or {total, offset, rows, next_offset}.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -1509,7 +1509,7 @@
       "readOnlyHint": false,
       "title": "Export frames to Perfetto"
      },
-     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
+     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Use it to look at frame timing on a timeline; for numbers use perf_compare\nor perf_diagnose, and for the raw Instruments rows trace_query. It writes one file and records nothing; a run with no\nper-frame file is an error (record it again). Returns the file name and the number of frames.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -1541,7 +1541,7 @@
       "readOnlyHint": true,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
+     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or\nMETAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,\nand wine_log_census when a Wine program fails to draw. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -1588,7 +1588,7 @@
       "readOnlyHint": true,
       "title": "Count what a Wine log says is missing or wrong"
      },
-     "description": "Counts what a Wine debug log (or a folder of them) says is missing or wrong, read-only: by level, channel and\nmessage (numbers, paths and quoted text removed so repeats group), plus HRESULTs and the longest silence between\n+timestamp lines. No raw line leaves. Use it when a program fails or renders wrong under Wine; for GPU timing use\nperf_diagnose.",
+     "description": "Counts what a Wine debug log (or a folder of them) says is missing or wrong, read-only: by level, channel and\nmessage (numbers, paths and quoted text removed so repeats group), plus HRESULTs and the longest silence between\n+timestamp lines. No raw line leaves. Use it when a program fails or renders wrong under Wine; for GPU timing use\nperf_diagnose. `path` must sit inside METAL_TRACE_OUT or METAL_TRACE_READ; a folder is read up to 50 files and `top`\n(1-100, default 15) caps the messages. Returns {lines, by_level, by_channel, top, hresults, files, largest_gap}.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -1952,7 +1952,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records a program's GPU frames and writes a summary in the runs folder (writes files; launch stops the program at the end). action=launch (default): starts a program or workload and records it. action=attach: attaches to an already-running process by pid or name without stopping it.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2083,7 +2083,7 @@
       "readOnlyHint": false,
       "title": "Save or record a reference"
      },
-     "description": "Manages named performance references (baselines) for perf_check. action=save (default): lists references, shows one reference, or saves existing runs under a name. action=record: records several equal runs in a row and saves them as a reference (records and writes files).",
+     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under name and silently replaces a reference of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of references.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2215,7 +2215,7 @@
       "readOnlyHint": false,
       "title": "Run a multi-recording experiment"
      },
-     "description": "Runs a multi-recording experiment and writes its summaries (records and stops the program each run). action=sweep: records one run per value of a variable (dim, example, api, size, env:NAME) and fits GPU ms. action=ab: records two settings in A B B A order to cancel drift. action=cold_warm: records twice to separate first-seen shader-compile stutter from steady stutter.",
+     "description": "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more numeric values the fitted GPU ms per unit. action=ab: environments env_a and env_b (NAME=VALUE pairs) in A B B A order per round (rounds 1-5, 4 recordings each) to cancel drift; refused if a file in fingerprint_paths changes between recordings; returns per metric whether B is better, worse or the same. action=cold_warm (macOS only): records twice, saved as name-first and name-second; returns the shader-compile hitches the first run suffers that the second does not.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2381,7 +2381,7 @@
       "readOnlyHint": false,
       "title": "Download a test program or PresentMon"
      },
-     "description": "Downloads external binaries from the network (writes to cache/local app data). action=workload: downloads and builds a test program listed by perf_setup (action=workloads). action=presentmon: downloads Intel PresentMon on Windows for native frame-pacing capture.",
+     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2421,7 +2421,7 @@
       "readOnlyHint": true,
       "title": "Inspect setup, project, GPU family or workloads"
      },
-     "description": "Reads environment, project, GPU hardware facts or available workloads (read-only). action=doctor (default): checks whether recording tools, disk and permissions are ready. action=project: shows the active project and its recordings folder. action=gpu_family: returns Apple GPU family facts for a family or chip name. action=workloads: lists built-in test programs and whether each is downloaded.",
+     "description": "Reads how this machine and project are set up, without recording or writing anything; run it first, and again when a recording is refused. To list recordings use perf_runs; to download what is missing use perf_install. action=doctor (default): checks the recording tools, Wine, disk, permissions and the lock, each check with fatal and a solution, and says whether a newer version is out. action=project: the active project from metal-gpu-trace.json and its runs folder. action=gpu_family: Apple's published facts for one GPU family (Apple7) or chip (M1 Pro): its chips, features and limits; an unknown name is an error. action=workloads: the built-in test programs and whether each is downloaded. Returns the checks, the project, the family facts or the workload list.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2461,7 +2461,7 @@
       "readOnlyHint": true,
       "title": "List recordings or follow a trend"
      },
-     "description": "Reads saved recordings in the runs folder (read-only). action=list (default): lists saved runs with optional filters (paged). action=history: follows metrics over time across runs sharing a name prefix.",
+     "description": "Lists recordings already saved in the runs folder (METAL_TRACE_OUT, plus METAL_TRACE_READ), read-only; use it to find run names for perf_compare, perf_check or perf_diagnose, and perf_runs_delete to remove runs. action=list (default): runs newest first with frames, FPS, GPU ms per frame, memory peaks and translation layer; prefix, layer, tier, min_frames and only_clean filter by AND; paged with offset (default 0) and limit (default 50, max 500). action=history: every run whose name starts with prefix (required), oldest first, with FPS, 1% low, GPU ms, stutter, hitches and peak memory and the change from first to last; skip_s drops start-up, and no matching run is an error. Returns {total, offset, rows, next_offset} or the history rows.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2606,7 +2606,7 @@
       "readOnlyHint": true,
       "title": "Compare two or more recordings"
      },
-     "description": "Compares saved recordings without recording anything new (read-only). action=pair (default): compares two runs (a vs b) with ratios, encoder breakdown and advice. action=matrix: compares 3 to 8 runs side by side against a reference run.",
+     "description": "Says how much two or more saved runs differ, read-only and recording nothing. Use it for what changed between runs; for a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, the encoder breakdown (short_us, default 25) and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -2767,7 +2767,7 @@
       "readOnlyHint": true,
       "title": "Check a run against a reference or budgets"
      },
-     "description": "Judges a saved recording against a reference or numeric limits (read-only). action=baseline (default): checks a run against a saved perf_baseline reference. action=budgets: checks a run against explicit FPS, stutter, GPU ms, hitch or memory budgets.",
+     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2954,7 +2954,7 @@
       "readOnlyHint": true,
       "title": "Diagnose encoders or Metal memory"
      },
-     "description": "Diagnoses bottlenecks in a saved recording (read-only). action=encoders (default): diagnoses encoder count, short encoders, bottleneck, stutter and hitches. action=memory: breaks down Metal resource allocations and drops by resource type.",
+     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). Returns the findings and suggested_actions; run the first one that fits.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -3146,7 +3146,7 @@
       "readOnlyHint": true,
       "title": "Inspect a kept .trace or tables file"
      },
-     "description": "Reads tables from a kept macOS .trace or tables file (read-only). action=query (default): queries rows, windows or aggregates from one table (paged). action=tables: lists the tables present in the trace. action=count: counts rows per table and busiest processes.",
+     "description": "Reads the raw Instruments tables of one run when its summary is not enough, read-only. It reads the kept .trace (tier deep or KEEP_TRACE=1), else the run's <run>.tables.sqlite; with neither it is an error. perf_runs (tables_kept) says which runs have them; perf_diagnose and perf_compare answer the usual questions first. action=query (default): rows of one schema (letters, digits and -), optionally inside window_ms (1-3600000); where, columns, group_by, aggregates and order_by work on the tables file only; paged with offset (default 0) and limit (default 50, max 500). action=tables: the schemas present. action=count: rows per schema and the busiest processes. Returns {total, offset, rows, next_offset}, the table list or the counts.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -3327,7 +3327,7 @@
       "readOnlyHint": true,
       "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Reads Xcode .gputrace GPU captures (read-only). action=summary (default): summarizes a single .gputrace bundle. action=diff: compares two .gputrace bundles. action=records: reads a capture's records (paged).",
+     "description": "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit inside METAL_TRACE_OUT or METAL_TRACE_READ. Use it to see what happens inside one frame; to time many frames record with perf_record and compare with perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls of capture, with calls_total. action=diff: a against b, totals per Metal call (a, b, delta) and the 100 debug groups that changed most. action=records: one page of raw command-stream records (offset, size, id, name), paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff or {total, offset, rows, next_offset}.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -3415,7 +3415,7 @@
       "readOnlyHint": false,
       "title": "Export frames to Perfetto"
      },
-     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Returns the file name and the number of frames.",
+     "description": "Writes a recording's GPU frames as `<run>.chrome-trace` in the runs directory, for ui.perfetto.dev and\nchrome://tracing: one slice per GPU frame. Use it to look at frame timing on a timeline; for numbers use perf_compare\nor perf_diagnose, and for the raw Instruments rows trace_query. It writes one file and records nothing; a run with no\nper-frame file is an error (record it again). Returns the file name and the number of frames.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -3447,7 +3447,7 @@
       "readOnlyHint": true,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
+     "description": "Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's\nPNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves\nout areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or\nMETAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,\nand wine_log_census when a Wine program fails to draw. Returns {\"frames\", \"ok\", \"findings\": [{\"file\", \"problem\"}]}.",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -3494,7 +3494,7 @@
       "readOnlyHint": true,
       "title": "Count what a Wine log says is missing or wrong"
      },
-     "description": "Counts what a Wine debug log (or a folder of them) says is missing or wrong, read-only: by level, channel and\nmessage (numbers, paths and quoted text removed so repeats group), plus HRESULTs and the longest silence between\n+timestamp lines. No raw line leaves. Use it when a program fails or renders wrong under Wine; for GPU timing use\nperf_diagnose.",
+     "description": "Counts what a Wine debug log (or a folder of them) says is missing or wrong, read-only: by level, channel and\nmessage (numbers, paths and quoted text removed so repeats group), plus HRESULTs and the longest silence between\n+timestamp lines. No raw line leaves. Use it when a program fails or renders wrong under Wine; for GPU timing use\nperf_diagnose. `path` must sit inside METAL_TRACE_OUT or METAL_TRACE_READ; a folder is read up to 50 files and `top`\n(1-100, default 15) caps the messages. Returns {lines, by_level, by_channel, top, hresults, files, largest_gap}.",
      "inputSchema": {
       "properties": {
        "fields": {

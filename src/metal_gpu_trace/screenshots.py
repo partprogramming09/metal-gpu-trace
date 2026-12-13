@@ -188,7 +188,9 @@ def files_of(path):
 def tool_screenshots_check(path, sequence=False, ignore_rects=None):
     """Flags screenshots that show nothing useful: black, uniform (one flat colour) and, with `sequence` (the folder's
     PNGs in name order are frames of one run), frozen (3 identical frames in a row) and flicker. `ignore_rects` leaves
-    out areas that change alone, such as a clock. Returns {"frames", "ok", "findings": [{"file", "problem"}]}."""
+    out areas that change alone, such as a clock (up to 8 rectangles). Reads up to 100 PNGs inside METAL_TRACE_OUT or
+    METAL_TRACE_READ, read-only. Use it to check that a recorded program drew something; for GPU timing use perf_diagnose,
+    and wine_log_census when a Wine program fails to draw. Returns {"frames", "ok", "findings": [{"file", "problem"}]}."""
     rects = check_rects(ignore_rects)
     if not isinstance(sequence, bool):
         raise paths.ToolError("sequence is true or false")
