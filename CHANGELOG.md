@@ -19,7 +19,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Fixed
 
 - 🐛 The preflight tests stub the free disk instead of reading the host's, so they pass on a machine with little free space.
-- 🐛 The memory load child counts its copies per 8 MiB slice, so one stopped before a whole 128 MiB pass (a slow CI runner) still reports its rate instead of 0.
+- 🐛 The memory load child counts its copies per 8 MiB slice, so one stopped midway through a 128 MiB pass reports what it copied; the test of the load children waits 3 s, as a busy CI runner can take over 1 s to start one.
 
 ## 0.38.1 — 2026-12-13
 

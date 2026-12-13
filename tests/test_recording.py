@@ -2187,7 +2187,7 @@ def test_background_load_children_report_and_stop(tmp_path):
     finally:
         del os.environ[background_load.DISK_MIB_ENV]
     pids = [proc.pid for _, proc in handle.children]
-    time.sleep(1.0)
+    time.sleep(3.0)  # a busy CI runner can take over 1 s to start a child and fill its 256 MiB of buffers
     got = background_load.stop(handle)
     assert got["cpu"]["workers"] >= 1, got
     assert got["memory"]["mib_s"] > 0 and got["disk"]["mib_s"] > 0, got
