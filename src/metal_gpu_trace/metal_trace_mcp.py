@@ -26,7 +26,7 @@ INSTRUCTIONS = (
     "after that is left out of the frames (gpu.unpresented; perf_gate fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. "
     "Compare only recordings with 100 frames or more, and repeat a run before calling a change real. "
     "perf_baseline (or perf_baseline_record, which records them) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. "
-    "perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do; perf_compare says how much two runs differ; "
+    "perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; perf_compare says how much two runs differ; "
     "skip_s on perf_compare and perf_gate leaves out the start-up of each run; perf_history follows FPS, hitches and memory across runs with one name prefix; "
     "perf_gate says whether a run meets budgets you set. trace_tables, trace_count and trace_query "
     "read the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). "

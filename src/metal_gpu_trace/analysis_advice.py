@@ -11,6 +11,25 @@ def reason(metric, value, lo, hi):
 
 
 REFRESH_RATES = (24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240)  # common display rates, in Hz
+STUCK_SUBMISSION_S = 1.0  # one unattributed GPU submission at least this long without presenting signals a hang
+
+
+def stuck_submission(summary):
+    """Returns {"channel", "busy_s", "span_s", "attributed": False} when one unattributed GPU submission ran at least
+    STUCK_SUBMISSION_S with zero frames, or when the run stopped presenting with a GPU recovery or a long unattributed
+    submission; else None. Without a long submission (only gpu_recovered), channel, busy_s and span_s are None."""
+    gpu = summary.get("gpu") if isinstance(summary.get("gpu"), dict) else {}
+    unattr = summary.get("gpu_unattributed") if isinstance(summary.get("gpu_unattributed"), dict) else {}
+    longest = unattr.get("longest_submission") if isinstance(unattr.get("longest_submission"), dict) else None
+    busy = _number(longest.get("busy_s")) if longest else None
+    activity = summary.get("gpu_activity") if isinstance(summary.get("gpu_activity"), dict) else {}
+    long_sub = busy is not None and busy >= STUCK_SUBMISSION_S
+    frames = _number(gpu.get("frames"))
+    if (long_sub and frames == 0) or (gpu.get("unpresented") and (activity.get("gpu_recovered") is True or long_sub)):
+        src = longest if long_sub else {}  # a short submission is not the one that hung
+        return {"channel": src.get("channel"), "busy_s": src.get("busy_s"), "span_s": src.get("span_s"),
+                "attributed": False}
+    return None
 
 
 def display_synced_hz(gpu):
@@ -29,11 +48,12 @@ def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
-def suggested_actions(summary, run, skip_s=0, rows=None):
+def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
     """Returns what to call next for a run, as [{"tool", "arguments", "reason"}] (empty when nothing applies): `tool` is one
     of this server's, `arguments` only what the rule knows (the program's own arguments are not known, and the reason says
     so). `rows` is the run's frames from read_frames, None when it has no per-frame file; a function that returns them is
-    called only when a rule needs them."""
+    called only when a rule needs them. `stuck` is perf_diagnose's stuck_submission once it chose its verdict (a memory
+    verdict leaves it None); left out, it is worked out from the summary."""
     summary = summary if isinstance(summary, dict) else {}
     gpu, hitches = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("gpu", "hitches"))
     causes = hitches.get("causes") if isinstance(hitches.get("causes"), dict) else {}
@@ -53,14 +73,19 @@ def suggested_actions(summary, run, skip_s=0, rows=None):
         if skip is not None and skip > skip_s:
             add("perf_compare", {"skip_s": skip}, f"every shader hitch among the 20 longest ends within the first {skip} s: "
                 "compare without that start-up (this reads only the 20 longest hitches)")
+    stuck = stuck_submission(summary) if stuck is ... else stuck
+    if stuck:
+        add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
+            "translation-layer switch to compare")
     frames = _number(gpu.get("frames"))
-    if frames is not None and frames < 100:
+    # a hung run has few frames because it hung, and recording it longer would not add any
+    if not stuck and frames is not None and frames < 100:
         add("perf_record", {"seconds": 30}, f"only {int(frames)} frames: too short to trust; record 30 s or more "
             "(with the same program arguments)")
     if summary.get("noisy_environment") is True:
         add("perf_record", {}, "another process was loading the GPU while it recorded: close other GPU users first and "
             "record again (with the same program arguments)")
-    if gpu.get("unpresented"):
+    if not stuck and gpu.get("unpresented"):
         add("perf_record", {}, "the program stopped presenting: keep its window visible and record again (with the same "
             "program arguments)")
     throttling = gpu.get("throttling_analysis") if isinstance(gpu.get("throttling_analysis"), dict) else {}
