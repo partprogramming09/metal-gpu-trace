@@ -126,6 +126,7 @@ SAMPLED = {
     "capture_read": {"capture": "{tmp}/frame.gputrace"},
     "screenshots_check": {"path": "{tmp}/shot.png"},
     "wine_log_census": {"path": "{tmp}/wine.log"},
+    "perf_runs_delete": {"runs": ["r4_x"]},
 }
 
 # The tools this test cannot call: each records a program on real hardware or downloads something. One line of reason
@@ -213,7 +214,7 @@ def write_png(path):
 
 def prepare(tmp_path):
     """Writes the recordings, tables file, captures, screenshot and Wine log the SAMPLED tools read, offline."""
-    for label, fps in (("r1_x", 60.0), ("r2_x", 61.0), ("r3_x", 59.5)):
+    for label, fps in (("r1_x", 60.0), ("r2_x", 61.0), ("r3_x", 59.5), ("r4_x", 60.5)):
         (tmp_path / f"{label}.json").write_text(json.dumps(summary(label, fps)))
     (tmp_path / "r1_x.frames.csv").write_text("frame,start_ms,gpu_ms_total\n"
                                               + "".join(f"{i},{round(i * 1000 / 60, 3)},16.0\n" for i in range(120)))

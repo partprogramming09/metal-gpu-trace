@@ -419,7 +419,7 @@ def test_diagnose_bottlenecks_and_recommendations(tmp_path):
         assert diag_mem["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"
         assert diag_mem["stutter_analysis"]["verdict"] == "SEVERE_STUTTER"
         assert any("largest render targets" in r for r in diag_mem["recommendations"])
-        assert any("perf_memory_breakdown" in r for r in diag_mem["recommendations"])
+        assert any("perf_diagnose action=memory" in r for r in diag_mem["recommendations"])
 
         # 4. BALANCED with thermal throttling
         (tmp_path / "balanced.json").write_text(json.dumps(make_summary(10.0, 16.6, 0.18, 900.0, 0.5, 1.0, throttling_detected=True)))
