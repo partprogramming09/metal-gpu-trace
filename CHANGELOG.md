@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Changed
+
+- 🛠️ The `drawstress` and `bgfx-examples` test programs now download from the `workloads-9` release, built with the screenshots patch (`BGFX_FIXED_DT`, `BGFX_SHOT_FRAMES`, `BGFX_SHOT_DIR`), so `perf_record` with `screenshots` saves PNGs into `<run>.shots/` on macOS and Windows builds. Same bgfx, bx, bimg and GENie commits as before.
+
 ## 0.38.0 — 2026-12-13
 
 (Screenshots you can compare: `screenshots_check` measures how much each screenshot differs from a reference, and `perf_record` can save the same frames of a patched bgfx workload on every run. Proof: [docs/evidence/v0.38.0.md](docs/evidence/v0.38.0.md).)

@@ -162,7 +162,7 @@ def test_rosetta_layer(tmp_path):
         config.WORKLOADS = saved
     shipped = json.loads((PKG / "data" / "workloads.json").read_text())["workloads"]["drawstress"]
     assert shipped["apis"]["mtl-x64"]["rosetta"] is True and shipped["size_variables"] == ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"]
-    assert "workloads-3" in shipped["url"] and len(shipped["sha256"]) == 64
+    assert "workloads-9" in shipped["url"] and len(shipped["sha256"]) == 64
 
 def test_size(tmp_path):
     """size ("WxH") becomes the workload's two size variables, is refused for a workload without them or when badly
@@ -317,7 +317,7 @@ def test_workloads(tmp_path):
     shipped = json.loads((PKG / "data" / "workloads.json").read_text())["workloads"]["drawstress"]
     assert len(shipped["sha256"]) == 64 and shipped["sha256"] != "0" * 64 and shipped["url"].startswith("https://")
     examples = json.loads((PKG / "data" / "workloads.json").read_text())["workloads"]["bgfx-examples"]
-    assert "workloads-8" in examples["url"] and len(examples["sha256"]) == 64, "workloads-2's archive has no dxil shaders"
+    assert "workloads-9" in examples["url"] and len(examples["sha256"]) == 64, "workloads-2's archive has no dxil shaders"
 
 def test_workload_downloads(tmp_path):
     """A workload with `downloads` fetches each zip from its publisher, checks its SHA-512, unzips it with its file modes into
