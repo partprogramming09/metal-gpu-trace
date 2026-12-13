@@ -2071,3 +2071,57 @@ def test_finish_adds_the_detected_layer_without_paths(tmp_path):
         assert "/Users" not in json.dumps(got["detected"]) and json.loads((tmp_path / "r.json").read_text())["detected"]
     finally:
         config.OUT = saved
+
+
+def test_screenshots_catalogue_and_recording(tmp_path):
+    """Catalogue marks shots only on patched bgfx workloads/examples; perf_record refuses shots elsewhere and sets
+    BGFX_FIXED_DT, BGFX_SHOT_FRAMES and BGFX_SHOT_DIR when supported, moving shots into <run>.shots."""
+    from metal_gpu_trace import config, paths, recording, workloads
+    assert workloads.supports_shots("drawstress")
+    for ex in ("16-shadowmaps", "21-deferred", "48-drawindirect"):
+        assert workloads.supports_shots("bgfx-examples", ex), ex
+    assert not workloads.supports_shots("bgfx-examples", "37-gpudrivenrendering")
+    assert not workloads.supports_shots("bgfx-examples", "01-cubes")
+    assert not workloads.supports_shots("godot")
+
+    for bad in ([], [0], [-1], [True], [1] * 9, "120"):
+        try:
+            recording.check_screenshots(bad)
+            raise AssertionError(bad)
+        except paths.ToolError:
+            pass
+
+    try:
+        recording.tool_perf_record("x", workload="godot", api="mtl", screenshots=[120])
+        raise AssertionError("godot must refuse screenshots")
+    except paths.ToolError as error:
+        assert "shots" in str(error), error
+
+    try:
+        recording.tool_perf_record("x", workload="bgfx-examples", example="01-cubes", api="mtl", screenshots=[120])
+        raise AssertionError("unpatched example must refuse screenshots")
+    except paths.ToolError as error:
+        assert "shots" in str(error), error
+
+    seen = {}
+    saved_out, saved_run = config.OUT, recording.run_recording
+    config.OUT = tmp_path
+
+    def fake_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, shot_dir=None, **kw):
+        seen["env"] = program_env
+        seen["shots"] = shots
+        (shot_dir / "frame-120.png").write_bytes(b"png")
+        return recording.finish({"gpu": {"frames": 120}}, tmp_path / f"{label}_20260101-000000.json",
+                                {"none": "native"}, "light", shots=shots, shot_dir=shot_dir)
+
+    recording.run_recording = fake_run
+    try:
+        got = recording.record_run("s", 10, "native", tmp_path, tmp_path, ["/bin/true"], "", shots=[120, 600])
+        assert "BGFX_FIXED_DT=0.016" in seen["env"]
+        assert "BGFX_SHOT_FRAMES=120,600" in seen["env"]
+        assert "BGFX_SHOT_DIR=" in seen["env"]
+        assert got["screenshots"] == {"dir": "s_20260101-000000.shots", "frames": [120, 600]}, got["screenshots"]
+        assert (tmp_path / "s_20260101-000000.shots" / "frame-120.png").read_bytes() == b"png"
+        assert "common" not in got or "screenshots" not in got["common"]
+    finally:
+        config.OUT, recording.run_recording = saved_out, saved_run

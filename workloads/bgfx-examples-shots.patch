@@ -1,0 +1,224 @@
+diff --git a/examples/17-drawstress/drawstress.cpp b/examples/17-drawstress/drawstress.cpp
+index b99a90f..26f8114 100644
+--- a/examples/17-drawstress/drawstress.cpp
++++ b/examples/17-drawstress/drawstress.cpp
+@@ -218,6 +218,7 @@ public:
+ 		m_deltaTimeNs    = 0;
+ 		m_deltaTimeAvgNs = 0;
+ 		m_numFrames      = 0;
++		m_fixedFrame     = 0;
+ 
+ 		// DRAWSTRESS_WIDTH and DRAWSTRESS_HEIGHT resize the window before the swap chain is created
+ 		const char* width  = getenv("DRAWSTRESS_WIDTH");
+@@ -396,9 +397,18 @@ public:
+ 
+ 		if (NULL != encoder)
+ 		{
+-			const int64_t now = bx::getHPCounter();
+-			const double freq = double(bx::getHPFrequency() );
+-			float time = (float)( (now-m_timeOffset)/freq);
++			const bx::Ticks fixedStep = entry::getFixedTimeStep();
++			float time;
++			if (bx::Ticks(bx::InitZero) != fixedStep)
++			{
++				time = float(m_fixedFrame) * bx::toSeconds<float>(fixedStep);
++			}
++			else
++			{
++				const int64_t now = bx::getHPCounter();
++				const double freq = double(bx::getHPFrequency() );
++				time = (float)( (now-m_timeOffset)/freq);
++			}
+ 
+ 			const float* mod = s_mod[_tid%BX_COUNTOF(s_mod)];
+ 
+@@ -462,6 +472,7 @@ public:
+ 	{
+ 		if (!entry::processEvents(m_width, m_height, m_debug, m_reset, &m_mouseState) )
+ 		{
++			++m_fixedFrame;
+ 			const int64_t now = bx::getHPCounter();
+ 			const int64_t hpFreq = bx::getHPFrequency();
+ 			const int64_t frameTime = now - m_last;
+@@ -605,6 +616,7 @@ public:
+ 	uint32_t m_height;
+ 	uint32_t m_debug;
+ 	uint32_t m_reset;
++	uint32_t m_fixedFrame;
+ 	FILE*    m_log;
+ 
+ 	bool     m_autoAdjust;
+diff --git a/examples/common/entry/entry.cpp b/examples/common/entry/entry.cpp
+index adabe7d..ea6a40a 100644
+--- a/examples/common/entry/entry.cpp
++++ b/examples/common/entry/entry.cpp
+@@ -10,6 +10,7 @@
+ #include <bx/timer.h>
+ #include <bgfx/bgfx.h>
+ 
++#include <stdlib.h>
+ #include <time.h>
+ 
+ #if BX_PLATFORM_EMSCRIPTEN
+@@ -567,6 +568,8 @@ BX_PRAGMA_DIAGNOSTIC_POP();
+ 		TestRun(int _argc, const char* const* _argv)
+ 			: m_frame(0)
+ 			, m_screenshotFrame(0)
++			, m_numShotFrames(0)
++			, m_shotsTaken(0)
+ 		{
+ 			bx::CommandLine cmdLine(_argc, _argv);
+ 
+@@ -594,29 +597,81 @@ BX_PRAGMA_DIAGNOSTIC_POP();
+ 				? bx::Ticks(bx::Ticks::s_kFreq.ticks/fps)
+ 				: bx::Ticks(bx::InitZero)
+ 				;
++
++			if (const char* fixedDt = getenv("BGFX_FIXED_DT") )
++			{
++				const double dt = strtod(fixedDt, NULL);
++				if (dt > 0.0)
++				{
++					s_fixedTimeStep = bx::Ticks(int64_t(dt * double(bx::Ticks::s_kFreq.ticks) ) );
++				}
++			}
++
++			const char* shotFrames = getenv("BGFX_SHOT_FRAMES");
++			const char* shotDir    = getenv("BGFX_SHOT_DIR");
++			if (NULL != shotFrames && NULL != shotDir && '\0' != shotDir[0])
++			{
++				bx::strCopy(m_shotDir, sizeof(m_shotDir), shotDir);
++				const char* p = shotFrames;
++				while ('\0' != *p && m_numShotFrames < BX_COUNTOF(m_shotFrames) )
++				{
++					char* end = NULL;
++					const unsigned long val = strtoul(p, &end, 10);
++					if (end == p)
++					{
++						++p;
++						continue;
++					}
++					if (val > 0)
++					{
++						m_shotFrames[m_numShotFrames++] = uint32_t(val);
++					}
++					p = end;
++					if (',' == *p)
++					{
++						++p;
++					}
++				}
++			}
+ 		}
+ 
+ 		///
+ 		bool frame()
+ 		{
+-			if (0 == m_screenshotFrame)
++			if (0 == m_screenshotFrame && 0 == m_numShotFrames)
+ 			{
+ 				return true;
+ 			}
+ 
+ 			++m_frame;
+ 
+-			if (m_frame == m_screenshotFrame)
++			if (0 != m_screenshotFrame && m_frame == m_screenshotFrame)
+ 			{
+ 				bgfx::requestScreenShot(BGFX_INVALID_HANDLE, m_screenshot);
+ 			}
+ 
+-			return m_frame < m_screenshotFrame + 3;
++			for (uint32_t ii = 0; ii < m_numShotFrames; ++ii)
++			{
++				if (m_frame == m_shotFrames[ii])
++				{
++					char path[bx::kMaxFilePath];
++					bx::snprintf(path, BX_COUNTOF(path), "%s/frame-%u.png", m_shotDir, m_frame);
++					bgfx::requestScreenShot(BGFX_INVALID_HANDLE, path);
++					++m_shotsTaken;
++					break;
++				}
++			}
++
++			return 0 == m_screenshotFrame || m_frame < m_screenshotFrame + 3;
+ 		}
+ 
+ 		uint32_t m_frame;
+ 		uint32_t m_screenshotFrame;
+ 		char     m_screenshot[bx::kMaxFilePath];
++		uint32_t m_shotFrames[32];
++		uint32_t m_numShotFrames;
++		uint32_t m_shotsTaken;
++		char     m_shotDir[bx::kMaxFilePath];
+ 	};
+ 
+ 	int runApp(AppI* _app, int _argc, const char* const* _argv)
+@@ -647,6 +702,10 @@ BX_PRAGMA_DIAGNOSTIC_POP();
+ 				break;
+ 			}
+ 		}
++		for (uint32_t ii = 0; test.m_shotsTaken > 0 && ii < 4; ++ii)
++		{
++			bgfx::frame();
++		}
+ #endif // BX_PLATFORM_EMSCRIPTEN
+ 
+ 		return _app->shutdown();
+diff --git a/src/bgfx.cpp b/src/bgfx.cpp
+index b0de4a2..fd94fd5 100644
+--- a/src/bgfx.cpp
++++ b/src/bgfx.cpp
+@@ -151,15 +151,49 @@ namespace bgfx
+ 		{
+ 			BX_UNUSED(_filePath, _width, _height, _pitch, _data, _size, _yflip);
+ 
+-			const int32_t len = bx::strLen(_filePath)+5;
++			const int32_t baseLen = bx::strLen(_filePath);
++			const bool wantPng = baseLen >= 4 && 0 == bx::strCmp(_filePath + baseLen - 4, ".png");
++			const int32_t len = baseLen + 5;
+ 			char* filePath = (char*)BX_STACK_ALLOC(len);
+ 			bx::strCopy(filePath, len, _filePath);
+-			bx::strCat(filePath, len, ".tga");
++			if (!wantPng)
++			{
++				bx::strCat(filePath, len, ".tga");
++			}
+ 
+ 			bx::FileWriter writer;
+ 			if (bx::open(&writer, filePath) )
+ 			{
+-				if (TextureFormat::RGBA8 == _format)
++				if (wantPng)
++				{
++					if (TextureFormat::RGBA8 == _format
++					||  TextureFormat::BGRA8 == _format
++					||  TextureFormat::R8    == _format)
++					{
++						bimg::imageWritePng(&writer, _width, _height, _pitch, _data, bimg::TextureFormat::Enum(_format), _yflip);
++					}
++					else
++					{
++						const uint8_t  dstBpp   = bimg::getBitsPerPixel(bimg::TextureFormat::RGBA8);
++						const uint32_t dstPitch = _width  * dstBpp / 8;
++						const uint32_t dstSize  = _height * dstPitch;
++
++						void* dst = bx::alloc(g_allocator, dstSize);
++						bimg::imageConvert(
++							  g_allocator
++							, dst
++							, bimg::TextureFormat::RGBA8
++							, _data
++							, bimg::TextureFormat::Enum(_format)
++							, _width
++							, _height
++							, 1
++							);
++						bimg::imageWritePng(&writer, _width, _height, dstPitch, dst, bimg::TextureFormat::RGBA8, _yflip);
++						bx::free(g_allocator, dst);
++					}
++				}
++				else if (TextureFormat::RGBA8 == _format)
+ 				{
+ 					bimg::imageSwizzleBgra8(const_cast<void*>(_data), _pitch, _width, _height, _data, _pitch);
+ 					bimg::imageWriteTga(&writer, _width, _height, _pitch, _data, false, _yflip);

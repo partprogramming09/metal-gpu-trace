@@ -11,6 +11,7 @@
       "dir": "drawstress",
       "dim_variable": "DRAWSTRESS_DIM",
       "size_variables": ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"],
+      "shots": true,
       "apis": {
         "mtl": {"program": "drawstress", "args": "--mtl", "wine": false},
         "mtl-x64": {"program": "drawstress-x64", "args": "--mtl", "wine": false, "rosetta": true},
@@ -27,6 +28,7 @@
       "sha256": "1d120363981ced4ae01dad57085258206fbc84f35bd9bcdcfe656b1af355d091",
       "bytes": 57350072,
       "dir": "bgfx-examples",
+      "shots": ["16-shadowmaps", "21-deferred", "48-drawindirect"],
       "examples": {
         "01-cubes": "01-", "06-bump": "06-", "09-hdr": "09-", "21-deferred": "21-", "24-nbody": "24-",
         "31-rsm": "31-", "35-dynamic": "35-", "38-bloom": "38-", "48-drawindirect": "48-",

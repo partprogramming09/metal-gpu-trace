@@ -42,7 +42,7 @@ def files_of(run, present, out):
             raise paths.ToolError(f"could not read {name} ({type(error).__name__}); try again") from None
         if stat.S_ISLNK(mode):
             raise paths.ToolError(f"{name} is a link; perf_runs_delete does not follow links, remove it yourself")
-        if not (stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and suffix == ".trace")) or path.resolve().parent != out:
+        if not (stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and suffix in (".trace", ".shots"))) or path.resolve().parent != out:
             raise paths.ToolError(f"{name} is not a file of the recording; nothing was deleted")
         found.append((name, path, stat.S_ISDIR(mode)))
     return found

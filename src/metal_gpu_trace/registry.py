@@ -126,12 +126,14 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
          "tier": {**S, "enum": list(recording.TIERS),
-                  "description": "default standard. light: no memory or counters; standard: memory; deep: also counters and a kept .trace (macOS). memory and counters given alone override. Iterate with light, decide with standard, use deep for GPU counters and a kept .trace (METAL_TRACE_MAX_DISK_MB may drop it); compare recordings of the same tier"},
+                  "description": "default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier"},
+         "screenshots": {"type": "array", "items": I, "maxItems": 8,
+                         "description": "frame numbers to save into <run>.shots/ (patched bgfx workloads)"},
          "fingerprint_paths": FILES}
 
 # the experiment tools take perf_record's arguments: the full text is in perf_record, so each one says where it is
 SAME = {k: {**{t: v[t] for t in ("type", "enum") if t in v}, "description": f"as perf_record's {k}"}
-        for k, v in RECORD_PROPS.items() if k != "fingerprint_paths"}
+        for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots")}
 
 SKIP = "seconds to leave out at the start (shaders compile, resources load), default 0; GPU numbers, hitches and Metal memory are recomputed without them"
 COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0 to 600, default 0; 60 on a laptop is a start, thermal_state_share says if it throttled"}
@@ -646,6 +648,7 @@ def prompt_compare_layer(workload="drawstress", api="d3d12"):
         f"2. perf_record label={workload}-mtl workload={workload} api=mtl seconds=20.\n"
         f"3. perf_record label={workload}-{api} workload={workload} api={api} seconds=30.\n"
         "4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\n"
+        "5. If both runs saved screenshots, screenshots_check path=<the other run>.shots reference=<the mtl run>.shots.\n"
         "Report perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest "
         "change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is "
         "not enough to call a difference real: repeat both before concluding."

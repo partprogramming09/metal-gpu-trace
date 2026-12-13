@@ -20,6 +20,9 @@ Windows, is installed the same way. `workload_list` shows them, `workload_fetch`
 `example_traits` lists, for each of the 30 examples, a class (`cpu_submit`, `compute`, `postprocess`, ...) and the encoders
 per frame to expect native and under D3D12 ([E4](./evidence-data.md): 30 examples, 30 traits), so a recording can be
 checked against what the program should do (`tool_workload_list`, `workloads.py::tool_workload_list`).
+`shots` marks workloads and examples built with `workloads/bgfx-examples-shots.patch` (`drawstress`, and `16-shadowmaps`,
+`21-deferred`, `48-drawindirect` in `bgfx-examples`), which accept `perf_record`'s `screenshots` parameter to save
+deterministic PNG frames into `<run>.shots/`.
 
 ## How a request becomes a command
 
