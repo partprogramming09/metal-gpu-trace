@@ -1,5 +1,5 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, config, experiments, paths, preflight, project, recording, run_delete, screenshots, traces, winelog, workloads
+from metal_gpu_trace import analysis, background_load as loadgen, config, experiments, paths, preflight, project, recording, run_delete, screenshots, traces, winelog, workloads
 
 
 OBJECT = {"type": "object"}
@@ -13,7 +13,7 @@ N, B, NUM, OBJ, ARR = {"type": "string"}, {"type": "boolean"}, {"type": "number"
 NUM_OR_NULL, OBJ_OR_NULL = {"type": ["number", "null"]}, {"type": ["object", "null"]}
 STRINGS = {"type": "array", "items": N}
 ACTIONS = {"type": "array", "items": {"type": "object", "properties": {"tool": N, "arguments": OBJ, "reason": N}}}
-UNPRESENTED = {**OBJ, "description": "runs that stopped presenting"}
+UNPRESENTED = {**OBJ, "description": "stopped presenting"}
 
 
 def output(properties):
@@ -110,7 +110,7 @@ FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
 RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '_', '-'"},
          "program": {**S, "description": "path of the .exe, or of the macOS binary with wine=native"},
-         "seconds": {**I, "description": "seconds, default 20; 30 under Wine (export takes minutes); macOS needs ~0.8 GB free disk/s (26 GB for 30 s, 50 GB for 60 s) or refuses; read-back takes 1-14 s/s"},
+         "seconds": {**I, "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
          "workdir": {**S, "description": "directory to start in, default the program's own"},
@@ -122,21 +122,23 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "size": {**S, "description": "with drawstress: window size, such as 1920x1080"},
          "memory": {"type": "boolean", "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)"},
          "env": {**S, "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
-         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the whole Mac at this % RAM free while recording; lower can freeze it; keep other work off the Mac and repeat a run that uses it"},
+         "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run"},
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
          "tier": {**S, "enum": list(recording.TIERS),
                   "description": "default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier"},
          "screenshots": {"type": "array", "items": I, "maxItems": 8,
                          "description": "frame numbers to save into <run>.shots/ (patched bgfx workloads)"},
+         "background_load": {"type": "array", "items": {"type": "string", "enum": list(loadgen.KINDS)}, "maxItems": 3,
+                             "description": "cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)"},
          "fingerprint_paths": FILES}
 
 # the experiment tools take perf_record's arguments: the full text is in perf_record, so each one says where it is
-SAME = {k: {**{t: v[t] for t in ("type", "enum") if t in v}, "description": f"as perf_record's {k}"}
+SAME = {k: {**{t: v[t] for t in ("type", "enum", "items", "maxItems") if t in v}, "description": "as in perf_record"}
         for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots")}
 
 SKIP = "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them"
-COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0-600, default 0; 60 on a laptop; thermal_state_share says if it throttled"}
+COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0-600, default 0; 60 on a laptop"}
 NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 
 BRANCHES = {
@@ -323,14 +325,14 @@ MERGED = {
         "hints": hints("Record a program", destructive=True),
         "doc": (
             "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the "
-            "runs folder (METAL_TRACE_OUT, default perf-runs; never overwrites). Use it to measure one setting once; "
+            "runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; "
             "for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one "
             "setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. "
             "action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier "
             "light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native "
             "program it launched; refused before it starts when program and workload are both missing, a Wine run has "
-            "no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. It needs "
-            "about 0.8 GB of free disk per recorded second; the .trace is kept only with tier deep or KEEP_TRACE=1. "
+            "no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The "
+            ".trace is kept only with tier deep or KEEP_TRACE=1. "
             "action=attach: records an already-running process, by pid or name, for seconds (default 20) without "
             "stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the "
             "summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name."
@@ -357,10 +359,9 @@ MERGED = {
         "default": None,
         "hints": hints("Run a multi-recording experiment", destructive=True),
         "doc": (
-            "Runs a planned set of recordings that vary one thing and reports its effect, so you do not loop "
-            "perf_record by hand; for equal repeats use perf_baseline (action=record), and to compare runs already "
+            "Runs a planned set of recordings that vary one thing and reports its effect; for equal repeats use perf_baseline (action=record), and to compare runs already "
             "recorded use perf_compare. Each recording takes perf_record's program arguments, stops the program "
-            "afterwards and writes its own summary (about a minute of read-back each); cooldown_s (0-600) rests "
+            "afterwards and writes its own summary; cooldown_s (0-600) rests "
             "between recordings and skip_s leaves out start-up. action=sweep: one run per entry of values (2-8, "
             "rounds 1-5, at most 24 recordings) of variable (dim, example, api, size or env:NAME), named name-<value "
             "number>-r<round>; returns per value the median FPS, 1% low, GPU ms and stutter, and with 3 or more "

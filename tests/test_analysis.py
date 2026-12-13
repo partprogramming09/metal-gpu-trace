@@ -987,7 +987,7 @@ def test_schema_of_defaults_to_one():
         assert metrics.schema_of(hostile) == 1, hostile
 
 
-COMMON_KEYS = {"frame_pacing", "memory_pressure", "boundness", "submission_overhead", "api"}  # a new key needs its docs
+COMMON_KEYS = {"frame_pacing", "memory_pressure", "boundness", "submission_overhead", "api", "background_load"}  # a new key needs its docs
 
 
 def _mac_summary(**more):
