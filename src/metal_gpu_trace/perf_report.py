@@ -81,7 +81,7 @@ def export(trace, xpath=None, toc=False, timeout=600):
     if proc.returncode and complete_xml(out.name):
         return out.name  # xctrace 27.1 writes some tables whole and then dies with SIGTRAP (exit 133, or -5 here)
     if proc.returncode:
-        os.unlink(out.name)
+        pathlib.Path(out.name).unlink(missing_ok=True)  # xctrace deletes its output itself when the trace is malformed
         reason = (proc.stderr.strip().splitlines() or ["no message"])[-1]
         raise RuntimeError(f"xctrace export of {pathlib.Path(trace).name} failed (exit {proc.returncode}): {reason}")
     return out.name
@@ -462,6 +462,48 @@ def agx_summary(path):
             "gpu_recovered": None if recoveries is None else recoveries > 0}
 
 
+def unattributed(items):
+    """Groups pid-less GPU interval rows by submission and summarizes total busy time and longest submission."""
+    by_channel = collections.Counter()
+    submissions = {}
+    total_ns = 0
+    rows = 0
+    for idx, (submission, channel, start_ns, duration_ns) in enumerate(items):
+        if duration_ns is None or duration_ns <= 0:
+            continue
+        rows += 1
+        total_ns += duration_ns
+        by_channel[channel] += duration_ns
+        # rows with no submission id cannot be linked together, so each stands on its own
+        key = submission if submission else (None, idx)
+        sub = submissions.get(key)
+        if sub is None:
+            sub = {"ns": 0, "rows": 0, "channels": collections.Counter(), "start": None, "end": None}
+            submissions[key] = sub
+        sub["ns"] += duration_ns
+        sub["rows"] += 1
+        sub["channels"][channel] += duration_ns
+        if start_ns is not None:
+            end_ns = start_ns + duration_ns
+            sub["start"] = start_ns if sub["start"] is None else min(sub["start"], start_ns)
+            sub["end"] = end_ns if sub["end"] is None else max(sub["end"], end_ns)
+    if not rows:
+        return None
+    best = max(submissions.values(), key=lambda s: s["ns"])
+    span_ns = (best["end"] - best["start"]) if best["start"] is not None and best["end"] is not None else 0
+    return {
+        "rows": rows,
+        "busy_s": round(total_ns / 1e9, 3),
+        "by_channel_s": {c: round(ns / 1e9, 3) for c, ns in sorted(by_channel.items())},
+        "longest_submission": {
+            "busy_s": round(best["ns"] / 1e9, 3),
+            "span_s": round(span_ns / 1e9, 3),
+            "rows": best["rows"],
+            "channel": max(best["channels"], key=best["channels"].get),
+        },
+    }
+
+
 def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True):
     """Summarizes `trace`, writes the JSON and CSV files into `out` (default: beside it) and returns the summary.
     With `memory` false the Metal memory table, the slowest to read, is skipped: no metal_memory_mib and no CSV.
@@ -517,11 +559,15 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         latency_frames, latency_ns = array.array("q"), array.array("q")  # start-latency of each row that has one
         kinds = {}  # encoder id -> render, compute or blit, from the channel of its intervals
         by_process, own_ns = collections.Counter(), 0  # GPU ns of every other process, by pid, and of the program
+        unattributed_rows = []
         for row in read("metal-gpu-intervals"):
             if pid_of(row.get("process")) != pid:
                 other_pid, other = pid_of(row.get("process")), number(row.get("duration"))
                 if other_pid is not None and other and other > 0:
                     by_process[other_pid] += other
+                elif other_pid is None:
+                    channel = (row.get("channel-name").text or "?").strip() if row.get("channel-name") is not None else "?"
+                    unattributed_rows.append((text(row.get("gpu-submission-id")), channel, number(row.get("start")), other))
                 continue
             own_ns += number(row.get("duration")) or 0
             frame, start, duration = number(row.get("frame-number")), number(row.get("start")), number(row.get("duration"))
@@ -541,6 +587,10 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                     kinds.setdefault(spans[-1][3], kind)
 
         # work the program never presented is not a frame: it is left out and reported in gpu.unpresented
+        channel_busy_s = {
+            c: round(sum(f.get(c, 0.0) for f in frames.values()) / 1e3, 3)
+            for c in sorted({c for f in frames.values() for c in f})
+        }
         stalled = unpresented(spans)
         left = set(stalled["frames"]) if stalled else set()
         profile = metrics.workload_profile({c: sum(f.get(c, 0.0) for f in frames.values())
@@ -562,6 +612,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             "frames": len(ordered),
             "frame_gpu_ms": stats(totals),
             "per_channel_ms": {c: stats([frames[f].get(c, 0.0) for f in ordered]) for c in channels},
+            "channel_busy_s": channel_busy_s,
             "frame_interval_ms": stats(gaps),
             # how long the GPU takes to start work once it is sent; the whole run, as frames.csv does not keep it
             "start_latency_ms": stats([ns / 1e6 for f, ns in zip(latency_frames, latency_ns)
@@ -570,6 +621,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         }
         if stalled:
             summary["gpu"]["unpresented"] = stalled
+        if (unattributed_summary := unattributed(unattributed_rows)) is not None:
+            summary["gpu_unattributed"] = unattributed_summary
         if profile:
             summary["detected"] = {"workload_profile": profile}
 

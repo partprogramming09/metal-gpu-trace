@@ -87,6 +87,29 @@ def test_export_falls_back_to_system_temp_when_out_is_not_writable(tmp_path):
         perf_report.subprocess.run = saved_run
 
 
+def test_export_reports_xctrace_error_when_xctrace_removed_its_output(tmp_path):
+    """A broken trace makes xctrace fail and delete its own output; the caller still gets xctrace's reason."""
+    saved_out = config.OUT
+    saved_run = perf_report.subprocess.run
+    trace = tmp_path / "x.trace"
+    trace.mkdir()
+
+    def fake_run(cmd, **kw):
+        pathlib.Path(cmd[cmd.index("--output") + 1]).unlink()
+        return subprocess.CompletedProcess(cmd, 1, "", "Trace is malformed - run data is missing")
+
+    config.OUT = tmp_path / "out"
+    perf_report.subprocess.run = fake_run
+    try:
+        try:
+            perf_report.export(trace, xpath="/x")
+            raise AssertionError("export did not fail")
+        except RuntimeError as e:
+            assert "run data is missing" in str(e), e
+    finally:
+        config.OUT = saved_out
+        perf_report.subprocess.run = saved_run
+
 def test_toc_and_tables(tmp_path):
     """At most EXPORT_WORKERS exports run at once; an optional table the trace lacks is dropped and its file
     deleted, and a failing export leaves no file behind."""
@@ -1399,9 +1422,96 @@ def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
     assert summary["gpu"]["intervals"] == 150 and summary["gpu"]["frames"] == 50
     assert summary["gpu"]["frame_gpu_ms"]["count"] == 50
     assert set(summary["gpu"]["per_channel_ms"]) == {"Compute", "Fragment", "Vertex"}
+    assert set(summary["gpu"]["channel_busy_s"]) == {"Compute", "Fragment", "Vertex"}
+    per_channel_total_s = sum(s["count"] * s["mean"] for s in summary["gpu"]["per_channel_ms"].values()) / 1000
+    assert sum(summary["gpu"]["channel_busy_s"].values()) >= per_channel_total_s - 0.002
     assert summary["common"]["memory_pressure"]["peak_mib"] == 27.55
     assert summary["schema_version"] == metrics.SCHEMA_VERSION
     shared = json.dumps(summary)
     assert "/Users" not in shared and "admin" not in shared
     uuids = re.findall(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", shared)
     assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
+
+
+def test_summarize_processless_rows(tmp_path, monkeypatch=None):
+    """summarize() routes process-less metal-gpu-intervals rows into gpu_unattributed."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+
+    def fake(trace, schemas, optional=()):
+        copied = {}
+        for schema in schemas:
+            if (source := fixture / f"{schema}.xml").is_file():
+                dest = copied.setdefault(schema, tmp_path / source.name)
+                if schema == "metal-gpu-intervals":
+                    tree = ET.parse(source)
+                    for row in tree.findall(".//row")[:3]:
+                        proc = row.find("process")
+                        if proc is not None:
+                            proc.clear()
+                        row[1].text = "10000000"
+                        row[-1].set("fmt", "999999")
+                        row[-1].text = "999999"
+                    tree.write(dest, encoding="unicode")
+                else:
+                    shutil.copyfile(source, dest)
+        return ET.parse(fixture / "toc.xml").getroot(), copied
+
+    if monkeypatch is None:  # tests/run.py hands its tests no fixtures: patched and restored by hand
+        saved = perf_report.toc_and_tables
+        perf_report.toc_and_tables = fake
+    else:
+        monkeypatch.setattr(perf_report, "toc_and_tables", fake)
+    try:
+        summary = perf_report.summarize(tmp_path / "drawstress.trace", "drawstress", tmp_path, tables_db=False)
+    finally:
+        if monkeypatch is None:
+            perf_report.toc_and_tables = saved
+
+    assert summary["gpu_unattributed"]["rows"] == 3
+    assert summary["gpu_unattributed"]["longest_submission"]["rows"] == 3, summary["gpu_unattributed"]
+    assert summary["gpu_unattributed"]["busy_s"] > 0
+    assert summary["gpu"]["intervals"] == 147
+
+
+def test_unattributed():
+    """unattributed() groups pid-less GPU rows by submission and finds the longest one."""
+    cases = [
+        (
+            "many_compute_rows_one_submission",
+            [("sub-1", "Compute", i * 1_000_000_000, 1_000_000_000) for i in range(3)],
+            lambda got: (
+                got is not None
+                and got["rows"] == 3
+                and got["busy_s"] == 3.0
+                and got["by_channel_s"] == {"Compute": 3.0}
+                and got["longest_submission"]["rows"] > 1
+                and got["longest_submission"]["busy_s"] == 3.0
+                and got["longest_submission"]["span_s"] == 3.0
+                and got["longest_submission"]["channel"] == "Compute"
+            ),
+        ),
+        (
+            "healthy_short_submissions",
+            [("sub-a", "Compute", 0, 5_000_000), ("sub-b", "Fragment", 10_000_000, 11_000_000)],
+            lambda got: got is not None and got["longest_submission"]["busy_s"] < 0.02,
+        ),
+        (
+            "empty",
+            [],
+            lambda got: got is None,
+        ),
+        (
+            "none_submission_splits_rows",
+            [(None, "Compute", 0, 1_000_000_000), (None, "Compute", 1_000_000_000, 1_000_000_000)],
+            lambda got: (
+                got is not None
+                and got["rows"] == 2
+                and got["busy_s"] == 2.0
+                and got["longest_submission"]["rows"] == 1
+                and got["longest_submission"]["busy_s"] == 1.0
+            ),
+        ),
+    ]
+    for name, items, check in cases:
+        got = perf_report.unattributed(items)
+        assert check(got), f"{name}: {got}"
