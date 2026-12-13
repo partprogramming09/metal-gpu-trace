@@ -2195,6 +2195,28 @@ def test_background_load_children_report_and_stop(tmp_path):
     assert all(not _alive(pid) for pid in pids), pids
 
 
+@posix_only("ps reads the child's CPU time")
+def test_background_load_ends_with_the_recording_window(tmp_path):
+    """Given seconds, a child stops loading when they are up, so the minutes of read-back after a recording run unloaded;
+    its numbers still come back at stop, measured over the loaded seconds only."""
+    from metal_gpu_trace import background_load
+    handle = background_load.start(["memory"], seconds=0.5)
+    time.sleep(2.0)
+    _, proc = handle.children[0]
+    cpu = _cpu_seconds(proc.pid)
+    time.sleep(1.0)
+    idle = _cpu_seconds(proc.pid) - cpu
+    got = background_load.stop(handle)
+    assert idle < 0.2, idle
+    assert got["memory"]["mib_s"] > 0, got
+
+
+def _cpu_seconds(pid):
+    out = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], capture_output=True, text=True, check=True).stdout.strip()
+    parts = [float(x) for x in out.replace("-", ":").split(":")]
+    return sum(value * 60 ** i for i, value in enumerate(reversed(parts)))
+
+
 def _alive(pid):
     try:
         os.kill(pid, 0)
@@ -2235,7 +2257,7 @@ def test_a_failing_recording_still_stops_the_load(tmp_path):
         seen.update(kwargs)
         raise RuntimeError("boom")
     preflight.check = lambda **kw: None
-    recording.loadgen.start = lambda kinds: started.append(kinds) or "handle"
+    recording.loadgen.start = lambda kinds, seconds: started.append((kinds, seconds)) or "handle"
     recording.loadgen.stop = lambda handle: stopped.append(handle) or {}
     recording.record_run = fake_run
     try:
@@ -2246,7 +2268,7 @@ def test_a_failing_recording_still_stops_the_load(tmp_path):
             pass
     finally:
         preflight.check, recording.loadgen.start, recording.loadgen.stop, recording.record_run = saved
-    assert started == [["cpu", "disk"]] and stopped == ["handle"] and seen["load"] == ("handle", ["cpu", "disk"]), (started, stopped, seen)
+    assert started == [(["cpu", "disk"], 5 + recording.LOAD_MARGIN_S)] and stopped == ["handle"] and seen["load"] == ("handle", ["cpu", "disk"]), (started, stopped, seen)
 
 
 def test_finish_writes_the_load_into_the_summary(tmp_path):

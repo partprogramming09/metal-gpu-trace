@@ -19,6 +19,7 @@ from metal_gpu_trace import background_load as loadgen  # `background_load` is a
 
 
 TIERS = ("light", "standard", "deep")
+LOAD_MARGIN_S = 10  # the load starts before the program and xctrace do; this covers their start-up
 
 
 def resolve_tier(tier, memory, counters):
@@ -430,7 +431,7 @@ def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pc
     load = None
     try:
         if load_kinds:
-            load = loadgen.start(load_kinds)
+            load = loadgen.start(load_kinds, int(seconds) + LOAD_MARGIN_S)
             options["load"] = (load, load_kinds)
         return record_run(label, seconds, wine, prefix, workdir, command, *args, **options)
     finally:

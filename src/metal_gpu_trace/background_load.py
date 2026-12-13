@@ -78,9 +78,11 @@ def _assign(job, proc):
     kernel32.AssignProcessToJobObject(job, wintypes.HANDLE(int(proc._handle)))
 
 
-def start(kinds):
+def start(kinds, seconds=None):
     """Starts one child per kind (cpu: one busy loop per core but two, at least one) and returns a Handle for `stop`.
-    A child holds its stdin pipe open to us and exits when it closes, so none outlives this process, even on SIGKILL."""
+    A child holds its stdin pipe open to us and exits when it closes, so none outlives this process, even on SIGKILL.
+    With `seconds` a child stops loading when they are up and waits idle for `stop`, so the read-back after a recording
+    runs unloaded."""
     from metal_gpu_trace import paths
     handle, plan = Handle(), []
     for kind in kinds:
@@ -91,7 +93,7 @@ def start(kinds):
     try:
         for kind in plan:
             extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True})
-            proc = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), kind], stdin=subprocess.PIPE,
+            proc = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), kind, *([str(float(seconds))] if seconds else [])], stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **extra)
             handle.children.append((kind, proc))
             if handle.job:
@@ -161,7 +163,7 @@ def stop(handle):
 
 # ---- the child ----
 
-_state = {"bytes": 0, "kind": None, "started": 0.0, "done": False}
+_state = {"bytes": 0, "kind": None, "started": 0.0, "until": float("inf"), "ended": None, "done": False}
 _lock = threading.Lock()
 
 
@@ -174,7 +176,7 @@ def _report_and_exit(*_):
     if kind == "cpu":
         line = {"kind": kind, "workers": 1}
     else:
-        elapsed = max(time.monotonic() - _state["started"], 1e-6)
+        elapsed = max((_state["ended"] or time.monotonic()) - _state["started"], 1e-6)
         line = {"kind": kind, "mib_s": round(_state["bytes"] / MIB / elapsed, 1)}
     try:
         sys.stdout.write(json.dumps(line) + "\n")
@@ -192,20 +194,27 @@ def _until_eof():
     _report_and_exit()
 
 
+def _loading():
+    return time.monotonic() < _state["until"]
+
+
 def _work(kind):
+    """Loads until _state["until"]; a disk pass that started finishes first, at most one file's write and read."""
     if kind == "cpu":
-        while True:
+        while _loading():
             sum(range(10000))
+        return
     if kind == "memory":
         src, dst = bytearray(128 * MIB), bytearray(128 * MIB)
-        while True:
+        while _loading():
             dst[:] = src
             _state["bytes"] += len(src)
+        return
     total = int(os.environ.get(DISK_MIB_ENV, "1024")) * MIB
     chunk = bytes(8 * MIB)
     import tempfile
     with tempfile.TemporaryFile() as file:  # no name on macOS; deleted on close on Windows
-        while True:
+        while _loading():
             file.seek(0)
             for _ in range(max(1, total // len(chunk))):
                 file.write(chunk)
@@ -219,13 +228,21 @@ def _work(kind):
 
 def main(argv):
     import signal
-    if len(argv) != 2 or argv[1] not in KINDS:
-        sys.stderr.write("usage: background_load.py cpu|memory|disk\n")
+    try:
+        seconds = float(argv[2]) if len(argv) == 3 else None
+    except ValueError:
+        seconds = -1.0
+    if len(argv) not in (2, 3) or argv[1] not in KINDS or (seconds is not None and not 0 < seconds < 86400):
+        sys.stderr.write("usage: background_load.py cpu|memory|disk [seconds]\n")
         return 2
-    _state.update(kind=argv[1], started=time.monotonic())
+    started = time.monotonic()
+    _state.update(kind=argv[1], started=started, until=started + seconds if seconds else float("inf"))
     signal.signal(signal.SIGTERM, _report_and_exit)
-    threading.Thread(target=_until_eof, daemon=True).start()
+    eof = threading.Thread(target=_until_eof, daemon=True)
+    eof.start()
     _work(argv[1])
+    _state["ended"] = time.monotonic()
+    eof.join()  # idle until the parent stops us; _until_eof reports and exits
     return 0
 
 
