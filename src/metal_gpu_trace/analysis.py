@@ -145,8 +145,8 @@ def tool_perf_matrix(runs, reference=None, skip_s=0):
     """Compares three or more saved recordings against one of them in one table: GPU ms per frame, FPS and encoders per
     frame (median), each run's value and its ratio to the reference (`1.00x` is the reference itself). `reference` is one of
     `runs` (default the first). `latest` and `prev` work as in perf_compare. It judges nothing: use perf_compare for a
-    pair and perf_check against a reference. `too_short`, `unpresented` and `noisy_environment` flag runs that do
-    not compare."""
+    pair and perf_check against a reference. `too_short`, `unpresented`, `noisy_environment`, `status`, and `env_diff`
+    flag runs."""
     if not isinstance(runs, list) or not MATRIX_MIN_RUNS <= len(runs) <= MATRIX_MAX_RUNS or not all(isinstance(r, str) for r in runs):
         raise paths.ToolError(f"runs is a list of {MATRIX_MIN_RUNS} to {MATRIX_MAX_RUNS} run names; perf_compare takes two")
     names = [resolve_run(r) for r in runs]

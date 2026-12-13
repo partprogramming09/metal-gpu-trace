@@ -1844,19 +1844,31 @@ def test_perf_matrix_compares_three_or_more_runs_against_a_reference(tmp_path):
     from metal_gpu_trace import analysis, config, paths
     saved, config.OUT = config.OUT, tmp_path
     try:
-        def put(name, fps, gpu_ms, encoders, frames=500, age=0):
+        def put(name, fps, gpu_ms, encoders, frames=500, age=0, extra=None):
             path = tmp_path / f"{name}.json"
-            path.write_text(json.dumps({"gpu": {"frames": frames, "fps_estimate": fps, "frame_gpu_ms": {"mean": gpu_ms}},
-                                        "encoders": {"per_frame": {"p50": encoders}}}))
+            data = {"gpu": {"frames": frames, "fps_estimate": fps, "frame_gpu_ms": {"mean": gpu_ms}},
+                    "encoders": {"per_frame": {"p50": encoders}}}
+            if extra:
+                data.update(extra)
+            path.write_text(json.dumps(data))
             os.utime(path, (1_000_000 + age, 1_000_000 + age))
-        put("native", 100.0, 4.0, 2)
-        put("layer", 50.0, 8.0, 7, age=1)
-        put("odd", 75.0, 0.0, None, frames=40, age=2)
+        put("native", 100.0, 4.0, 2, extra={"context": {"env_keys": ["A", "B"]}})
+        put("layer", 50.0, 8.0, 7, age=1, extra={"command_buffer_errors": 3,
+                                                 "gpu_activity": {"gpu_recovered": True},
+                                                 "context": {"env_keys": ["B", "C"]}})
+        put("odd", 75.0, 0.0, None, frames=0, age=2,
+            extra={"gpu_unattributed": {"longest_submission": {"busy_s": 24, "channel": "Compute"}}})
         got = analysis.tool_perf_matrix(["native", "layer", "odd"])
         assert got["reference"] == "native" and [r["run"] for r in got["runs"]] == ["native", "layer", "odd"], got
         assert got["runs"][0]["x"] == {"gpu_ms_per_frame": "1.00x", "fps": "1.00x", "encoders_per_frame": "1.00x"}, got
         assert got["runs"][1]["x"] == {"gpu_ms_per_frame": "2.00x", "fps": "0.50x", "encoders_per_frame": "3.50x"}, got
         assert got["runs"][2]["x"] == {"gpu_ms_per_frame": "0.00x", "fps": "0.75x", "encoders_per_frame": None}, got
+        assert got["runs"][0]["status"] == ["ok"], got["runs"][0]
+        assert got["runs"][1]["status"] == ["gpu_recovered", "cmd_errors"], got["runs"][1]
+        assert got["runs"][2]["status"] == ["stuck"], got["runs"][2]
+        assert got["runs"][0]["env_diff"] == {"only_run": [], "only_reference": []}, got["runs"][0]
+        assert got["runs"][1]["env_diff"] == {"only_run": ["C"], "only_reference": ["A"]}, got["runs"][1]
+        assert got["runs"][2]["env_diff"] is None, got["runs"][2]
         assert got["too_short"] == ["odd"] and "measure" not in got, got
         by_alias = analysis.tool_perf_matrix(["prev", "latest", "native"], reference="layer")
         assert by_alias["reference"] == "layer" and by_alias["runs"][1]["x"]["fps"] == "1.50x", by_alias
