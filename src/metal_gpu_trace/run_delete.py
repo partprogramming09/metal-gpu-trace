@@ -56,7 +56,11 @@ def take_lock():
         os.mkdir(config.LOCK)
     except OSError:
         raise paths.ToolError("a recording is running: wait for it to end, then delete") from None
-    (config.LOCK / "pid").write_text(str(os.getpid()))
+    try:
+        (config.LOCK / "pid").write_text(str(os.getpid()))
+    except OSError as error:  # a full disk must not leave an empty lock that blocks every recording after it
+        shutil.rmtree(config.LOCK, ignore_errors=True)
+        raise paths.ToolError(f"could not take the recording lock ({type(error).__name__}); nothing was deleted") from None
 
 
 def tool_perf_runs_delete(runs, dry_run=True):

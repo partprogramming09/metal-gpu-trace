@@ -177,3 +177,21 @@ def test_lock_is_held_while_deleting_and_released_after(tmp_path):
     finally:
         run_delete.shutil.rmtree = real
     assert seen == [True] and not os.path.lexists(config.LOCK)
+
+
+def test_a_failed_lock_write_leaves_no_lock(tmp_path):
+    """A disk that refuses the lock's pid file gets an error, deletes nothing and leaves no lock behind."""
+    import pathlib
+    saved, write = setup(tmp_path), pathlib.Path.write_text
+    make(tmp_path, "a")
+
+    def refuse(self, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+    pathlib.Path.write_text = refuse
+    try:
+        fails(lambda: run_delete.tool_perf_runs_delete(["a"], dry_run=False), "lock", "nothing was deleted")
+    finally:
+        pathlib.Path.write_text = write
+        restore(saved)
+    assert not os.path.lexists(tmp_path.parent / (tmp_path.name + ".lock"))
+    assert (tmp_path / "a.json").exists()
