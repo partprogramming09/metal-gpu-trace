@@ -11,6 +11,25 @@ def reason(metric, value, lo, hi):
 
 
 REFRESH_RATES = (24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240)  # common display rates, in Hz
+STUCK_SUBMISSION_S = 1.0  # one unattributed GPU submission at least this long without presenting signals a hang
+
+
+def stuck_submission(summary):
+    """Returns {"channel", "busy_s", "span_s", "attributed": False} when one unattributed GPU submission ran at least
+    STUCK_SUBMISSION_S with zero frames, or when the run stopped presenting with a GPU recovery or a long unattributed
+    submission; else None. When triggered only by gpu_recovered without a long submission, channel/busy_s/span_s are None."""
+    gpu = summary.get("gpu") if isinstance(summary.get("gpu"), dict) else {}
+    unattr = summary.get("gpu_unattributed") if isinstance(summary.get("gpu_unattributed"), dict) else {}
+    longest = unattr.get("longest_submission") if isinstance(unattr.get("longest_submission"), dict) else None
+    busy = _number(longest.get("busy_s")) if longest else None
+    activity = summary.get("gpu_activity") if isinstance(summary.get("gpu_activity"), dict) else {}
+    long_sub = busy is not None and busy >= STUCK_SUBMISSION_S
+    frames = _number(gpu.get("frames"))
+    if (long_sub and frames == 0) or (gpu.get("unpresented") and (activity.get("gpu_recovered") is True or long_sub)):
+        src = longest or {}
+        return {"channel": src.get("channel"), "busy_s": src.get("busy_s"), "span_s": src.get("span_s"),
+                "attributed": False}
+    return None
 
 
 def display_synced_hz(gpu):
@@ -60,7 +79,10 @@ def suggested_actions(summary, run, skip_s=0, rows=None):
     if summary.get("noisy_environment") is True:
         add("perf_record", {}, "another process was loading the GPU while it recorded: close other GPU users first and "
             "record again (with the same program arguments)")
-    if gpu.get("unpresented"):
+    if stuck_submission(summary):
+        add("perf_ab", {}, "a single GPU submission did not finish and the program stopped presenting: choose the "
+            "translation-layer switch to compare")
+    elif gpu.get("unpresented"):
         add("perf_record", {}, "the program stopped presenting: keep its window visible and record again (with the same "
             "program arguments)")
     throttling = gpu.get("throttling_analysis") if isinstance(gpu.get("throttling_analysis"), dict) else {}

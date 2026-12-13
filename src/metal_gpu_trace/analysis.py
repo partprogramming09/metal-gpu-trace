@@ -18,6 +18,7 @@ compare_summaries, CHECKED, ranges = analysis_compare.compare_summaries, analysi
 spreads, judge, change = analysis_compare.spreads, analysis_compare.judge, analysis_compare.change
 label_changes = analysis_compare.label_changes
 reason, REFRESH_RATES = analysis_advice.reason, analysis_advice.REFRESH_RATES
+STUCK_SUBMISSION_S, stuck_submission = analysis_advice.STUCK_SUBMISSION_S, analysis_advice.stuck_submission
 display_synced_hz, _number = analysis_advice.display_synced_hz, analysis_advice._number
 suggested_actions, _startup_skip_s = analysis_advice.suggested_actions, analysis_advice._startup_skip_s
 
@@ -504,12 +505,16 @@ def _ram_mib(summary):
     return size / 1048576 if size > 0 else None
 
 
-def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ram_known, limiter, start_latency):
+def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ram_known, limiter, start_latency, stuck=None):
     """Returns the sentences that explain a verdict with the numbers behind it, and the counter and start latency when the
     recording has them."""
     out = []
     if idle_share is not None:
         out.append(f"GPU idle share {idle_share:.0%}; GPU {gpu_ms:.1f} ms against {interval_ms:.1f} ms between frames.")
+    if bottleneck == "GPU_STUCK_NO_PRESENT":
+        ch = (stuck or {}).get("channel") or "unknown"
+        busy = (stuck or {}).get("busy_s")
+        out.append(f"The GPU was busy {busy if busy is not None else 0} s in a single {ch} submission and the program did not present.")
     if bottleneck == "MEMORY_PRESSURE_SUSPECTED":
         basis = f"{MEMORY_RAM_SHARE:.0%} of the RAM" if ram_known else "the fixed limit"
         out.append(f"Working set {working_set:.0f} MiB is above {limit_mib:.0f} MiB ({basis}) with uneven frame times.")
@@ -522,10 +527,9 @@ def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ra
 
 @reads_recordings
 def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
-    """Says whether a saved recording splits its GPU work into too many short encoders (the pattern of translation layers
-    such as DXMT, Mullion or MoltenVK), with the numbers: encoders and command buffers per frame, share of short
-    encoders, labels with the most GPU time, idle time (read with the FPS: vsync idles too). `suggested_actions` says
-    what to call next."""
+    """Checks for too many short encoders (DXMT, Mullion, MoltenVK), top labels, idle time (vsync idles too) and
+    GPU_STUCK_NO_PRESENT (`stuck`: {channel, busy_s, span_s, attributed}, None fields on recovery only). Returns
+    `suggested_actions`."""
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
     encoders = s.get("encoders")
@@ -570,9 +574,12 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     gpu_saturated = idle_share is not None and idle_share <= 0.15  # the GPU has almost no idle time: it is the limit
     has_frame_data = bool(frame_gpu_ms.get("count", 0) > 0 or frame_interval_ms.get("count", 0) > 0)
 
+    stuck = stuck_submission(s)
     if has_frame_data and high_variance and high_memory and not gpu_saturated:
         # Inferred from a large working set plus uneven frame times; memory bandwidth itself is not measured.
         bottleneck = "MEMORY_PRESSURE_SUSPECTED"
+    elif stuck:
+        bottleneck = "GPU_STUCK_NO_PRESENT"
     elif idle_share is None:
         bottleneck = "UNKNOWN"
     elif has_frame_data and (idle_share >= 0.25 or (too_many_short and idle_share >= 0.20)):
@@ -629,15 +636,21 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     if (activity.get("split_scenes") or 0) > 0:
         recommendations.append(f"The driver's SplitSceneCount counter grew by {activity['split_scenes']}: the GPU split "
                                f"{activity['split_scenes']} scenes; the cause is not measured here, compare it between recordings.")
+    stuck = stuck if bottleneck == "GPU_STUCK_NO_PRESENT" else None
     stalled = unpresented(**{run: s})
-    if stalled:
+    if bottleneck == "GPU_STUCK_NO_PRESENT":
+        ch = stuck["channel"] or "unknown"
+        busy = stuck["busy_s"] if stuck["busy_s"] is not None else 0
+        recommendations.insert(0, f"A single {ch} GPU submission ran {busy} s without finishing and the program did not present "
+                                  "(probably the program's: Metal does not attribute it): isolate the translation layer and record 10 s.")
+    elif stalled:
         recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
                                   "minimized, or a load that presented nothing): that work does not count as frames and this "
                                   "diagnosis only covers the presented frames; record again with the window visible.")
     limiter = (s.get("gpu_counters") or {}).get("top_limiter")
     start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
     why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
-               limiter, start_latency)
+               limiter, start_latency, stuck)
     if bottleneck == "UNKNOWN":
         recommendations.append("No GPU activity data in this recording: there is no bottleneck verdict.")
     elif not recommendations:
@@ -648,7 +661,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "encoders_per_frame_p50": per_frame,
             "command_buffers_per_frame_p50": encoders["command_buffers_per_frame"].get("p50"),
             "short_encoder_share": share, "fps": gpu.get("fps_estimate"),
-            "bottleneck": bottleneck, "why": why,
+            "bottleneck": bottleneck, "stuck": stuck, "why": why,
             "gpu_limiter": limiter if isinstance(limiter, dict) else None, "gpu_start_latency_ms_p50": start_latency,
             "stutter_analysis": {"stutter_rate_pct": stutter_rate, "worst_spike_ms": worst_spike,
                                  "verdict": stutter_verdict},

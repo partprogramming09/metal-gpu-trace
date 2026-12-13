@@ -1938,3 +1938,60 @@ def test_compare_summaries_presentmon_block():
 
     assert "presentmon" not in analysis.compare_summaries(sa, _mac_summary(), "run_a", "mac_b")
     assert "presentmon" not in analysis.compare_summaries(sa, _windows_summary(), "run_a", "old_b")
+
+
+def test_diagnose_gpu_stuck_no_present(tmp_path):
+    """perf_diagnose flags GPU_STUCK_NO_PRESENT only for one long submission without frames (or unpresented + recovery/long
+    submission), never for healthy runs or plain unpresented windows."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        enc = {"per_frame": {"p50": 2}, "command_buffers_per_frame": {"p50": 1}, "short_share": {"25": 0.0}, "by_label": []}
+        healthy_gpu = {"frames": 300, "fps_estimate": 60.0,
+                       "frame_gpu_ms": {"count": 300, "mean": 10.0},
+                       "frame_interval_ms": {"count": 299, "mean": 16.6, "p50": 16.6, "p95": 17.0},
+                       "stutter_rate_pct": 0.0, "frame_jitter_ms": 0.5}
+        cases = [
+            # 1. unattributed 24 s Compute submission and 0 frames -> GPU_STUCK_NO_PRESENT
+            ("stuck24", {
+                "gpu": {"frames": 0}, "encoders": enc, "gpu_idle": {},
+                "gpu_unattributed": {"rows": 12, "busy_s": 24.0, "by_channel_s": {"Compute": 24.0},
+                                     "longest_submission": {"busy_s": 24.0, "span_s": 24.1, "rows": 12, "channel": "Compute"}},
+            }, "GPU_STUCK_NO_PRESENT", {"channel": "Compute", "busy_s": 24.0, "span_s": 24.1, "attributed": False}),
+            # 2. unattributed 2 s submission with 300 healthy frames -> today's verdict, not stuck
+            ("healthy_unattr", {
+                "gpu": healthy_gpu, "encoders": enc, "gpu_idle": {"idle_share": 0.40},
+                "gpu_unattributed": {"rows": 2, "busy_s": 2.0, "by_channel_s": {"Compute": 2.0},
+                                     "longest_submission": {"busy_s": 2.0, "span_s": 2.0, "rows": 2, "channel": "Compute"}},
+            }, "DISPLAY_SYNCED", None),
+            # 3. unpresented without gpu_recovered or long submission -> window-visible advice
+            ("unpres_plain", {
+                "gpu": {**healthy_gpu, "unpresented": {"from_s": 5.0, "frames": 10, "gpu_ms": 5000.0}},
+                "encoders": enc, "gpu_idle": {"idle_share": 0.40},
+            }, "DISPLAY_SYNCED", None),
+            # 4. healthy summary like octo2 (longest 0.012 s, normal frames) -> today's verdict, stuck None
+            ("octo2", {
+                "gpu": healthy_gpu, "encoders": enc, "gpu_idle": {"idle_share": 0.40},
+                "gpu_unattributed": {"rows": 1, "busy_s": 0.012, "by_channel_s": {"Render": 0.012},
+                                     "longest_submission": {"busy_s": 0.012, "span_s": 0.012, "rows": 1, "channel": "Render"}},
+            }, "DISPLAY_SYNCED", None),
+        ]
+        for name, summary, want_bottleneck, want_stuck in cases:
+            (tmp_path / f"{name}.json").write_text(json.dumps(summary))
+            got = analysis.tool_perf_diagnose(name)
+            assert got["bottleneck"] == want_bottleneck, (name, got["bottleneck"])
+            assert got["stuck"] == want_stuck, (name, got.get("stuck"))
+            if name == "stuck24":
+                assert any("24.0 s" in w and "Compute" in w for w in got["why"]), got["why"]
+                assert any("Compute" in r and "24.0 s" in r and "isolate the translation layer" in r
+                           for r in got["recommendations"]), got["recommendations"]
+                assert not any("window visible" in r for r in got["recommendations"]), got["recommendations"]
+                assert any(a["tool"] == "perf_ab" and a["arguments"] == {} for a in got["suggested_actions"]), got["suggested_actions"]
+                assert not any(a["tool"] == "perf_record" and "window visible" in a["reason"]
+                               for a in got["suggested_actions"]), got["suggested_actions"]
+            elif name == "unpres_plain":
+                assert any("window visible" in r for r in got["recommendations"]), got["recommendations"]
+                assert any(a["tool"] == "perf_record" and "window visible" in a["reason"]
+                           for a in got["suggested_actions"]), got["suggested_actions"]
+    finally:
+        config.OUT = saved
