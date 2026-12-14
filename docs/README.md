@@ -9,7 +9,7 @@ ADR status: proposed · accepted · rejected · superseded by NNNN.
 | If you are... | Read |
 |---|---|
 | **A user** who installed it and wants to measure something | [guides/using-it.md](guides/using-it.md), then the [README](../README.md#words-used-here) glossary |
-| **An AI agent** working with the server | The server's own instructions (what `initialize` returns, kept in `INSTRUCTIONS` in `metal_trace_mcp.py`), then [guides/using-it.md](guides/using-it.md) for what to answer a user, and [../CLAUDE.md](../CLAUDE.md) for the rules of this repository |
+| **An AI agent** working with the server | The server's own instructions (what `initialize` returns, kept in `INSTRUCTIONS` in `metal_trace_mcp.py`), the agent skill [../skills/metal-gpu-trace/SKILL.md](../skills/metal-gpu-trace/SKILL.md) for which tool fits each job, then [guides/using-it.md](guides/using-it.md) for what to answer a user, and [../CLAUDE.md](../CLAUDE.md) for the rules of this repository |
 | **A new contributor** | [../CONTRIBUTING.md](../CONTRIBUTING.md), then [guides/how-it-works.md](guides/how-it-works.md) and [guides/run-from-a-clone.md](guides/run-from-a-clone.md) |
 | **Checking a claim** about a release | [evidence/README.md](evidence/README.md) |
 

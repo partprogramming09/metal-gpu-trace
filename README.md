@@ -212,6 +212,8 @@ claude mcp list
 
 `claude mcp list` shows `metal-trace` as connected. `--scope user` makes it available in every project; leave it out to add it to the current project only.
 
+Optional: the agent skill in [`skills/metal-gpu-trace`](https://github.com/partprogramming09/metal-gpu-trace/tree/main/skills/metal-gpu-trace) tells the agent which tool and action fits each job, which flags to read before trusting a number, and which prompt runs a longer job. Copy that folder into `~/.claude/skills/` (or a project's `.claude/skills/`); other clients that read `SKILL.md` files take the same folder.
+
 ### Windows
 
 On Windows the server records native programs (`src/metal_gpu_trace/perf_record_windows.py`): no Wine, no Metal, and `METAL_TRACE_WINE` is not needed. Frames come from Intel's [PresentMon](https://github.com/GameTechDev/PresentMon) (MIT), installed with `perf_install` (`action=presentmon`), found on `PATH`, or pointed to with `PRESENTMON_EXE`. Without it the summary falls back to DWM composition intervals (`gpu.source` is `dwm-composition`), which cover the whole desktop and carry no GPU time. With neither source a recording fails; it never invents frames. Details: [Windows engine](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/windows-engine.md).
@@ -256,7 +258,7 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 
 ### Tools
 
-14 tools in four groups (the 20 older names still work for one minor version with a deprecation notice). Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
+15 tools in four groups (the 20 older names still work for one minor version with a deprecation notice). Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
 
 | Group | Tools (what each is for) |
 | --- | --- |

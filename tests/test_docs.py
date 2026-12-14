@@ -331,3 +331,9 @@ def test_relative_links_and_images_are_found():
 
 def test_the_readme_has_no_relative_link_or_image_for_pypi():
     assert relative_targets((ROOT / "README.md").read_text(encoding="utf-8")) == []
+
+
+def test_the_readme_counts_the_public_tools():
+    from metal_gpu_trace import registry
+    count = re.search(r"^(\d+) tools in four groups", (ROOT / "README.md").read_text(encoding="utf-8"), re.M)
+    assert count and int(count.group(1)) == len(registry.PUBLIC_ORDER)
