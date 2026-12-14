@@ -9,6 +9,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - ✨ An agent skill, `skills/metal-gpu-trace/SKILL.md`: which tool and action fits each job, the order to call them in, the flags to read before trusting a number and the prompts for longer jobs. `tests/test_skill.py` fails when it names a tool, action, argument or prompt the server does not have, or leaves one out.
 
+### Fixed
+
+- 🐛 The README says the server has 15 tools, as `PUBLIC_ORDER` does, not 14; a test keeps the count in step.
+
 ## 0.39.0 — 2026-12-13
 
 (Says when two runs are not comparable, names the cause of a hitch, and records while the machine is busy. Proof: [docs/evidence/v0.39.0.md](docs/evidence/v0.39.0.md).)

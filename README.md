@@ -258,7 +258,7 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 
 ### Tools
 
-14 tools in four groups (the 20 older names still work for one minor version with a deprecation notice). Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
+15 tools in four groups (the 20 older names still work for one minor version with a deprecation notice). Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
 
 | Group | Tools (what each is for) |
 | --- | --- |
