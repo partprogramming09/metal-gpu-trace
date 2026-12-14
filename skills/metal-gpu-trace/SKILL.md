@@ -36,7 +36,7 @@ Picks the server's tool for each job and the order to call them in. The server's
 | What a Wine log says is missing | `wine_log_census path=<log>` |
 | Free disk | `perf_runs_delete runs=[…]` (a dry run by default; read it, then pass `dry_run=false`) |
 
-On a laptop set `cooldown_s` on `perf_baseline action=record` and `perf_experiment`. Use tier light to iterate and
+On a laptop set `cooldown_s` on `perf_baseline action=record` and `perf_experiment` (`action=ab` or `action=sweep`). Use tier light to iterate and
 standard to decide. To read a few numbers, pass `fields` with dotted paths such as `common.frame_pacing.fps_1pct_low`.
 
 ## Prompts for longer jobs

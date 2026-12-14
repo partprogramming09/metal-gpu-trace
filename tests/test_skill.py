@@ -41,17 +41,23 @@ def test_every_call_names_a_public_tool_its_action_and_its_arguments():
     assert found, "the skill names its tool calls in backticks"
     for tool, args in found:
         assert tool in registry.TOOLS, f"{tool} is not a public tool (old names are in registry.DEPRECATED)"
-        properties = registry.TOOLS[tool][1]["properties"]
-        for key in args:
-            assert key in properties, f"{tool} has no argument {key}"
-        if "action" in args:
-            assert args["action"] in registry.MERGED[tool]["actions"], f"{tool} has no action={args['action']}"
+        if not args:
+            continue  # the tool named in prose, not a call
+        branch = tool
+        if tool in registry.MERGED:
+            actions, action = registry.MERGED[tool]["actions"], args.get("action", registry.MERGED[tool]["default"])
+            assert action in actions, f"{tool} has no action={action} (and no default action)"
+            branch = actions[action]
+        properties = registry.BRANCHES[branch][1]["properties"]
+        for key in set(args) - {"action"}:
+            assert key in properties, f"{tool} action={args.get('action')} has no argument {key}"
 
 
 def test_every_public_tool_and_prompt_is_covered():
     text = SKILL.read_text(encoding="utf-8")
     named = {tool for tool, _ in calls(text)}
     assert set(registry.PUBLIC_ORDER) <= named, f"missing tools: {set(registry.PUBLIC_ORDER) - named}"
-    prompts = set(re.findall(r"`([a-z]+(?:-[a-z]+)+)`", text))
+    section = text.split("## Prompts for longer jobs", 1)[1].split("\n## ", 1)[0]
+    prompts = set(re.findall(r"`([a-z]+(?:-[a-z]+)+)`", section))
     assert set(registry.PROMPTS) <= prompts, f"missing prompts: {set(registry.PROMPTS) - prompts}"
-    assert prompts <= set(registry.PROMPTS) | {"metal-gpu-trace"}, f"unknown prompts: {prompts - set(registry.PROMPTS)}"
+    assert prompts <= set(registry.PROMPTS), f"unknown prompts: {prompts - set(registry.PROMPTS)}"
