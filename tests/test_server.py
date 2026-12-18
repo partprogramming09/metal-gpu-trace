@@ -1482,7 +1482,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 40000  # 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14)
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 40300  # 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14); 40 243 with memory_faults
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):

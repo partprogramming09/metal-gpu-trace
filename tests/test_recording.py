@@ -2320,3 +2320,48 @@ def test_finish_writes_the_load_into_the_summary(tmp_path):
     assert got["common"]["background_load"] == ["cpu", "disk"], got["common"]
     plain = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "s.json", None, None)
     assert "background_load" not in plain and plain["common"]["background_load"] == [], plain
+
+@macos_only
+def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
+    """perf_record and perf_attach with memory_faults=True add --instrument "Virtual Memory Trace" to xctrace, in the
+    attach mode too (it used to drop PERF_INSTRUMENTS); a non-boolean is refused before anything starts."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    calls = tmp_path / "calls"
+    # an xctrace that notes its arguments, one per line, and writes no trace: the run then fails, which is fine here
+    (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                                 f"[[ $2 == record ]] && print -l -- $@ >> {calls}\nexit 0\n")
+    (stubs / "xcrun").chmod(0o755)
+    program = unique_program(tmp_path, "vmfaults")
+    running = subprocess.Popen(["sleep", "30"])  # the program perf_attach finds by pid
+    saved = config.OUT, os.environ["PATH"], config.LOCK, os.environ.get("PERF_MIN_FREE_GB")
+    config.OUT, config.LOCK = out, tmp_path / "recording.lock"
+    os.environ["PATH"], os.environ["PERF_MIN_FREE_GB"] = f"{stubs}:{saved[1]}", "0"
+    try:
+        for call in (lambda: recording.tool_perf_attach("vm", str(running.pid), seconds=1, memory_faults=True),
+                     lambda: recording.tool_perf_record("vm", str(program), seconds=1, wine="native", memory_faults=True)):
+            try:
+                call()
+            except paths.ToolError:
+                pass
+        try:
+            recording.tool_perf_attach("vm", str(running.pid), seconds=1, memory_faults="yes")
+            raise AssertionError("a non-boolean memory_faults must be refused")
+        except paths.ToolError as error:
+            assert "memory_faults" in str(error), error
+    finally:
+        running.kill()
+        config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        if saved[3] is None:
+            os.environ.pop("PERF_MIN_FREE_GB", None)
+        else:
+            os.environ["PERF_MIN_FREE_GB"] = saved[3]
+    lines = calls.read_text().splitlines()
+    records = "\n".join(lines).split("xctrace\nrecord\n")[1:]
+    assert len(records) == 2, lines
+    for args, mode in zip(records, ("--attach", "--launch")):
+        args = args.splitlines()
+        assert mode in args and "Virtual Memory Trace" in args, args
+        assert args[args.index("Virtual Memory Trace") - 1] == "--instrument", args

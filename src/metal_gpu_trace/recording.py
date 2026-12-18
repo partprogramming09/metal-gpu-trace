@@ -37,11 +37,14 @@ def resolve_tier(tier, memory, counters):
 
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
                      api=None, dim=None, memory=None, env="", counters=None, example=None, memory_free_pct=None,
-                     background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None, background_load=None):
+                     background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None, background_load=None,
+                     memory_faults=False):
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
-    tier sets memory and counters together; compare recordings of the same tier."""
+    tier sets memory and counters together; compare recordings of the same tier. `memory_faults` adds Virtual Memory
+    Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only)."""
+    check_memory_faults(memory_faults)
     memory, counters, keep_trace = resolve_tier(tier, memory, counters)
     if tier == "deep" and sys.platform == "win32":
         raise paths.ToolError("deep needs Metal GPU counters: macOS only")
@@ -75,7 +78,15 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     return record(label, seconds, wine, prefix, workdir,
                   [str(program.resolve()), *split_args(args)], program_env, memory, layer=layer, counters=counters,
                   background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
-                  context_extra=extra, shots=shots, load_kinds=load_kinds)
+                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults)
+
+
+def check_memory_faults(memory_faults):
+    """Refuses a `memory_faults` that is not a boolean, or true on Windows, where there is no Virtual Memory Trace."""
+    if not isinstance(memory_faults, bool):
+        raise paths.ToolError("memory_faults is true or false")
+    if memory_faults and sys.platform == "win32":
+        raise paths.ToolError("memory_faults needs Instruments' Virtual Memory Trace: macOS only")
 
 
 def check_screenshots(screenshots):
@@ -144,15 +155,16 @@ def wait_for_process(process, wait_s):
         time.sleep(min(1.0, left))
 
 
-def tool_perf_attach(label, process, seconds=20, wait_s=0):
+def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
     """Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns
     perf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game
-    first, or give `wait_s`."""
+    first, or give `wait_s`. `memory_faults` adds Virtual Memory Trace, as in perf_record."""
+    check_memory_faults(memory_faults)
     if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= 120:
         raise paths.ToolError("wait_s is 0 to 120, the seconds to wait for the program to start")
     if wait_s:
         wait_for_process(process, wait_s)
-    return record(label, seconds, "attach", "-", "-", [str(process)])
+    return record(label, seconds, "attach", "-", "-", [str(process)], memory_faults=memory_faults)
 
 
 # the Direct3D DLLs a translation layer replaces (Mullion's README lists the same five for its overrides)
@@ -547,7 +559,7 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
 
 def run_recording(label, seconds, wine, prefix, workdir, command, program_env="", memory=True, layer=None, counters=False,
                   background=False, keep_trace=False, tier=None, app_file=None, context_extra=None,
-                  shots=None, shot_dir=None, events_file=None, load=None):
+                  shots=None, shot_dir=None, events_file=None, load=None, memory_faults=False):
     """Runs perf_record.sh and returns the summary it wrote, stopping the whole recording and deleting its files if
     it overruns; `program_env` adds NAME=VALUE pairs to PERF_ENV, `memory` false sets PERF_MEMORY=0, and `layer`
     names the translation layer a native run goes through (MoltenVK) instead of "native Metal"; `keep_trace` sets KEEP_TRACE=1
@@ -561,8 +573,9 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         env["KEEP_TRACE"] = "1"
     if background:
         env["PERF_PREFIX"] = BACKGROUND_PREFIX
-    if counters:
-        env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), "Metal GPU Counters"]))
+    added = [name for name, on in (("Metal GPU Counters", counters), (perf_report.VM_INSTRUMENT, memory_faults)) if on]
+    if added:
+        env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), *added]))
     layer = layer or layer_of(wine, prefix, env["PERF_ENV"])
     limit = deadline(seconds, True) if counters and sys.platform != "win32" else deadline(seconds)
     progress(0, limit, worst_case_message(limit, sys.platform == "win32"))

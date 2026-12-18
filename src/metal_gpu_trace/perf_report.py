@@ -46,6 +46,12 @@ TABLES = ("metal-gpu-intervals", MEMORY, "gpu-performance-state-intervals")
 OPTIONAL = ("metal-application-encoders-list", "graphics-compiler-activity-intervals", "device-thermal-state-intervals",
             "ProcessCPUUsage", "metal-resource-allocations", "metal-command-buffer-error",
             "graphics-compiler-spill-events")
+# read only when PERF_INSTRUMENTS names Virtual Memory Trace (perf_record memory_faults): each export of a table the
+# trace lacks is one more xctrace call on every run; never listed in missing_tables
+VM_INSTRUMENT, VM_TABLES = "Virtual Memory Trace", ("virtual-memory",)
+# the Virtual Memory Trace operations that mean a thread waited for memory macOS had compressed or swapped out; File
+# Backed Page In is the program reading its own files (disk_read covers it) and stays in the per-operation counts only
+MEMORY_WAIT_OPS = ("Decompress Memory", "Decompress Memory from Swap", "Anonymous Memory Page In")
 # each xctrace export keeps a temporary store of gigabytes on a big trace: two at a time bound the disk it needs
 EXPORT_WORKERS = 2
 # Metal GPU Counters (PERF_INSTRUMENTS): about 450 000 samples and 64 MB of XML per recorded second, so its export may take minutes
@@ -391,6 +397,26 @@ def spill_summary(table_rows, pid):
     return {"events": events, "bytes": spilled, "encoders": len(encoders)} if events else {"events": 0}
 
 
+def memory_fault_summary(table_rows, pid):
+    """Returns ({faults, memory_wait_ms, by_operation: {operation: {count, ms}}}, wait spans) for the virtual-memory rows
+    of process `pid`: wait spans are the sorted (start ms, end ms) of the MEMORY_WAIT_OPS rows. Rows without a start or a
+    duration are skipped."""
+    count, ns, waits = collections.Counter(), collections.Counter(), []
+    for row in table_rows:
+        start, duration, operation = number(row.get("start")), number(row.get("duration")), text(row.get("operation"))
+        if pid_of(row.get("process")) != pid or start is None or duration is None:
+            continue
+        count[operation] += 1
+        ns[operation] += duration
+        if operation in MEMORY_WAIT_OPS:
+            waits.append((start / 1e6, (start + duration) / 1e6))
+    waits.sort()
+    return ({"faults": sum(count.values()),
+             "memory_wait_ms": round(sum(ns[op] for op in MEMORY_WAIT_OPS) / 1e6, 3),
+             "by_operation": {op: {"count": count[op], "ms": round(ns[op] / 1e6, 3)} for op, _ in ns.most_common()}},
+            waits)
+
+
 def command_buffer_errors(error_rows, program_buffers):
     """Returns {"count", "by_code"}: the errors of the program's command buffers in `metal-command-buffer-error`, by
     `error-code` ("unknown" when a row has none). That table has no process column, so a buffer is the program's when
@@ -519,6 +545,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
 
     schemas = [t for t in TABLES if memory or t != MEMORY]
     extra = COUNTER_TABLES if counters else ()
+    if VM_INSTRUMENT in os.environ.get("PERF_INSTRUMENTS", "").split(";"):
+        extra += VM_TABLES
     toc, tables = toc_and_tables(trace, tuple(schemas) + OPTIONAL + extra, optional=OPTIONAL + extra)
     writer = tabledb.Writer(out / f"{label}{tabledb.SUFFIX}") if tables_db else None
     stored = None
@@ -729,6 +757,9 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             allocations = resource_summary(read("metal-resource-allocations"), pid, len(frames))
             if allocations["events"]:
                 summary["resource_allocations"] = allocations
+        waits = None
+        if "virtual-memory" in tables:
+            summary["memory_faults"], waits = memory_fault_summary(read("virtual-memory"), pid)
         if "graphics-compiler-spill-events" in tables:
             summary["shader_spills"] = spill_summary(read("graphics-compiler-spill-events"), pid)
         if "metal-command-buffer-error" in tables:
@@ -758,7 +789,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "thermal_state_share" in summary and "throttling_analysis" in pacing:
             pacing["throttling_analysis"]["thermal_throttling_detected"] = bool(thermal)
         summary["gpu"].update(pacing)
-        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates)
+        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, waits=waits)
         if counter_series and counter_series["bins"]:
             attach_limiters(summary["hitches"]["worst"], counter_series)
         if writer is not None:
