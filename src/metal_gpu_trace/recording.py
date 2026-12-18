@@ -160,6 +160,9 @@ def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
     perf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game
     first, or give `wait_s`. `memory_faults` adds Virtual Memory Trace, as in perf_record."""
     check_memory_faults(memory_faults)
+    # an empty name is found in every command line: perf_record.sh would attach to the newest process of the Mac
+    if not isinstance(process, (str, int)) or isinstance(process, bool) or not str(process).strip():
+        raise paths.ToolError("process is a pid or a name in the program's command line, such as Game.exe")
     if isinstance(wait_s, bool) or not isinstance(wait_s, (int, float)) or not 0 <= wait_s <= 120:
         raise paths.ToolError("wait_s is 0 to 120, the seconds to wait for the program to start")
     if wait_s:

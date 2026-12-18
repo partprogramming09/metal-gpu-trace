@@ -15,6 +15,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Fixed
 
+- 🐛 `perf_record` with `action=attach` refuses an empty or blank `process`: an empty name matched every command line, so it attached to whatever process had started last.
 - 🐛 Recording a running program (`action=attach`) now gets the extra Instruments in `PERF_INSTRUMENTS`, as launched programs did; they were dropped.
 - 🐛 The README says the server has 15 tools, as `PUBLIC_ORDER` does, not 14; a test keeps the count in step.
 

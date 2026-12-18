@@ -2365,3 +2365,15 @@ def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
         args = args.splitlines()
         assert mode in args and "Virtual Memory Trace" in args, args
         assert args[args.index("Virtual Memory Trace") - 1] == "--instrument", args
+
+
+def test_attach_refuses_a_blank_process():
+    """perf_attach refuses an empty or blank process before anything starts: an empty name matches every command line,
+    so the script would attach to whatever process started last."""
+    from metal_gpu_trace import paths, recording
+    for process in ("", "   ", None):
+        try:
+            recording.tool_perf_attach("blank", process, seconds=1)
+            raise AssertionError(f"{process!r} must be refused")
+        except paths.ToolError as error:
+            assert "process" in str(error), error
