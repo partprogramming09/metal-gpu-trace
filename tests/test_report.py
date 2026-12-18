@@ -1433,6 +1433,45 @@ def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
     assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
 
 
+def test_memory_faults_from_a_real_virtual_memory_export(tmp_path):
+    """summarize() reads tests/data/mac_trace/virtual-memory.xml (40 real rows of Virtual Memory Trace, with the ref
+    and sentinel cells xctrace writes) when PERF_INSTRUMENTS asks for it; a row whose duration is empty is skipped."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+
+    def run(break_first_row):
+        def fake(trace, schemas, optional=()):
+            copied = {}
+            for schema in schemas:
+                if (source := fixture / f"{schema}.xml").is_file():
+                    dest = copied.setdefault(schema, tmp_path / source.name)
+                    tree = ET.parse(source)
+                    if schema == "virtual-memory" and break_first_row:
+                        row = tree.findall(".//row")[-1]  # the last row: no later row refers to its cells
+                        row[list(row).index(row.find("duration"))] = ET.Element("sentinel")  # xctrace's empty cell
+                    tree.write(dest, encoding="unicode")
+            return ET.parse(fixture / "toc.xml").getroot(), copied
+
+        saved, before = perf_report.toc_and_tables, os.environ.get("PERF_INSTRUMENTS")
+        perf_report.toc_and_tables = fake
+        os.environ["PERF_INSTRUMENTS"] = "Virtual Memory Trace"
+        try:
+            return perf_report.summarize(tmp_path / "drawstress.trace", "drawstress", tmp_path, tables_db=False)
+        finally:
+            perf_report.toc_and_tables = saved
+            if before is None:
+                os.environ.pop("PERF_INSTRUMENTS")
+            else:
+                os.environ["PERF_INSTRUMENTS"] = before
+
+    whole, broken = run(False), run(True)
+    assert whole["memory_faults"] == {"faults": 40, "memory_wait_ms": 0.0, "by_operation": {
+        "Page Cache Hit": {"count": 33, "ms": 0.034}, "Copy On Write": {"count": 6, "ms": 0.018},
+        "Zero Fill": {"count": 1, "ms": 0.001}}}, whole["memory_faults"]
+    assert "virtual-memory" not in whole.get("missing_tables", [])
+    assert all("memory_wait_ms" in w for w in whole["hitches"]["worst"])
+    assert broken["memory_faults"]["faults"] == 39 and broken["memory_faults"]["by_operation"]["Page Cache Hit"]["count"] == 32
+
+
 def test_summarize_processless_rows(tmp_path, monkeypatch=None):
     """summarize() routes process-less metal-gpu-intervals rows into gpu_unattributed."""
     fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"

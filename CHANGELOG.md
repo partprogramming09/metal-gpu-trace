@@ -17,6 +17,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - 🐛 `perf_record` with `action=attach` refuses an empty or blank `process`: an empty name matched every command line, so it attached to whatever process had started last.
 - 🐛 Recording a running program (`action=attach`) now gets the extra Instruments in `PERF_INSTRUMENTS`, as launched programs did; they were dropped.
+- 🐛 `memory_free_pct` fails at once, saying which percentage could not be reached and where the Mac started, when macOS's `memory_pressure` runs out of memory to allocate; it used to wait 90 s and then say the Mac might already be below that percentage, which was not the cause.
 - 🐛 The README says the server has 15 tools, as `PUBLIC_ORDER` does, not 14; a test keeps the count in step.
 
 ## 0.39.0 — 2026-12-13

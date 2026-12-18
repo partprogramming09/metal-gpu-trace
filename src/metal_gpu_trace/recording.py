@@ -423,16 +423,25 @@ def hold_memory_pressure(free_pct, hold_s, wait_s=90):
     except OSError as error:
         log.close()
         raise paths.ToolError("memory_pressure is not available") from error
-    end = time.monotonic() + wait_s
+    end, said = time.monotonic() + wait_s, ""
     while time.monotonic() < end and proc.poll() is None:
         log.seek(0)
-        if "Stable at percent free" in log.read():
+        said = log.read()
+        if "Stable at percent free" in said:
             return proc
+        if "Run out of allocable memory" in said:  # it gives up here but keeps running, so stop waiting now
+            break
         time.sleep(0.5)
     proc.terminate()
     proc.wait()
     log.close()
-    raise paths.ToolError("memory_pressure did not reach that free percentage; the Mac may already be below it")
+    if "Run out of allocable memory" in said:
+        started = re.search(r"from (\d+)% to", said)
+        raise paths.ToolError(f"memory_pressure could not take the Mac down to {int(free_pct)}% free"
+                              + (f" (it started at {started.group(1)}%)" if started else "")
+                              + ": it ran out of memory to allocate; use a higher memory_free_pct")
+    raise paths.ToolError(f"memory_pressure did not reach {int(free_pct)}% free within {wait_s} s; the Mac may already "
+                          "be below it, or use a higher memory_free_pct")
 
 
 def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pct=None, load_kinds=None, **options):
