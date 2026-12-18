@@ -2098,6 +2098,44 @@ def test_perf_compare_mismatch_flags_setup_differences(tmp_path):
         config.OUT = saved
 
 
+# each row: the second run's machine, and the mismatch perf_compare should return against M1_PRO
+MACHINE_CASES = [
+    ({"chip": "Apple M2", "cpu_cores_p": 4, "cpu_cores_e": 4, "gpu_cores": 10, "ram_gib": 16, "macos": "27.2.1"},
+     [{"field": "machine.chip", "a": "Apple M1 Pro", "b": "Apple M2"},
+      {"field": "machine.cpu_cores_p", "a": 8, "b": 4}, {"field": "machine.cpu_cores_e", "a": 2, "b": 4},
+      {"field": "machine.gpu_cores", "a": 16, "b": 10}]),
+    ({"chip": "Apple M1 Pro", "cpu_cores_p": 8, "cpu_cores_e": 2, "gpu_cores": 16, "ram_gib": 32, "macos": "27.3"},
+     [{"field": "machine.ram_gib", "a": 16, "b": 32}, {"field": "machine.macos", "a": "27.2.1", "b": "27.3"}]),
+    ({"chip": "Apple M1 Pro", "cpu_cores_p": 8, "cpu_cores_e": 2, "gpu_cores": 16, "ram_gib": 16, "macos": "27.2.1"}, None),
+    (None, None),  # a run whose machine could not be read says nothing
+]
+M1_PRO = {"chip": "Apple M1 Pro", "cpu_cores_p": 8, "cpu_cores_e": 2, "gpu_cores": 16, "ram_gib": 16, "macos": "27.2.1",
+          "screen_locked": False}
+
+
+def test_perf_compare_mismatch_flags_a_different_machine(tmp_path):
+    """perf_compare names each machine field (chip, core counts, RAM, macOS) that differs between two Metal runs in
+    mismatch, and the first suggested action asks for both runs on one Mac; equal or unknown machines add nothing."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        for b_machine, expected in MACHINE_CASES:
+            for name, machine in (("m_a", M1_PRO), ("m_b", b_machine)):
+                (tmp_path / f"{name}.json").write_text(json.dumps({
+                    "device": {"platform": "macOS"}, "machine": machine,
+                    "gpu": {"frames": 300, "fps_estimate": 60.0, "frame_gpu_ms": {"mean": 8.0, "p95": 10.0},
+                            "frame_interval_ms": {"p95": 17.0}},
+                    "encoders": {"per_frame": {"p50": 2}, "command_buffers_per_frame": {"p50": 1},
+                                 "short_share": {"25": 0.0}, "by_label": {}}}))
+            diff = analysis.tool_perf_compare("m_a", "m_b")
+            assert diff.get("mismatch") == expected, (b_machine, diff)
+            if expected:
+                reason = diff["suggested_actions"][0]["reason"]
+                assert "two setups" in reason and "same Mac" in reason, reason
+    finally:
+        config.OUT = saved
+
+
 def test_ab_report_equivalence_and_recommended_rounds(tmp_path):
     """ab_report computes TOST equivalence and recommended_rounds over paired A/B rounds, and tool_perf_ab validates
     equivalence_pct."""

@@ -9,6 +9,8 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - ✨ An agent skill, `skills/metal-gpu-trace/SKILL.md`: which tool and action fits each job, the order to call them in, the flags to read before trusting a number and the prompts for longer jobs. `tests/test_skill.py` fails when it names a tool, action, argument or prompt the server does not have, or leaves one out.
 
+- ✨ `perf_compare` also returns `mismatch` when two runs were recorded on different Macs: a `machine.*` entry for each of chip, performance and efficiency CPU cores, GPU cores, RAM and macOS version that differs, and its first suggested action asks for both runs on the same Mac.
+
 ### Fixed
 
 - 🐛 The README says the server has 15 tools, as `PUBLIC_ORDER` does, not 14; a test keeps the count in step.
