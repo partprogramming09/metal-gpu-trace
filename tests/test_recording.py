@@ -2377,3 +2377,13 @@ def test_attach_refuses_a_blank_process():
             raise AssertionError(f"{process!r} must be refused")
         except paths.ToolError as error:
             assert "process" in str(error), error
+
+
+def test_perf_record_sh_refuses_a_blank_attach_name(tmp_path):
+    """perf_record.sh in attach mode exits 2 on an empty or blank name, before it locks or records anything."""
+    env = dict(os.environ, PERF_OUT=str(tmp_path), PERF_LOCK=str(tmp_path / "lock"))
+    for name in ("", "  "):
+        done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "blank", "1", "attach", "-", "-", name],
+                              env=env, capture_output=True, text=True, timeout=30)
+        assert done.returncode == 2 and "attach to" in done.stderr, done
+        assert not (tmp_path / "lock").exists(), list(tmp_path.iterdir())

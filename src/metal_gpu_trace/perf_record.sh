@@ -21,6 +21,8 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 if [[ $wine == attach ]]; then
+  # an empty name is found in every command line: it would attach to the newest process of the Mac
+  [[ -n ${1// /} ]] || { echo "name a pid or a word of the program's command line to attach to" >&2; exit 2; }
   pid=$1
   # a name matches the newest process whose command line holds it, such as Game.exe under Wine (never the caller: PERF_PARENT_PID)
   [[ $pid == <-> ]] || pid=$(ps -axo pid=,command= | awk -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && !/xctrace|awk|zsh|perf_record|ps -axo/ {p = $1} END {print p}')

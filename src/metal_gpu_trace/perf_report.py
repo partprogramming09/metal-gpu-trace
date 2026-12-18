@@ -759,7 +759,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                 summary["resource_allocations"] = allocations
         waits = None
         if "virtual-memory" in tables:
-            summary["memory_faults"], waits = memory_fault_summary(read("virtual-memory"), pid)
+            # read, not stored in the tables file: about 1 000 rows a second, each with the program's stack and addresses
+            summary["memory_faults"], waits = memory_fault_summary(rows(tables["virtual-memory"]), pid)
         if "graphics-compiler-spill-events" in tables:
             summary["shader_spills"] = spill_summary(read("graphics-compiler-spill-events"), pid)
         if "metal-command-buffer-error" in tables:

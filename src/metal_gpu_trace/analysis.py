@@ -136,7 +136,7 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
         result["suggested_actions"].insert(0, {
             "tool": "perf_record", "arguments": {},
             "reason": f"the runs differ in {fields}: this compares two setups, not one change; "
-                      + ("record both on the same Mac, with the same API, layer and present mode" if machine else
+                      + ("record both on the same Mac and macOS version, with the same API, layer and present mode" if machine else
                          "record both with the same API, layer and present mode") + " to measure one change",
         })
     if sa.get("steady"):
