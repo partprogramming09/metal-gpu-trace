@@ -134,11 +134,11 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.39.0 says when two runs are not comparable, names the cause of a hitch and records under load; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.40.0 flags runs recorded on different Macs, counts the program's memory faults and ships an agent skill; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ✨ **Honest comparisons.** `perf_compare` returns `mismatch` when two runs differ in graphics API, layer, present mode or Mac (chip, cores, RAM, macOS), and `perf_experiment` (`action=ab`) says whether A and B are equivalent within a margin and how many rounds that needs. Proof: [mismatch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#setup-mismatch), [equivalence](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#equivalence-in-an-ab)
-- ✨ **Hitches with a cause.** Rows a program writes to `METAL_TRACE_APP_EVENTS` are attached to the hitches they fall in, heavy disk reads by the program name a hitch `disk_read`, and with `memory_faults` a hitch spent waiting on the memory compressor or swap is `memory_wait`. Proof: [events](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#program-events-in-hitches), [disk](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#disk-reads-per-process)
-- ✨ **Record under load.** `background_load` (`cpu`, `memory`, `disk`) keeps the machine busy while a run records; sweeps over a folder fingerprint each build. Proof: [load](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#record-under-load), [builds](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.39.0.md#builds-told-apart)
+- ✨ **Agent skill.** `skills/metal-gpu-trace/SKILL.md` tells an AI agent which tool fits each job, in what order, and which flags to read before trusting a number; a test keeps it in step with the server. Proof: [skill](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#agent-skill)
+- ✨ **Different Mac.** `perf_compare` returns `mismatch` when two runs come from Macs with a different chip, cores, RAM or macOS version, and asks for both on the same Mac. Proof: [mismatch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#different-mac)
+- ✨ **Memory faults.** With `memory_faults`, a macOS run counts the program's memory faults and the time it waited on the memory compressor or swap, and a hitch spent waiting that way is named `memory_wait`. Proof: [faults](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#memory-faults)
 
 ## For developers
 
