@@ -580,7 +580,8 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     if added:
         env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), *added]))
     layer = layer or layer_of(wine, prefix, env["PERF_ENV"])
-    limit = deadline(seconds, True) if counters and sys.platform != "win32" else deadline(seconds)
+    # Virtual Memory Trace adds a long export like the counters' (about 1 000 rows per recorded second)
+    limit = deadline(seconds, True) if (counters or memory_faults) and sys.platform != "win32" else deadline(seconds)
     progress(0, limit, worst_case_message(limit, sys.platform == "win32"))
     if sys.platform == "win32":
         from metal_gpu_trace import perf_record_windows  # here, not at import: the module may have been imported elsewhere

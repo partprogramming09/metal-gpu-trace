@@ -486,7 +486,7 @@ def steady_summary(run, skip_s=0):
         s["metal_memory_mib"] = {"peak": round(max(memory), 2), "samples": len(memory)}
     if "common" in s:  # follows the recomputed numbers
         s["common"] = metrics.common_block(s)
-    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters"]}
+    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
     return s
 
 
@@ -628,6 +628,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.append("The hitches coincide with Metal memory growth: check for resources loaded in the middle of play.")
     elif top_cause == "thermal":
         recommendations.append("The hitches coincide with a thermal state other than Nominal.")
+    elif top_cause == "memory_wait":
+        recommendations.append("The hitches coincide with the program waiting for memory macOS had compressed or swapped out: "
+                               "lower its working set (textures, resolution, caches) or close other programs, then record again.")
     spills = s.get("shader_spills") or {}
     if spills.get("events"):
         where = f" in {spills['encoders']} encoders" if spills.get("encoders") else ""

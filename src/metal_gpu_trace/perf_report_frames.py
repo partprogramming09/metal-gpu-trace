@@ -99,14 +99,16 @@ MEMORY_WAIT_SHARE = 0.25
 
 
 def overlap_ms(spans, lo, hi, first=0):
-    """Returns the ms of the sorted (start ms, end ms) `spans` from index `first` on that fall inside (lo, hi], each
-    clipped to it; spans of several threads may overlap, so the sum can exceed hi - lo."""
-    total = 0.0
+    """Returns the ms of (lo, hi] covered by at least one of the sorted (start ms, end ms) `spans` from index `first`
+    on: spans of several threads that overlap count once, so the answer never exceeds hi - lo."""
+    total, reach = 0.0, lo
     for a, b in itertools.islice(spans, first, None):
         if a >= hi:
             break
-        if b > lo:
-            total += min(b, hi) - max(a, lo)
+        a, b = max(a, reach), min(b, hi)
+        if b > a:
+            total += b - a
+            reach = b
     return total
 
 
@@ -121,7 +123,7 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     it waited. `disk` holds (ms, MiB/s) samples of the process's disk reads; each hitch then carries `disk_read_mib_s`,
     their mean over (lo - 1000, hi + 1000] (None with no sample). `waits` holds sorted (start ms, end ms) spans of the
     program's threads getting memory back from the compressor or swap (Virtual Memory Trace), or None when the recording
-    has none; each hitch then carries `memory_wait_ms`, their time inside it, and is named memory_wait when that reaches
+    has none; each hitch then carries `memory_wait_ms`, the time inside it when at least one thread waited, and is named memory_wait when that reaches
     MEMORY_WAIT_SHARE of the interval and no cause above applies. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:

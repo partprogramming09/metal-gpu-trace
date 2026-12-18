@@ -399,12 +399,12 @@ def spill_summary(table_rows, pid):
 
 def memory_fault_summary(table_rows, pid):
     """Returns ({faults, memory_wait_ms, by_operation: {operation: {count, ms}}}, wait spans) for the virtual-memory rows
-    of process `pid`: wait spans are the sorted (start ms, end ms) of the MEMORY_WAIT_OPS rows. Rows without a start or a
-    duration are skipped."""
+    of process `pid`: wait spans are the sorted (start ms, end ms) of the MEMORY_WAIT_OPS rows. Rows without a start, a
+    duration or an operation are skipped."""
     count, ns, waits = collections.Counter(), collections.Counter(), []
     for row in table_rows:
         start, duration, operation = number(row.get("start")), number(row.get("duration")), text(row.get("operation"))
-        if pid_of(row.get("process")) != pid or start is None or duration is None:
+        if pid_of(row.get("process")) != pid or start is None or duration is None or not operation:
             continue
         count[operation] += 1
         ns[operation] += duration
@@ -545,7 +545,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
 
     schemas = [t for t in TABLES if memory or t != MEMORY]
     extra = COUNTER_TABLES if counters else ()
-    if VM_INSTRUMENT in os.environ.get("PERF_INSTRUMENTS", "").split(";"):
+    vm_asked = VM_INSTRUMENT in [i.strip() for i in os.environ.get("PERF_INSTRUMENTS", "").split(";")]
+    if vm_asked:
         extra += VM_TABLES
     toc, tables = toc_and_tables(trace, tuple(schemas) + OPTIONAL + extra, optional=OPTIONAL + extra)
     writer = tabledb.Writer(out / f"{label}{tabledb.SUFFIX}") if tables_db else None
@@ -758,6 +759,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             if allocations["events"]:
                 summary["resource_allocations"] = allocations
         waits = None
+        if vm_asked and "virtual-memory" not in tables:  # asked for, and Instruments left it out: say so
+            summary["missing_tables"] = sorted(summary["missing_tables"] + ["virtual-memory"])
         if "virtual-memory" in tables:
             # read, not stored in the tables file: about 1 000 rows a second, each with the program's stack and addresses
             summary["memory_faults"], waits = memory_fault_summary(rows(tables["virtual-memory"]), pid)

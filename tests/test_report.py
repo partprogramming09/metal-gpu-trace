@@ -1544,7 +1544,8 @@ def test_attribute_hitches_memory_wait():
     frames, totals = list(range(len(starts))), [4.0] * len(starts)
     for waits, cause, wait_ms in (
         ([(20.0, 40.0), (50.0, 60.0)], "memory_wait", 20.0),  # 10 ms clipped + 10 ms = 20 ms >= 25 % of 70 ms
-        ([(40.0, 45.0), (40.0, 45.0)], "cpu_or_wait", 10.0),  # two threads, 5 ms each: 14 % of the interval
+        ([(40.0, 45.0), (40.0, 45.0)], "cpu_or_wait", 5.0),  # two threads waiting at once count once: 7 % of it
+        ([(30.0, 60.0), (35.0, 50.0), (55.0, 70.0)], "memory_wait", 40.0),  # overlapping spans merge into 30..70
         ([], "cpu_or_wait", 0.0),
     ):
         found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], waits=waits)
@@ -1567,6 +1568,7 @@ def test_memory_fault_summary(tmp_path):
         cells(7_000_000, 250_000, "Zero Fill"),
         cells(8_000_000, 9_000_000, "Decompress Memory", pid=8),  # another process
         ["<start>9</start>", "<operation>Zero Fill</operation>", "<duration/>", '<process><pid>7</pid></process>'],
+        ["<start>9</start>", "<operation/>", "<duration>5</duration>", '<process><pid>7</pid></process>'],  # no operation
     ])
     summary, waits = perf_report.memory_fault_summary(perf_report.rows(path), 7)
     assert summary == {"faults": 4, "memory_wait_ms": 3.0, "by_operation": {
@@ -1586,7 +1588,7 @@ def test_virtual_memory_table_only_when_asked(tmp_path):
     saved, saved_env = perf_report.toc_and_tables, os.environ.get("PERF_INSTRUMENTS")
     perf_report.toc_and_tables = fake
     try:
-        for value in ("", "Time Profiler;Virtual Memory Trace"):
+        for value in ("", "Time Profiler;Virtual Memory Trace", "Time Profiler; Virtual Memory Trace "):
             os.environ["PERF_INSTRUMENTS"] = value
             try:
                 perf_report.summarize(tmp_path / "x.trace", "x", tmp_path)
@@ -1599,3 +1601,23 @@ def test_virtual_memory_table_only_when_asked(tmp_path):
         else:
             os.environ["PERF_INSTRUMENTS"] = saved_env
     assert "virtual-memory" not in asked[0] and "virtual-memory" in asked[1], asked
+    assert "virtual-memory" in asked[2], asked  # a stray space around the name still asks for it
+
+
+def test_missing_virtual_memory_table_is_named_when_asked(tmp_path):
+    """A run that asked for Virtual Memory Trace but whose trace lacks the table lists virtual-memory in missing_tables
+    and has no memory_faults block; a run that did not ask does not list it."""
+    rows = [(f, f * 16_000_000, None, 7) for f in range(1, 6)]
+    saved = os.environ.get("PERF_INSTRUMENTS")
+    try:
+        os.environ["PERF_INSTRUMENTS"] = "Virtual Memory Trace"
+        asked = _summary_with_latency(tmp_path, rows)
+        os.environ["PERF_INSTRUMENTS"] = ""
+        plain = _summary_with_latency(tmp_path, rows)
+    finally:
+        if saved is None:
+            os.environ.pop("PERF_INSTRUMENTS", None)
+        else:
+            os.environ["PERF_INSTRUMENTS"] = saved
+    assert "virtual-memory" in asked["missing_tables"] and "memory_faults" not in asked, asked["missing_tables"]
+    assert "virtual-memory" not in plain["missing_tables"], plain["missing_tables"]

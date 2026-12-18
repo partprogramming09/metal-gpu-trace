@@ -11,7 +11,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - ✨ `perf_compare` also returns `mismatch` when two runs were recorded on different Macs: a `machine.*` entry for each of chip, performance and efficiency CPU cores, GPU cores, RAM and macOS version that differs, and its first suggested action asks for both runs on the same Mac.
 
-- ✨ `perf_record` (also `action=attach`, and the tools that record through it) takes `memory_faults`: it adds Instruments' Virtual Memory Trace, and the summary gets `memory_faults` (the program's faults and ms per operation, and `memory_wait_ms`, the time spent getting memory back from the compressor or swap). Each hitch then carries `memory_wait_ms`, and one that spent 25 % of its interval or more that way is named `memory_wait` instead of `cpu_or_wait`. Runs recorded without it keep their causes. macOS only; the tool list grows by 279 characters.
+- ✨ `perf_record` (also `action=attach`, and the tools that record through it) takes `memory_faults`: it adds Instruments' Virtual Memory Trace, and the summary gets `memory_faults` (the program's faults and ms per operation, and `memory_wait_ms`, the time spent getting memory back from the compressor or swap). Each hitch then carries `memory_wait_ms` (the part of its interval in which at least one thread waited that way), and one where that reaches 25 % of the interval is named `memory_wait` instead of `cpu_or_wait`. Runs recorded without it keep their causes. macOS only; the tool list grows by 279 characters.
 
 ### Fixed
 

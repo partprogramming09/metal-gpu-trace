@@ -38,6 +38,10 @@ def test_diagnose(tmp_path):
         assert got["bottleneck"] == "CPU_SUBMISSION_BOUND" and got["hitches"]["count"] == 3, got
         assert any("shader compiler" in r for r in got["recommendations"]), got
         assert not any("queues ahead" in r for r in got["recommendations"]), got
+        waiting = {**busy, "hitches": {"count": 3, "causes": {"memory_wait": 3}, "worst": []}}
+        (tmp_path / "vm.json").write_text(json.dumps(waiting))
+        got = analysis.tool_perf_diagnose("vm")
+        assert any("compressed or swapped out" in r for r in got["recommendations"]), got
         for hz, fps, p50, p95, label in ((60, 60.1, 16.6, 17.2, "DISPLAY_SYNCED"), (120, 119.9, 8.33, 8.9, "DISPLAY_SYNCED"),
                                          (None, 60.1, 16.6, 25.0,"CPU_SUBMISSION_BOUND"),
                                          (None, 45.0, 22.2, 22.8, "CPU_SUBMISSION_BOUND")):
