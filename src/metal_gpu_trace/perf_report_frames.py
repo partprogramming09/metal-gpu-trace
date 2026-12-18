@@ -1,6 +1,8 @@
 """Frame pacing of a Metal System Trace summary: unpresented frames, stutters and hitches, the Limiter behind each hitch
 and the Metal memory trend. Part of perf_report, which re-exports these names."""
+import bisect
 import collections
+import itertools
 import statistics
 
 from metal_gpu_trace import metrics
@@ -91,9 +93,26 @@ def frame_pacing(gaps, totals):
 
 
 DISK_READ_MIB_S = 50.0  # mean disk read rate in MiB/s around a hitch that attributes it to disk_read
+# share of a hitch's interval the program spent getting memory back from the compressor or swap (summed over threads)
+# that names it memory_wait: a chosen bar, not a measured one
+MEMORY_WAIT_SHARE = 0.25
 
 
-def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=()):
+def overlap_ms(spans, lo, hi, first=0):
+    """Returns the ms of (lo, hi] covered by at least one of the sorted (start ms, end ms) `spans` from index `first`
+    on: spans of several threads that overlap count once, so the answer never exceeds hi - lo."""
+    total, reach = 0.0, lo
+    for a, b in itertools.islice(spans, first, None):
+        if a >= hi:
+            break
+        a, b = max(a, reach), min(b, hi)
+        if b > a:
+            total += b - a
+            reach = b
+    return total
+
+
+def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=(), waits=None):
     """Names a cause for each frame whose interval exceeds 1.5 median intervals and STUTTER_FLOOR_MS, by what the trace shows in the
     interval before it: the graphics compiler running (shader_compile), a thermal state other than Nominal (thermal),
     Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy), the process
@@ -102,11 +121,16 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     (ms, bytes) samples, sorted. `cpu` holds (ms, percent) samples of the process's CPU use; each hitch then carries
     `cpu_pct`, their mean over the interval before it (None with no sample): high means the program was busy, low that
     it waited. `disk` holds (ms, MiB/s) samples of the process's disk reads; each hitch then carries `disk_read_mib_s`,
-    their mean over (lo - 1000, hi + 1000] (None with no sample). The 20 longest hitches are listed."""
+    their mean over (lo - 1000, hi + 1000] (None with no sample). `waits` holds sorted (start ms, end ms) spans of the
+    program's threads getting memory back from the compressor or swap (Virtual Memory Trace), or None when the recording
+    has none; each hitch then carries `memory_wait_ms`, the time inside it when at least one thread waited, and is named memory_wait when that reaches
+    MEMORY_WAIT_SHARE of the interval and no cause above applies. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
         return {"count": 0, "per_minute": None, "causes": {}, "worst": []}
     limit, causes, found = max(1.5 * statistics.median(gaps), STUTTER_FLOOR_MS), collections.Counter(), []
+    wait_starts = [a for a, _ in waits or ()]
+    longest_wait = max((b - a for a, b in waits or ()), default=0.0)
     for i, gap in enumerate(gaps, 1):
         if gap <= limit:
             continue
@@ -118,6 +142,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             disk_in = [rate for t, rate in disk if lo - 1000 < t <= hi + 1000]
             if disk_in:
                 disk_mean = statistics.fmean(disk_in)
+        # a run holds 100 000 faults or more: start at the first span that can still reach lo
+        wait_ms = overlap_ms(waits, lo, hi, bisect.bisect_left(wait_starts, lo - longest_wait)) if waits is not None else None
         if any(a < hi and b > lo for a, b in compiler):
             cause = "shader_compile"
         elif any(a < hi and b > lo for a, b in thermal):
@@ -128,6 +154,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             cause = "gpu_heavy"
         elif disk_mean is not None and disk_mean >= DISK_READ_MIB_S:
             cause = "disk_read"
+        elif wait_ms is not None and wait_ms >= MEMORY_WAIT_SHARE * gap:
+            cause = "memory_wait"
         else:
             cause = "cpu_or_wait"
         causes[cause] += 1
@@ -137,6 +165,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             entry["cpu_pct"] = round(statistics.fmean(inside), 1) if inside else None
         if disk:
             entry["disk_read_mib_s"] = round(disk_mean, 1) if disk_mean is not None else None
+        if wait_ms is not None:
+            entry["memory_wait_ms"] = round(wait_ms, 3)
         found.append(entry)
     minutes = (starts[-1] - starts[0]) / 60000
     return {"count": len(found), "per_minute": round(len(found) / minutes, 2) if minutes > 0 else None,

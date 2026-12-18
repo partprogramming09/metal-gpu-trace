@@ -121,6 +121,10 @@
         "description": "(launch) default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
         "type": "boolean"
        },
+       "memory_faults": {
+        "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
+        "type": "boolean"
+       },
        "memory_free_pct": {
         "description": "(launch) macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run",
         "type": "integer"
@@ -266,6 +270,10 @@
         "type": "array"
        },
        "memory": {
+        "description": "(record) as in perf_record",
+        "type": "boolean"
+       },
+       "memory_faults": {
         "description": "(record) as in perf_record",
         "type": "boolean"
        },
@@ -428,6 +436,10 @@
         "type": "array"
        },
        "memory": {
+        "description": "as in perf_record",
+        "type": "boolean"
+       },
+       "memory_faults": {
         "description": "as in perf_record",
         "type": "boolean"
        },
@@ -2098,6 +2110,10 @@
         "description": "(launch) default true; false skips the slowest table, Metal memory (no metal_mib_peak)",
         "type": "boolean"
        },
+       "memory_faults": {
+        "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
+        "type": "boolean"
+       },
        "memory_free_pct": {
         "description": "(launch) macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run",
         "type": "integer"
@@ -2243,6 +2259,10 @@
         "type": "array"
        },
        "memory": {
+        "description": "(record) as in perf_record",
+        "type": "boolean"
+       },
+       "memory_faults": {
         "description": "(record) as in perf_record",
         "type": "boolean"
        },
@@ -2405,6 +2425,10 @@
         "type": "array"
        },
        "memory": {
+        "description": "as in perf_record",
+        "type": "boolean"
+       },
+       "memory_faults": {
         "description": "as in perf_record",
         "type": "boolean"
        },

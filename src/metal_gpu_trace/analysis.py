@@ -132,10 +132,12 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
                                    for x in suggested_actions(s, r, skip, lambda r=r: _frames_or_none(r))]
     if result.get("mismatch"):
         fields = ", ".join(m["field"] for m in result["mismatch"])
+        machine = any(m["field"].startswith("machine.") for m in result["mismatch"])
         result["suggested_actions"].insert(0, {
             "tool": "perf_record", "arguments": {},
             "reason": f"the runs differ in {fields}: this compares two setups, not one change; "
-                      "record both with the same API, layer and present mode to measure one change",
+                      + ("record both on the same Mac and macOS version, with the same API, layer and present mode" if machine else
+                         "record both with the same API, layer and present mode") + " to measure one change",
         })
     if sa.get("steady"):
         result["skipped_s"] = sa["steady"]["skip_s"]
@@ -484,7 +486,7 @@ def steady_summary(run, skip_s=0):
         s["metal_memory_mib"] = {"peak": round(max(memory), 2), "samples": len(memory)}
     if "common" in s:  # follows the recomputed numbers
         s["common"] = metrics.common_block(s)
-    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters"]}
+    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
     return s
 
 
@@ -626,6 +628,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.append("The hitches coincide with Metal memory growth: check for resources loaded in the middle of play.")
     elif top_cause == "thermal":
         recommendations.append("The hitches coincide with a thermal state other than Nominal.")
+    elif top_cause == "memory_wait":
+        recommendations.append("The hitches coincide with the program waiting for memory macOS had compressed or swapped out: "
+                               "lower its working set (textures, resolution, caches) or close other programs, then record again.")
     spills = s.get("shader_spills") or {}
     if spills.get("events"):
         where = f" in {spills['encoders']} encoders" if spills.get("encoders") else ""

@@ -117,15 +117,22 @@ def _dominant_present_mode(s):
     return max(nums, key=nums.__getitem__) if nums else None
 
 
+# the machine facts that change what a run measures: another chip, core count, RAM or macOS is another setup
+MACHINE_FIELDS = ("chip", "cpu_cores_p", "cpu_cores_e", "gpu_cores", "ram_gib", "macos")
+
+
 def setup_mismatch(sa, sb):
-    """Returns [{"field", "a", "b"}] for graphics API, translation layer or present mode fields that differ between two
-    summaries; fields missing, None or 'unknown' on either side are skipped."""
+    """Returns [{"field", "a", "b"}] for graphics API, translation layer, present mode or machine (MACHINE_FIELDS of
+    the summary's `machine`, as `machine.<field>`) fields that differ between two summaries; fields missing, None or
+    'unknown' on either side are skipped."""
     ca, cb = metrics.common_block(sa), metrics.common_block(sb)
+    ma, mb = sa.get("machine") or {}, sb.get("machine") or {}
     pairs = (
         ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),
         ("api.translation_layer", ca["api"].get("translation_layer"), cb["api"].get("translation_layer")),
         ("layer_kind", (metrics.layer_kind(sa) or {}).get("value"), (metrics.layer_kind(sb) or {}).get("value")),
         ("present_mode", _dominant_present_mode(sa), _dominant_present_mode(sb)),
+        *((f"machine.{k}", ma.get(k), mb.get(k)) for k in MACHINE_FIELDS),
     )
     return [{"field": name, "a": va, "b": vb} for name, va, vb in pairs
             if va not in (None, "unknown") and vb not in (None, "unknown") and va != vb]

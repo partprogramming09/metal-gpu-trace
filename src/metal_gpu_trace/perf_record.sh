@@ -21,6 +21,8 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 if [[ $wine == attach ]]; then
+  # an empty name is found in every command line: it would attach to the newest process of the Mac
+  [[ -n ${1// /} ]] || { echo "name a pid or a word of the program's command line to attach to" >&2; exit 2; }
   pid=$1
   # a name matches the newest process whose command line holds it, such as Game.exe under Wine (never the caller: PERF_PARENT_PID)
   [[ $pid == <-> ]] || pid=$(ps -axo pid=,command= | awk -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && !/xctrace|awk|zsh|perf_record|ps -axo/ {p = $1} END {print p}')
@@ -157,8 +159,9 @@ extra=()
 for pair in ${=PERF_ENV:-}; do extra+=(--env $pair); done
 # PERF_PREFIX="/usr/sbin/taskpolicy -b" runs the program under that command (an absolute path: xctrace needs one)
 launcher=(${=PERF_PREFIX:-})
-# PERF_INSTRUMENTS="Time Profiler;Metal GPU Counters" adds Instruments to the Metal System Trace template
-for instrument in ${(s:;:)PERF_INSTRUMENTS:-}; do extra+=(--instrument $instrument); done
+# PERF_INSTRUMENTS="Time Profiler;Metal GPU Counters" adds Instruments to the Metal System Trace template, in every mode
+instruments=()
+for instrument in ${(s:;:)PERF_INSTRUMENTS:-}; do instruments+=(--instrument $instrument); done
 # with Metal validation on, the program's output (where the layers report) is kept in $name.validation.log for the summary
 validate=0 dyld=0
 for pair in ${=PERF_ENV:-}; do
@@ -176,16 +179,16 @@ zmodload zsh/datetime zsh/mathfunc
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
-    --attach $pid || true
+    $instruments --attach $pid || true
 elif [[ $wine == native ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
-    $extra --launch -- $launcher "$@" || true
+    $extra $instruments --launch -- $launcher "$@" || true
   stop_program
 else
   # the caller's overrides (a Mullion built for system32 needs d3d12,...=n) come before Wine's own
   overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
-    --env WINEPREFIX=$prefix --env WINEDEBUG=-all --env "WINEDLLOVERRIDES=$overrides" $extra \
+    --env WINEPREFIX=$prefix --env WINEDEBUG=-all --env "WINEDLLOVERRIDES=$overrides" $extra $instruments \
     --launch -- $launcher $wine/bin/wine "$@" || true
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true

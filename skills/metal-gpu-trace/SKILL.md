@@ -48,9 +48,11 @@ Fetch one with prompts/get and follow its steps: `compare-layer` (native Metal a
 ## Before trusting a number
 
 - Read the flags first: `too_short`, `noisy_environment`, `unpresented` (the window was hidden) and, in a comparison,
-  `mismatch` (different API, layer or present mode). A flagged run is recorded again before it counts.
+  `mismatch` (different API, layer, present mode or Mac). A flagged run is recorded again before it counts.
 - One run proves nothing. Repeat it, or use `perf_baseline action=record` or `perf_experiment action=ab`.
 - When `suggested_actions` is not empty, run the first one that fits before guessing.
+- Many `cpu_or_wait` hitches on a Mac short of memory: record again with `memory_faults` (`perf_record`, also with
+  `action=attach`); a hitch spent getting memory back from the compressor or swap is then `memory_wait`.
 - A recording that is refused says why and how to fix it; run `perf_setup action=doctor` again after the fix.
 
 ## Report to the user

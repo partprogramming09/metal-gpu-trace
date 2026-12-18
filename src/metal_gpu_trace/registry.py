@@ -106,6 +106,7 @@ def hints(title, destructive=None, idempotent=False, open_world=False):
             "openWorldHint": open_world}
 
 
+MEMORY_FAULTS = {"type": "boolean", "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)"}
 FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
 RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '_', '-'"},
@@ -125,6 +126,7 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run"},
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
+         "memory_faults": MEMORY_FAULTS,
          "tier": {**S, "enum": list(recording.TIERS),
                   "description": "default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier"},
          "screenshots": {"type": "array", "items": I, "maxItems": 8,
@@ -180,7 +182,8 @@ BRANCHES = {
         {"label": NAME,
          "process": {**S, "description": "pid, or a name in the program's command line such as Game.exe"},
          "seconds": {**I, "description": "recording length, default 20"},
-         "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"}},
+         "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"},
+         "memory_faults": MEMORY_FAULTS},
         ["label", "process"]), hints("Record a running program", destructive=False)),
     "perf_doctor": (preflight.tool_perf_doctor, schema({}), hints("Check the recording setup", open_world=True)),
     "project_info": (project.tool_project_info, schema({}), hints("Show the active project")),

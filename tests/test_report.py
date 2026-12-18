@@ -1433,6 +1433,45 @@ def test_summarize_from_a_real_export_fixture(tmp_path, monkeypatch=None):
     assert all(set(uuid) == {"0", "-"} for uuid in uuids), uuids  # the device's UUID is zeroed
 
 
+def test_memory_faults_from_a_real_virtual_memory_export(tmp_path):
+    """summarize() reads tests/data/mac_trace/virtual-memory.xml (40 real rows of Virtual Memory Trace, with the ref
+    and sentinel cells xctrace writes) when PERF_INSTRUMENTS asks for it; a row whose duration is empty is skipped."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+
+    def run(break_first_row):
+        def fake(trace, schemas, optional=()):
+            copied = {}
+            for schema in schemas:
+                if (source := fixture / f"{schema}.xml").is_file():
+                    dest = copied.setdefault(schema, tmp_path / source.name)
+                    tree = ET.parse(source)
+                    if schema == "virtual-memory" and break_first_row:
+                        row = tree.findall(".//row")[-1]  # the last row: no later row refers to its cells
+                        row[list(row).index(row.find("duration"))] = ET.Element("sentinel")  # xctrace's empty cell
+                    tree.write(dest, encoding="unicode")
+            return ET.parse(fixture / "toc.xml").getroot(), copied
+
+        saved, before = perf_report.toc_and_tables, os.environ.get("PERF_INSTRUMENTS")
+        perf_report.toc_and_tables = fake
+        os.environ["PERF_INSTRUMENTS"] = "Virtual Memory Trace"
+        try:
+            return perf_report.summarize(tmp_path / "drawstress.trace", "drawstress", tmp_path, tables_db=False)
+        finally:
+            perf_report.toc_and_tables = saved
+            if before is None:
+                os.environ.pop("PERF_INSTRUMENTS")
+            else:
+                os.environ["PERF_INSTRUMENTS"] = before
+
+    whole, broken = run(False), run(True)
+    assert whole["memory_faults"] == {"faults": 40, "memory_wait_ms": 0.0, "by_operation": {
+        "Page Cache Hit": {"count": 33, "ms": 0.034}, "Copy On Write": {"count": 6, "ms": 0.018},
+        "Zero Fill": {"count": 1, "ms": 0.001}}}, whole["memory_faults"]
+    assert "virtual-memory" not in whole.get("missing_tables", [])
+    assert all("memory_wait_ms" in w for w in whole["hitches"]["worst"])
+    assert broken["memory_faults"]["faults"] == 39 and broken["memory_faults"]["by_operation"]["Page Cache Hit"]["count"] == 32
+
+
 def test_summarize_processless_rows(tmp_path, monkeypatch=None):
     """summarize() routes process-less metal-gpu-intervals rows into gpu_unattributed."""
     fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
@@ -1534,3 +1573,90 @@ def test_attribute_hitches_disk_read_and_rates():
     assert low["causes"] == {"cpu_or_wait": 1} and low["worst"][0]["disk_read_mib_s"] == 1.0, low
     none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
     assert none["causes"] == {"cpu_or_wait": 1} and "disk_read_mib_s" not in none["worst"][0], none
+
+
+def test_attribute_hitches_memory_wait():
+    """attribute_hitches sums the program's memory-wait spans inside each hitch (clipped to it, summed over threads) as
+    memory_wait_ms, names memory_wait when they reach MEMORY_WAIT_SHARE of the interval, leaves less as cpu_or_wait,
+    and omits the field when no virtual-memory table was read (waits=None)."""
+    starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
+    frames, totals = list(range(len(starts))), [4.0] * len(starts)
+    for waits, cause, wait_ms in (
+        ([(20.0, 40.0), (50.0, 60.0)], "memory_wait", 20.0),  # 10 ms clipped + 10 ms = 20 ms >= 25 % of 70 ms
+        ([(40.0, 45.0), (40.0, 45.0)], "cpu_or_wait", 5.0),  # two threads waiting at once count once: 7 % of it
+        ([(30.0, 60.0), (35.0, 50.0), (55.0, 70.0)], "memory_wait", 40.0),  # overlapping spans merge into 30..70
+        ([], "cpu_or_wait", 0.0),
+    ):
+        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], waits=waits)
+        assert found["causes"] == {cause: 1} and found["worst"][0]["memory_wait_ms"] == wait_ms, (waits, found)
+    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    assert "memory_wait_ms" not in none["worst"][0], none
+
+
+def test_memory_fault_summary(tmp_path):
+    """memory_fault_summary counts the program's virtual-memory faults and their ms per operation, sums memory_wait_ms
+    over the decompress and swap operations only, returns those as (start ms, end ms) spans, and skips other processes
+    and rows without a start or duration."""
+    def cells(start, duration, op, pid=7):
+        return [f"<start>{start}</start>", f"<operation>{op}</operation>", f"<duration>{duration}</duration>",
+                f'<process fmt="Game ({pid})"><pid>{pid}</pid></process>']
+    path = xml_table(tmp_path, ("start", "operation", "duration", "process"), [
+        cells(1_000_000, 2_000_000, "Decompress Memory"),
+        cells(5_000_000, 1_000_000, "Decompress Memory from Swap"),
+        cells(6_000_000, 500_000, "File Backed Page In"),
+        cells(7_000_000, 250_000, "Zero Fill"),
+        cells(8_000_000, 9_000_000, "Decompress Memory", pid=8),  # another process
+        ["<start>9</start>", "<operation>Zero Fill</operation>", "<duration/>", '<process><pid>7</pid></process>'],
+        ["<start>9</start>", "<operation/>", "<duration>5</duration>", '<process><pid>7</pid></process>'],  # no operation
+    ])
+    summary, waits = perf_report.memory_fault_summary(perf_report.rows(path), 7)
+    assert summary == {"faults": 4, "memory_wait_ms": 3.0, "by_operation": {
+        "Decompress Memory": {"count": 1, "ms": 2.0}, "Decompress Memory from Swap": {"count": 1, "ms": 1.0},
+        "File Backed Page In": {"count": 1, "ms": 0.5}, "Zero Fill": {"count": 1, "ms": 0.25}}}, summary
+    assert waits == [(1.0, 3.0), (5.0, 6.0)], waits
+
+
+def test_virtual_memory_table_only_when_asked(tmp_path):
+    """summarize() asks for the virtual-memory table only when PERF_INSTRUMENTS names Virtual Memory Trace."""
+    asked = []
+
+    def fake(trace, schemas, optional=()):
+        asked.append(set(schemas) & set(optional))
+        raise RuntimeError("stop")
+
+    saved, saved_env = perf_report.toc_and_tables, os.environ.get("PERF_INSTRUMENTS")
+    perf_report.toc_and_tables = fake
+    try:
+        for value in ("", "Time Profiler;Virtual Memory Trace", "Time Profiler; Virtual Memory Trace "):
+            os.environ["PERF_INSTRUMENTS"] = value
+            try:
+                perf_report.summarize(tmp_path / "x.trace", "x", tmp_path)
+            except RuntimeError:
+                pass
+    finally:
+        perf_report.toc_and_tables = saved
+        if saved_env is None:
+            os.environ.pop("PERF_INSTRUMENTS", None)
+        else:
+            os.environ["PERF_INSTRUMENTS"] = saved_env
+    assert "virtual-memory" not in asked[0] and "virtual-memory" in asked[1], asked
+    assert "virtual-memory" in asked[2], asked  # a stray space around the name still asks for it
+
+
+def test_missing_virtual_memory_table_is_named_when_asked(tmp_path):
+    """A run that asked for Virtual Memory Trace but whose trace lacks the table lists virtual-memory in missing_tables
+    and has no memory_faults block; a run that did not ask does not list it."""
+    rows = [(f, f * 16_000_000, None, 7) for f in range(1, 6)]
+    saved = os.environ.get("PERF_INSTRUMENTS")
+    try:
+        os.environ["PERF_INSTRUMENTS"] = "Virtual Memory Trace"
+        asked = _summary_with_latency(tmp_path, rows)
+        os.environ["PERF_INSTRUMENTS"] = ""
+        plain = _summary_with_latency(tmp_path, rows)
+    finally:
+        if saved is None:
+            os.environ.pop("PERF_INSTRUMENTS", None)
+        else:
+            os.environ["PERF_INSTRUMENTS"] = saved
+    assert "virtual-memory" in asked["missing_tables"] and "memory_faults" not in asked, asked["missing_tables"]
+    assert "virtual-memory" not in plain["missing_tables"], plain["missing_tables"]

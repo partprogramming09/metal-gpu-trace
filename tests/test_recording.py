@@ -2320,3 +2320,108 @@ def test_finish_writes_the_load_into_the_summary(tmp_path):
     assert got["common"]["background_load"] == ["cpu", "disk"], got["common"]
     plain = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "s.json", None, None)
     assert "background_load" not in plain and plain["common"]["background_load"] == [], plain
+
+@macos_only
+def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
+    """perf_record and perf_attach with memory_faults=True add --instrument "Virtual Memory Trace" to xctrace, in the
+    attach mode too (it used to drop PERF_INSTRUMENTS); a non-boolean is refused before anything starts."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    calls = tmp_path / "calls"
+    # an xctrace that notes its arguments, one per line, and writes no trace: the run then fails, which is fine here
+    (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                                 f"[[ $2 == record ]] && print -l -- $@ >> {calls}\nexit 0\n")
+    (stubs / "xcrun").chmod(0o755)
+    program = unique_program(tmp_path, "vmfaults")
+    running = subprocess.Popen(["sleep", "30"])  # the program perf_attach finds by pid
+    saved = config.OUT, os.environ["PATH"], config.LOCK, os.environ.get("PERF_MIN_FREE_GB")
+    config.OUT, config.LOCK = out, tmp_path / "recording.lock"
+    os.environ["PATH"], os.environ["PERF_MIN_FREE_GB"] = f"{stubs}:{saved[1]}", "0"
+    try:
+        for call in (lambda: recording.tool_perf_attach("vm", str(running.pid), seconds=1, memory_faults=True),
+                     lambda: recording.tool_perf_record("vm", str(program), seconds=1, wine="native", memory_faults=True)):
+            try:
+                call()
+            except paths.ToolError:
+                pass
+        try:
+            recording.tool_perf_attach("vm", str(running.pid), seconds=1, memory_faults="yes")
+            raise AssertionError("a non-boolean memory_faults must be refused")
+        except paths.ToolError as error:
+            assert "memory_faults" in str(error), error
+    finally:
+        running.kill()
+        config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        if saved[3] is None:
+            os.environ.pop("PERF_MIN_FREE_GB", None)
+        else:
+            os.environ["PERF_MIN_FREE_GB"] = saved[3]
+    lines = calls.read_text().splitlines()
+    records = "\n".join(lines).split("xctrace\nrecord\n")[1:]
+    assert len(records) == 2, lines
+    for args, mode in zip(records, ("--attach", "--launch")):
+        args = args.splitlines()
+        assert mode in args and "Virtual Memory Trace" in args, args
+        assert args[args.index("Virtual Memory Trace") - 1] == "--instrument", args
+
+
+def test_attach_refuses_a_blank_process():
+    """perf_attach refuses an empty or blank process before anything starts: an empty name matches every command line,
+    so the script would attach to whatever process started last."""
+    from metal_gpu_trace import paths, recording
+    for process in ("", "   ", None):
+        try:
+            recording.tool_perf_attach("blank", process, seconds=1)
+            raise AssertionError(f"{process!r} must be refused")
+        except paths.ToolError as error:
+            assert "process" in str(error), error
+
+
+def test_perf_record_sh_refuses_a_blank_attach_name(tmp_path):
+    """perf_record.sh in attach mode exits 2 on an empty or blank name, before it locks or records anything."""
+    env = dict(os.environ, PERF_OUT=str(tmp_path), PERF_LOCK=str(tmp_path / "lock"))
+    for name in ("", "  "):
+        done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "blank", "1", "attach", "-", "-", name],
+                              env=env, capture_output=True, text=True, timeout=30)
+        assert done.returncode == 2 and "attach to" in done.stderr, done
+        assert not (tmp_path / "lock").exists(), list(tmp_path.iterdir())
+
+
+@posix_only("a #!/bin/sh stub stands in for memory_pressure")
+def test_hold_memory_pressure_reads_what_memory_pressure_says(tmp_path):
+    """hold_memory_pressure returns once memory_pressure is stable, and fails at once with a message that names the
+    cause when memory_pressure runs out of memory to allocate (it then idles instead of exiting)."""
+    from metal_gpu_trace import config, paths, recording
+    cases = (  # what the stub prints, then the outcome
+        ("CMD: Allocating pages to go from 77% to 40% percent free\nStable at percent free: 40\n", None),
+        ("CMD: Allocating pages to go from 77% to 25% percent free...\nRun out of allocable memory\n",
+         "could not take the Mac down to 25% free (it started at 77%)"),
+    )
+    saved = config.MEMORY_PRESSURE
+    try:
+        for i, (said, error) in enumerate(cases):
+            stub = tmp_path / f"memory_pressure{i}"
+            stub.write_text(f"#!/bin/sh\ncat <<'EOF'\n{said}EOF\nexec sleep 60\n")
+            stub.chmod(0o755)
+            config.MEMORY_PRESSURE = [str(stub)]
+            start = time.monotonic()
+            try:
+                proc = recording.hold_memory_pressure(40 if error is None else 25, 5, wait_s=30)
+            except paths.ToolError as err:
+                assert error is not None and error in str(err), (i, err)
+            else:
+                assert error is None, i
+                proc.terminate()
+                proc.wait()
+            assert time.monotonic() - start < 10, (i, "waited for the timeout instead of reading the output")
+        config.MEMORY_PRESSURE = [str(tmp_path / "missing")]
+        try:
+            recording.hold_memory_pressure(40, 5, wait_s=1)
+        except paths.ToolError as err:
+            assert "not available" in str(err), err
+        else:
+            raise AssertionError("a missing memory_pressure must be refused")
+    finally:
+        config.MEMORY_PRESSURE = saved
