@@ -167,7 +167,8 @@ def test_baseline(tmp_path):
         assert analysis.tool_perf_baseline()["baselines"][0]["name"] == "ds"
         cases = {"same": summary(59.0, 4.4, 7), "regressed_fps": summary(55.0, 4.3, 7),
                  "regressed_enc": summary(61.0, 4.3, 8), "improved": summary(65.0, 4.3, 7),
-                 "short": summary(61.0, 4.3, 7, frames=50), "old": {"gpu": {"frames": 300, "fps_estimate": 61.0}}}
+                 "short": summary(61.0, 4.3, 7, frames=50), "old": {"gpu": {"frames": 300, "fps_estimate": 61.0}},
+                 "edge": summary(58.0, 4.3, 7)}
         for name, s in cases.items():
             (tmp_path / f"{name}.json").write_text(json.dumps(s))
         assert analysis.tool_perf_check("same", "ds")["verdict"] == "same"
@@ -177,6 +178,12 @@ def test_baseline(tmp_path):
         assert [r["metric"] for r in enc["regressed"]] == ["encoders_per_frame_p50"], enc
         assert enc["comparison"]["encoders"]["encoders_per_frame_p50"]["b"] == 8
         assert analysis.tool_perf_check("improved", "ds")["verdict"] == "improved"
+        # 60, 62, 61: mean 61, sd 1, t(2) 2.920 * sqrt(4/3) = 3.372; GPU ms is equal in every run, so it has no band
+        for name, verdict, falls in (("same", "same", "inside"), ("regressed_fps", "regressed", "worse"),
+                                     ("improved", "improved", "better"), ("edge", "regressed", "inside")):
+            got = analysis.tool_perf_check(name, "ds")
+            assert got["verdict"] == verdict and got["noise"]["fps"]["falls"] == falls, (name, got)
+            assert got["noise"]["fps"]["band90"] == [57.628, 64.372] and list(got["noise"]) == ["fps"], got["noise"]
         assert "hint" in analysis.tool_perf_check("short", "ds")
         old = analysis.tool_perf_check("old", "ds")
         assert old["verdict"] == "same" and "encoders_per_frame_p50" in old["unchecked"], old
@@ -222,6 +229,7 @@ def test_check_against_a_one_run_reference_says_its_noise_is_not_measured(tmp_pa
         assert "note" not in analysis.tool_perf_check("dip", "flat"), "a same verdict needs no noise warning"
         two = analysis.tool_perf_check("dip", "two")
         assert two["verdict"] == "same" and "note" not in two, two
+        assert "noise" not in one and "noise" not in two, "a band needs 3 reference runs"
     finally:
         config.OUT, config.BASELINES = saved
 

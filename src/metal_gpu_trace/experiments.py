@@ -78,18 +78,8 @@ def drift_detected(values, higher_better):
     return all(d < 0 for d in steps) if higher_better else all(d > 0 for d in steps)
 
 
-T95 = (6.314, 2.920, 2.353, 2.132, 2.015, 1.943, 1.895, 1.860, 1.833, 1.812, 1.796, 1.782, 1.771, 1.761, 1.753,
-       1.746, 1.740, 1.734, 1.729, 1.725, 1.721, 1.717, 1.714, 1.711, 1.708, 1.706, 1.703, 1.701, 1.699, 1.697)
-T90 = (3.078, 1.886, 1.638, 1.533, 1.476, 1.440, 1.415, 1.397, 1.383, 1.372, 1.363, 1.356, 1.350, 1.345, 1.341,
-       1.337, 1.333, 1.330, 1.328, 1.325, 1.323, 1.321, 1.319, 1.318, 1.316, 1.315, 1.314, 1.313, 1.311, 1.310)
-
-
 def _is_finite(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
-
-
-def _t_crit(table, df, z):
-    return table[df - 1] if df <= len(table) else z
 
 
 def _paired_diffs(a, b):
@@ -107,7 +97,7 @@ def equivalence(a, b, bound_pct=3):
                 "equivalent": None, "reason": "too_few_rounds"}
     sd = statistics.stdev(d)
     se = sd / math.sqrt(n)
-    t = _t_crit(T95, n - 1, 1.645)
+    t = metrics.t_crit(metrics.T95, n - 1, 1.645)
     raw_mean = statistics.fmean(d)
     lo, hi = round(raw_mean - t * se, 2), round(raw_mean + t * se, 2)
     return {"bound_pct": bound_pct, "n": n, "mean_diff_pct": mean, "ci90_pct": [lo, hi],
@@ -123,7 +113,7 @@ def recommended_rounds(a, b, bound_pct=3):
     if sd == 0:
         return 2
     for m in range(3, 201):
-        if m >= ((_t_crit(T95, m - 1, 1.645) + _t_crit(T90, m - 1, 1.282)) * sd / bound_pct) ** 2:
+        if m >= ((metrics.t_crit(metrics.T95, m - 1, 1.645) + metrics.t_crit(metrics.T90, m - 1, 1.282)) * sd / bound_pct) ** 2:
             return math.ceil(m / 2)
     return None
 
