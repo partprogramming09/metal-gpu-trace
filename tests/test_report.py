@@ -1726,3 +1726,23 @@ def test_attribute_hitches_gpu_signals_and_idle_wait():
     empty = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=[])
     assert empty["worst"][0]["gpu_idle_ms"] == 70.0 and empty["worst"][0]["encoders"] == 0, empty
     assert empty["worst"][0]["short_encoder_share"] is None and empty["causes"] == {"idle_wait": 1}, empty
+
+
+def test_launched_program_names_the_program_the_shell_ran():
+    """perf_record.sh launches the program through /bin/sh, which execs it: the summary names the program and its
+    shareable arguments, as it did when xctrace launched the program itself; any other process is left as it is."""
+    from metal_gpu_trace import metrics
+    cases = [
+        ("sh", '-c exec "$@" sh /opt/x/drawstress --mtl', ("drawstress", "--mtl")),
+        ("sh", '-c exec "$@" 2>&1 sh /opt/x/drawstress', ("drawstress", "")),
+        ("sh", '-c exec "$@" sh /opt/w/bin/wine /home/a/game.exe -w 1', ("wine", "game.exe -w 1")),
+        ("sh", '-c exec "$@" sh /usr/sbin/taskpolicy -b /opt/x/prog', ("taskpolicy", "-b prog")),
+        ("sh", '-c exec "$@" sh /opt/My Game/my game --x', ("my game", "--x")),
+        ("drawstress", "--mtl", ("drawstress", "--mtl")),
+        ("sh", "-c true", ("sh", "-c true")),
+        ("zsh", '-c exec "$@" sh /opt/x/p', ("zsh", '-c exec "$@" sh p')),
+        ("game", None, ("game", "")),
+    ]
+    for name, arguments, want in cases:
+        got = metrics.launched_program(name, arguments)
+        assert got == want, (name, arguments, got)
