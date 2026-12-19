@@ -58,6 +58,12 @@ def macos_only(test):
         return test(tmp_path)
     return wrapper
 
+def slow(test):
+    """Marks a test that takes seconds (real processes, a whole-tree scan): `tests/run.py --fast` leaves it out; the full run and CI keep
+    it. functools.wraps copies the mark through the other decorators, in either order."""
+    test.slow = True
+    return test
+
 def posix_only(reason):
     """Skips a test on Windows with `reason` (a POSIX file mode, a `#!/bin/sh` stub that must run); no silent omission."""
     def mark(test):
@@ -80,6 +86,11 @@ def unique_program(directory, prefix="prog"):
     program.chmod(0o755)
     return program
 
+# how a stub xctrace hangs: a TERM (perf_record.sh stops xctrace so) ends its sleep with it, or the sleep is left
+# running for a minute after the test (tests/run.py fails a module that leaves one)
+HANG = "trap 'kill $! 2>/dev/null; exit 143' TERM\nsleep 60 &\nwait $!\n"
+
+
 def hang_stubs(tmp_path):
     """Returns (stubs directory, runs directory, program) for a recording whose xctrace starts and never finishes."""
     if sys.platform == "win32":
@@ -89,12 +100,14 @@ def hang_stubs(tmp_path):
     out.mkdir()
     xcrun = stubs / "xcrun"
     # like xctrace, it launches what follows -- as the leader of a process group of its own; --find answers
-    # `xcrun --find xctrace`, as the real one does for preflight
+    # `xcrun --find xctrace`, as the real one does for preflight; an export fails at once, as on an empty trace (were it
+    # to sleep like the recording, each of perf_report's exports would add that sleep to the test)
     xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                     "[[ $2 == export ]] && { echo 'Document Missing Template Error' >&2; exit 1 }\n"
                      "args=(\"$@\")\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n"
                      "i=${args[(i)--]}\n(( i <= $#args )) && python3 -I -c "
                      "'import os, sys; os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \"${(@)args[i+1,-1]}\" &\n"
-                     "sleep 60\n")
+                     + HANG)
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
     return stubs, out, program

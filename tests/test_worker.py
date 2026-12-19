@@ -4,7 +4,7 @@ import os
 import threading
 
 import support  # noqa: F401  (puts src/ on sys.path)
-from support import hang_stubs, wait_until  # noqa: E402
+from support import hang_stubs, wait_until, slow  # noqa: E402
 
 
 def call(i, name, arguments, replies):
@@ -23,6 +23,7 @@ def reset(worker):
     worker.CANCELLED.clear()
 
 
+@slow
 def test_read_while_recording(tmp_path):
     """A read-only tool answers while a recording is under way (xctrace started and never finishes), and the recording
     itself is still one thread: a second recording waits behind it."""

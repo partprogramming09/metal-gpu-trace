@@ -8,6 +8,7 @@ The code is Python 3.11 or newer, standard library first in `src/metal_gpu_trace
 
 ```sh
 python3 -I tests/run.py                       # the self-check, prints ok; needs nothing installed
+python3 -I tests/run.py --fast                # the same without the tests marked support.slow, for a quick loop
 python -m pytest tests                        # the same tests, plus the Windows ones on Windows
 uvx --python 3.13 --with-requirements tests/conformance/requirements.txt --with pytest pytest tests/conformance   # the official MCP SDK as a client
 sh tests/smoke_wheel.sh                       # builds, installs and starts the wheel (needs uv)

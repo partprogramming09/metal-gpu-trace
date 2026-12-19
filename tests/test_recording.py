@@ -4,11 +4,12 @@ import os
 import pathlib
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import time
 
-from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program  # also puts src/ on sys.path
+from support import ROOT, PKG, HANG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -75,14 +76,15 @@ def test_attach_by_name_never_picks_the_process_that_called_it(tmp_path):
                           capture_output=True, text=True, timeout=60)
     assert proc.stdout.splitlines()[0] == "2" and f"no running process matches {token}" in proc.stdout, proc
 
+@slow
 def test_levers(tmp_path):
     """memory_free_pct holds memory_pressure around a recording and stops it even when the recording fails;
     background sets PERF_PREFIX for perf_record.sh; out-of-range or Windows use is refused before anything starts."""
     from metal_gpu_trace import config, paths, preflight, recording, registry
     stable = tmp_path / "stable.sh"
-    stable.write_text("#!/bin/sh\necho 'Stable at percent free: 40.'\nsleep 300\n")
+    stable.write_text("#!/bin/sh\necho 'Stable at percent free: 40.'\nexec sleep 300\n")
     never = tmp_path / "never.sh"
-    never.write_text("#!/bin/sh\nsleep 300\n")
+    never.write_text("#!/bin/sh\nexec sleep 300\n")
     for script in (stable, never):
         script.chmod(0o755)
     assert recording.BACKGROUND_PREFIX.startswith("/") and recording.BACKGROUND_PREFIX.endswith(" -b"), recording.BACKGROUND_PREFIX
@@ -390,6 +392,7 @@ def test_example_traits(tmp_path):
                                    "format_coverage", "geometry", "multi_surface", "occlusion", "offscreen"}, name
         assert traits["native_encoders_per_frame"] > 0 and traits["d3d12_encoders_per_frame"] > 0, name
 
+@slow
 @macos_only
 def test_overrun(tmp_path):
     """A recording that overruns its deadline is stopped, leaves no files and no lock behind and names the likely
@@ -403,7 +406,7 @@ def test_overrun(tmp_path):
     # an xctrace that starts its .trace and never finishes
     xcrun = stubs / "xcrun"
     xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
-                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
     (out / ".tmp").mkdir()
@@ -423,6 +426,7 @@ def test_overrun(tmp_path):
         config.OUT, recording.deadline, os.environ["PATH"] = saved
     assert not list((out / ".tmp").glob("*.xml")) and [p.name for p in out.iterdir()] == [".tmp"], list(out.iterdir())
 
+@slow
 @macos_only
 def test_overrun_removes_lock_with_pid(tmp_path):
     """The server's one lock for every recordings folder (config.LOCK, given to perf_record.sh as PERF_LOCK, its folder
@@ -431,7 +435,7 @@ def test_overrun_removes_lock_with_pid(tmp_path):
     stubs, out, program = hang_stubs(tmp_path)
     (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
                                  "test -s $PERF_LOCK/pid || exit 9\n"
-                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     saved = config.OUT, recording.deadline, os.environ["PATH"], config.LOCK
     config.OUT, recording.deadline, config.LOCK = out, lambda seconds: 3, tmp_path / "cache" / "recording.lock"
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
@@ -545,6 +549,7 @@ def stop_all(program, *procs):
         proc.wait()
 
 
+@slow
 def test_kill_program_and_watchdog(tmp_path):
     """kill_program ends a process group that ignores SIGTERM, and is harmless on one that is gone; perf_record.sh
     stops its recording, frees its lock and stops the program it launched (with its child), and no other process of
@@ -638,6 +643,7 @@ def test_kill_program_checks_the_group_before_signalling(tmp_path):
         stop_all(program, bystander, other)
 
 
+@slow
 def test_recording_end_spares_a_group_whose_leader_runs_another_program(tmp_path):
     """perf_record.sh does not signal the kept group when its leader no longer runs the launched program, as when
     that number now belongs to another process."""
@@ -670,6 +676,7 @@ def test_recording_end_spares_a_group_whose_leader_runs_another_program(tmp_path
             subprocess.run(["kill", "-KILL", f"-{group}"], capture_output=True)
 
 
+@slow
 def test_cancel_stops_only_the_launched_program(tmp_path):
     """A cancelled native recording stops the program it launched and that program's child, even though they ignore
     SIGTERM, and leaves alone another process with the same name (pkill -x killed it too)."""
@@ -705,6 +712,7 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
     assert not list(out.iterdir()), list(out.iterdir())
 
 
+@slow
 def test_recording_end_stops_only_the_launched_program(tmp_path):
     """When xctrace returns, perf_record.sh stops what is left of the program it launched (its child here) and
     nothing else of that name."""
@@ -1988,6 +1996,7 @@ def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
     assert prw.daemon_info(exe) == (None, "invalid_json")
 
 
+@slow
 @posix_only("the program to wait for is a #!/bin/sh script, found through ps")
 def test_attach_waits_for_the_program(tmp_path):
     """wait_s makes perf_attach wait for a program that starts late, fails clearly when none appears, and refuses a value
@@ -2011,8 +2020,8 @@ def test_attach_waits_for_the_program(tmp_path):
     program = tmp_path / token
     program.write_text("#!/bin/sh\nsleep 30\n")
     program.chmod(0o755)
-    proc = []
-    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)])))
+    proc = []  # in a group of its own, so the finally below stops the script's sleep with it
+    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)], start_new_session=True)))
     timer.start()
     try:
         recording.wait_for_process(token, 10)  # returns once the program runs
@@ -2020,7 +2029,7 @@ def test_attach_waits_for_the_program(tmp_path):
     finally:
         timer.cancel()
         for p in proc:
-            p.kill()
+            os.killpg(p.pid, signal.SIGKILL)
             p.wait()
     cancel = threading.Event()
     cancel.set()
@@ -2178,6 +2187,7 @@ def test_background_load_check():
             assert "cpu, memory, disk" in str(error), error
 
 
+@slow
 def test_background_load_children_report_and_stop(tmp_path):
     """Each kind starts a real child; stop returns its numbers, can be called again, and leaves no child alive."""
     from metal_gpu_trace import background_load
@@ -2195,6 +2205,7 @@ def test_background_load_children_report_and_stop(tmp_path):
     assert all(not _alive(pid) for pid in pids), pids
 
 
+@slow
 @posix_only("ps reads the child's CPU time")
 def test_background_load_ends_with_the_recording_window(tmp_path):
     """Given seconds, a child stops loading when they are up, so the minutes of read-back after a recording run unloaded;
@@ -2321,6 +2332,7 @@ def test_finish_writes_the_load_into_the_summary(tmp_path):
     plain = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "s.json", None, None)
     assert "background_load" not in plain and plain["common"]["background_load"] == [], plain
 
+@slow
 @macos_only
 def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
     """perf_record and perf_attach with memory_faults=True add --instrument "Virtual Memory Trace" to xctrace, in the
@@ -2353,6 +2365,7 @@ def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
             assert "memory_faults" in str(error), error
     finally:
         running.kill()
+        running.wait()
         config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
         if saved[3] is None:
             os.environ.pop("PERF_MIN_FREE_GB", None)
@@ -2425,3 +2438,39 @@ def test_hold_memory_pressure_reads_what_memory_pressure_says(tmp_path):
             raise AssertionError("a missing memory_pressure must be refused")
     finally:
         config.MEMORY_PRESSURE = saved
+
+
+@macos_only
+def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
+    """xctrace has LaunchServices start what it launches, and LaunchServices can start another app of the same name
+    instead (a Wine wrapper bundle named after an .exe did, and the run had no GPU work): perf_record.sh launches
+    /bin/sh, which execs the program. A DYLD_ variable, which /bin/sh drops, keeps the direct launch."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    calls = tmp_path / "calls"
+    # an xctrace that notes its arguments, one per line, and writes no trace: the run then fails, which is fine here
+    (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                                 f"[[ $2 == record ]] && print -l -- $@ >> {calls}\nexit 0\n")
+    (stubs / "xcrun").chmod(0o755)
+    program = unique_program(tmp_path, "launched")
+    saved = config.OUT, os.environ["PATH"], config.LOCK, os.environ.get("PERF_MIN_FREE_GB")
+    config.OUT, config.LOCK = out, tmp_path / "recording.lock"
+    os.environ["PATH"], os.environ["PERF_MIN_FREE_GB"] = f"{stubs}:{saved[1]}", "0"
+    try:
+        for env in ("", "DYLD_INSERT_LIBRARIES=/x.dylib"):
+            try:
+                recording.tool_perf_record("ln", str(program), seconds=1, wine="native", args="-w 1", env=env)
+            except paths.ToolError:
+                pass
+    finally:
+        config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        if saved[3] is None:
+            os.environ.pop("PERF_MIN_FREE_GB", None)
+        else:
+            os.environ["PERF_MIN_FREE_GB"] = saved[3]
+    records = calls.read_text().split("xctrace\nrecord\n")[1:]
+    launched = [r.splitlines()[r.splitlines().index("--launch") + 2:] for r in records]
+    assert launched == [["/bin/sh", "-c", 'exec "$@"', "sh", str(program.resolve()), "-w", "1"],
+                        [str(program.resolve()), "-w", "1"]], launched

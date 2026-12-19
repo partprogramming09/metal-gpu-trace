@@ -2203,7 +2203,7 @@ def _incident_run(tmp_path, name="inc", hitches=None, platform=None):
                                                    {"frame": 50, "interval_ms": 90.0, "cause": "idle_wait", "gpu_ms": 10.0,
                                                     "gpu_idle_ms": 80.0, "cpu_pct": 3.0, "encoders": 4,
                                                     "short_encoder_share": 0.5, "system_pressure": "warning",
-                                                    "window_ms": [490.0, 580.0]}]}
+                                                    "window_state": "covered", "window_ms": [490.0, 580.0]}]}
     (tmp_path / f"{name}.json").write_text(json.dumps(summary))
 
 
@@ -2220,7 +2220,7 @@ def test_perf_incidents_lists_the_longest_hitches(tmp_path):
         assert (first["id"], first["frame"], first["cause"], first["confidence"]) == ("inc_001", 50, "idle_wait", "medium")
         assert first["times_median"] == 9.0 and first["baseline_median_ms"] == 10.0 and first["at_s"] == 0.58, first
         assert first["signals"] == {"gpu_ms": 10.0, "gpu_idle_ms": 80.0, "cpu_pct": 3.0, "encoders": 4,
-                                    "short_encoder_share": 0.5, "system_pressure": "warning"}, first
+                                    "short_encoder_share": 0.5, "system_pressure": "warning", "window_state": "covered"}, first
         assert [c["offset"] for c in first["context"]] == [-2, -1, 0, 1, 2], first
         assert first["context"][2] == {"offset": 0, "frame": 50, "gpu_ms": 4.0, "interval_ms": 90.0}, first
         assert first["context"][1]["gpu_ms"] == 10.0  # frame 49 ran during the hitch

@@ -6,7 +6,7 @@ import ast
 import json
 import re
 
-from support import ROOT
+from support import ROOT, slow
 
 FIRST_CHECKED = (0, 26, 0)
 MIN_IMPROVEMENTS, MAX_IMPROVEMENTS = 0, 10**9  # no limit: `lanzamientos: continuo` in CLAUDE.md (a test pins both)
@@ -276,6 +276,7 @@ def test_a_name_defined_in_an_except_branch_counts():
     assert wrong_citations("`a.py::fallback`", code) == []
 
 
+@slow
 def test_every_function_cited_by_name_in_the_docs_is_defined_in_its_file():
     sources = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8")
                for d in ("src", "tests", "windows") for p in (ROOT / d).rglob("*.py")}

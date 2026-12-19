@@ -8,7 +8,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-from support import PKG, golden, unique_program  # also puts src/ on sys.path
+from support import PKG, golden, unique_program, slow  # also puts src/ on sys.path
 from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
 from test_tabledb import use, xml_table  # noqa: E402
 
@@ -945,6 +945,7 @@ def peak_mib(path):
         tracemalloc.stop()
 
 
+@slow
 def test_rows_constant_memory(tmp_path):
     """The peak does not grow with the rows, even when every cell carries an id: 80 000 rows stay under 50 MiB
     (142 MiB before rows were freed, measured with this table) and near the peak of 20 000."""
@@ -1578,7 +1579,8 @@ def test_attribute_hitches_disk_read_and_rates():
 def test_attribute_hitches_system_pressure_and_reading(tmp_path):
     """attribute_hitches labels each hitch with the worst memory pressure level over (lo - 1000, hi + 1000] without
     changing its cause, None when no sample falls there, and omits the field with no samples; read_pressure keeps the
-    rows sysctl answered with a known level and pressure_summary shares them out."""
+    rows sysctl answered with a known level, since puts their wall clock on the .t0 clock and pressure_summary shares
+    them out."""
     from metal_gpu_trace import perf_report_frames
     starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
     frames, totals = list(range(len(starts))), [4.0] * len(starts)
@@ -1593,9 +1595,11 @@ def test_attribute_hitches_system_pressure_and_reading(tmp_path):
     none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
     assert "system_pressure" not in none["worst"][0], none
     csv_path = tmp_path / "run.pressure.csv"
-    csv_path.write_text("time_s,level\n0,1\n1,\n2,4\n3,3\nx,1\n4,1\n")
+    csv_path.write_text("unix_ms,level\n5000,1\n6000,\n7000,4\n8000,3\nx,1\n9000,1\n")
     samples = perf_report_frames.read_pressure(csv_path)
-    assert samples == [(0.0, 1), (2000.0, 4), (4000.0, 1)], samples
+    assert samples == [(5000, 1), (7000, 4), (9000, 1)], samples
+    assert perf_report_frames.since(5000, samples) == [(0, 1), (2000, 4), (4000, 1)]
+    assert perf_report_frames.since(None, samples) == []  # no .t0: nothing to match hitches against
     assert perf_report_frames.pressure_summary(samples) == {
         "samples": 3, "share": {"normal": 0.667, "warning": 0.0, "critical": 0.333}, "worst": "critical",
         "source": "sysctl kern.memorystatus_vm_pressure_level"}
@@ -1723,3 +1727,23 @@ def test_attribute_hitches_gpu_signals_and_idle_wait():
     empty = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=[])
     assert empty["worst"][0]["gpu_idle_ms"] == 70.0 and empty["worst"][0]["encoders"] == 0, empty
     assert empty["worst"][0]["short_encoder_share"] is None and empty["causes"] == {"idle_wait": 1}, empty
+
+
+def test_launched_program_names_the_program_the_shell_ran():
+    """perf_record.sh launches the program through /bin/sh, which execs it: the summary names the program and its
+    shareable arguments, as it did when xctrace launched the program itself; any other process is left as it is."""
+    from metal_gpu_trace import metrics
+    cases = [
+        ("sh", '-c exec "$@" sh /opt/x/drawstress --mtl', ("drawstress", "--mtl")),
+        ("sh", '-c exec "$@" 2>&1 sh /opt/x/drawstress', ("drawstress", "")),
+        ("sh", '-c exec "$@" sh /opt/w/bin/wine /home/a/game.exe -w 1', ("wine", "game.exe -w 1")),
+        ("sh", '-c exec "$@" sh /usr/sbin/taskpolicy -b /opt/x/prog', ("taskpolicy", "-b prog")),
+        ("sh", '-c exec "$@" sh /opt/My Game/my game --x', ("my game", "--x")),
+        ("drawstress", "--mtl", ("drawstress", "--mtl")),
+        ("sh", "-c true", ("sh", "-c true")),
+        ("zsh", '-c exec "$@" sh /opt/x/p', ("zsh", '-c exec "$@" sh p')),
+        ("game", None, ("game", "")),
+    ]
+    for name, arguments, want in cases:
+        got = metrics.launched_program(name, arguments)
+        assert got == want, (name, arguments, got)

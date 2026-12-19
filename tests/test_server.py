@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only  # also puts src/ on sys.path
+from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only, slow  # also puts src/ on sys.path
 
 
 def test_perf_panel_is_gone():
@@ -194,6 +194,7 @@ def test_no_runs_directory(tmp_path):
     assert json.loads(proc.stdout)["result"]["structuredContent"]["total"] == 0, proc.stdout
     assert not out.exists()
 
+@slow
 def test_progress_and_cancel(tmp_path):
     """A recording reports progress to a client that sent a progressToken and stops, leaving no files, when the client
     cancels it; ping is answered while it runs."""
@@ -304,6 +305,7 @@ def test_check_cli(tmp_path):
     for bad in (("nope", "ds"), ("ok", "nope"), ("ok",), ("ok", "ds", "--margin-pct", "x")):
         assert check(*bad)[0] == 2, bad
 
+@slow
 def test_http(tmp_path):
     """`--http` serves POST /mcp on 127.0.0.1 only: it refuses to start without a token, answers 401 without the
     token, 403 for a foreign Host or Origin, 405 for GET and 202 for a notification, serves tools, and a cancel
@@ -932,6 +934,7 @@ def test_http_legacy_cancel_keeps_reply(tmp_path):
         assert code == 200 and reply["result"]["isError"] and "cancelled" in reply["result"]["content"][0]["text"], reply
         assert not worker.CALLS and not worker.CANCELLED, (worker.CALLS, worker.CANCELLED)
 
+@slow
 def test_http_close_cancels(tmp_path):
     """A modern client that closes its connection cancels the call within a second or two, and the server writes
     nothing back."""
@@ -1471,7 +1474,9 @@ def test_fields_in_tools_list_and_output_schema(tmp_path):
 
 
 def test_tools_list_stays_short():
-    """tools/list is what every client reads on connect: it stays under 46 500 characters (it was 45 186)."""
+    """tools/list is what every client reads on connect, in every session. The limit is a budget, not a record: a new
+    argument or action frees its characters elsewhere, and raising the limit needs the owner's decision (shorter
+    descriptions save context but can lower the directory's description score)."""
     from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     # 45 186 characters before fields; 31 546 with it; 33 072 once trace_query took the tables-file filters (+1 526): a
@@ -1482,7 +1487,8 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 40900  # 40 852 with perf_check noise; 40 797 with screenshots_check grid_cells; 40 603 with perf_diagnose incidents and soak; 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14); 40 243 with memory_faults
+    size = len(json.dumps(tools, ensure_ascii=False))
+    assert size <= 40900, f"tools/list is {size} characters, over its budget of 40 900: free characters elsewhere"  # 40 852 with perf_check noise; 40 797 with screenshots_check grid_cells; 40 603 with perf_diagnose incidents and soak; 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14); 40 243 with memory_faults
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
