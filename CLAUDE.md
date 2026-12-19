@@ -33,6 +33,8 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
 - Every change gets a test in the matching `tests/test_*.py` and a line in `CHANGELOG.md` under the version it ships in.
 - Check with `python3 -I tests/run.py`; it must print `ok`. Lint as CI does: `uvx ruff@0.14.0 check src tests`. `python -m pytest tests` also runs the Windows tests on
   Windows.
+- `tools/list` has a budget (`test_tools_list_stays_short`): a new argument or action frees its characters elsewhere;
+  raising the limit needs the owner's decision.
 - Commits are fine without asking; never tag, push, merge or release without the owner's explicit go-ahead.
 - A pull request is for integrating a code feature or fix. A change with no code (docs, wording, config, notes) does not
   get a PR; it goes straight to `main` once the owner says push. Exception: it touches important project data (summary
