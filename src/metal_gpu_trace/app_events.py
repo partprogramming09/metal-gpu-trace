@@ -2,6 +2,8 @@
 METAL_TRACE_APP_EVENTS. read() parses it with a 1 MiB / 10 000-row cap and no symlinks; attach() puts the summary
 counts in `summary["app_events"]` and lists up to 5 matching events on each hitch in `summary["hitches"]["worst"]`."""
 import collections
+import csv
+import gzip
 import pathlib
 import re
 import shutil
@@ -18,6 +20,10 @@ MAX_HITCH_EVENTS = 5
 MAX_KINDS = 50
 HITCH_LEAD_MS = 1000  # the hitch plus the second before it: the two clocks agree to a few hundred ms
 KIND = re.compile(r"[A-Za-z0-9_.-]{1,32}")
+# the rule perf_record.sh stops a watched recording on (its grep holds a copy): this header first, then a row
+# `<digits>,watchdog`; the summary reads the file by the same rule, so it reports every stop the script made
+WATCH_HEADER = re.compile(r"\s*unix_ms\s*,\s*kind\s*(,\s*label\s*)?")
+WATCH_ROW = re.compile(r"\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*watchdog\s*(?:,(.*))?", re.S)
 
 
 def path_for(bases=None):
@@ -125,3 +131,31 @@ def attach(summary, parsed):
                     break
         if matched:
             hitch["events"] = matched
+
+
+def watch(path, t0, frames_csv):
+    """Returns the `watch` block of a watched recording: `triggered` when the events file at `path` has the row that
+    stopped it (WATCH_HEADER, then the first WATCH_ROW, read past MAX_EVENTS as the script's grep does), with that
+    row's `label`, and `at_s` from the start when the row is at or after it; `kept_s`, how many seconds of frames the
+    ring buffer kept (from the run's frames.csv.gz)."""
+    block = {"triggered": False}
+    try:
+        if path and not path.is_symlink() and path.is_file():
+            with open(path, encoding="utf-8-sig", errors="replace", newline="") as handle:
+                if WATCH_HEADER.fullmatch(handle.readline().rstrip("\r\n")):
+                    row = next(filter(None, (WATCH_ROW.fullmatch(line.rstrip("\r\n")) for line in handle)), None)
+                    if row:
+                        ms = float(row[1])
+                        block.update(triggered=True, label=clean_label(row[2] or ""))
+                        if t0 is not None and ms >= t0:
+                            block["at_s"] = round((ms - t0) / 1000, 3)
+    except OSError:
+        pass
+    try:
+        with gzip.open(frames_csv, "rt", encoding="utf-8") as handle:
+            starts = [float(row["start_ms"]) for row in csv.DictReader(handle)]
+    except (OSError, ValueError, KeyError, EOFError):
+        starts = []
+    if starts:
+        block["kept_s"] = round((max(starts) - min(starts)) / 1000, 3)
+    return block

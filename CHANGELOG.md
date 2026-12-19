@@ -7,6 +7,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Added
 
+- ✨ `perf_record` takes `watch=true` (macOS): it records for up to `seconds` with xctrace's ring buffer and stops 1 s after the program writes a `watchdog` row (after the file's `unix_ms,kind,label` header) to its `METAL_TRACE_APP_EVENTS` file, so a rare bug is caught with the frames just before it instead of hours of trace. The summary gets `watch` (`triggered`, `label`, `at_s`, `kept_s`). Metal frames keep about 5 s however long the window: 4.9 s and 5.0 s with 30 s and 60 s windows in a probe, and 6.5 s and 6.0 s in two drawstress runs stopped by a row at 40 s. The disk check counts the 30 s window, not the wait. `label` and attach's `seconds` now share perf_record's descriptions, which pays for the argument in the `tools/list` budget.
 - ✨ `perf_baseline` takes `action=delete` with `name`: it removes that reference and keeps its runs, which `perf_runs_delete` refuses to remove while a reference uses them. Until now the only way was to edit `baselines.json` by hand. When the actions of a tool share an argument with the same meaning, `tools/list` now says it once for all of them, which pays for the new action.
 
 ## 0.42.0 — 2026-12-19

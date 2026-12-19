@@ -94,3 +94,40 @@ def test_app_events_kinds_keep_only_the_most_common():
     kinds = summary["app_events"]["kinds"]
     assert len(kinds) == app_events.MAX_KINDS and kinds["load"] == 3
     assert summary["app_events"]["count"] == 203
+
+
+def test_watch_block_names_the_first_watchdog_row_and_the_frames_kept(tmp_path):
+    """A watched recording's `watch` block reads the events file by the rule perf_record.sh stops on: the header
+    `unix_ms,kind[,label]`, then the first row `<digits>,watchdog`, past read()'s 10 000-row cap; `at_s` only when that
+    row is at or after the start. `kept_s` is the span of the frames the trace kept, left out when they are unreadable."""
+    import gzip
+    from metal_gpu_trace import app_events
+    frames = tmp_path / "run.frames.csv.gz"
+    with gzip.open(frames, "wt") as handle:
+        handle.write("frame,start_ms,gpu_ms_total\n2,38193.0,5.0\n3,40000.5,5.0\n984,43082.0,0.7\n")
+    t0 = 1_797_000_000_000
+    head = "unix_ms,kind,label\n"
+    cases = [
+        (head + f"{t0 + 40_000},watchdog,boom\n{t0 + 41_000},watchdog,again\n",
+         {"triggered": True, "label": "boom", "at_s": 40.0}),
+        ("\ufeff unix_ms , kind\r\n" + f" {t0 + 1_500} , watchdog \r\n", {"triggered": True, "label": "", "at_s": 1.5}),
+        (head + f"{t0 + 1},watchdog,/Users/x/crash.log\n", {"triggered": True, "label": "crash.log", "at_s": 0.001}),
+        (head + "1734600000,watchdog,seconds\n", {"triggered": True, "label": "seconds"}),  # stops the run too
+        (head + "".join(f"{t0 + i},load,x\n" for i in range(10_001)) + f"{t0 + 20_000},watchdog,late\n",
+         {"triggered": True, "label": "late", "at_s": 20.0}),
+        (head + f"{t0 + 1},watchdogs,x\n{t0 + 2},load,y\n1.7e12,watchdog,z\n1.2.3,watchdog,z\n", {"triggered": False}),
+        (f"{t0 + 1},watchdog,no header\n", {"triggered": False}),
+        (f"unix_ms,kind,message\n{t0 + 1},watchdog,x\n", {"triggered": False}),
+        ("", {"triggered": False}),
+    ]
+    events = tmp_path / "events.csv"
+    for text, expected in cases:
+        events.write_text(text, encoding="utf-8")
+        assert app_events.watch(events, t0, frames) == {**expected, "kept_s": 4.889}, (text[:80], expected)
+    link = tmp_path / "link.csv"
+    link.symlink_to(events)
+    events.write_text(head + f"{t0},watchdog,x\n")
+    assert app_events.watch(link, t0, frames) == {"triggered": False, "kept_s": 4.889}
+    assert app_events.watch(None, None, tmp_path / "missing.csv.gz") == {"triggered": False}
+    (tmp_path / "bad.csv.gz").write_bytes(b"not gzip")
+    assert app_events.watch(tmp_path / "missing.csv", t0, tmp_path / "bad.csv.gz") == {"triggered": False}

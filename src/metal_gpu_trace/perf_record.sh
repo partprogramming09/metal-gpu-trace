@@ -35,8 +35,11 @@ out=${PERF_OUT:-${here:h:h:h}/logs/perf}
 mkdir -p $out
 tmp=${TMPDIR:-/tmp}
 
-# Instruments' temporary files peak at about 0.8 GB per recorded second (48 GB measured for 60 s of Wine D3D12)
-need=$(( ${PERF_MIN_FREE_GB:-2 + (seconds * 8 + 9) / 10} ))
+# Instruments' temporary files peak at about 0.8 GB per recorded second (48 GB measured for 60 s of Wine D3D12); a
+# watched recording keeps only its window of PERF_WATCH_S seconds
+kept=$seconds
+[[ -n ${PERF_WATCH:-} && ${PERF_WATCH_S:-} == <1-> ]] && (( PERF_WATCH_S < seconds )) && kept=$PERF_WATCH_S
+need=$(( ${PERF_MIN_FREE_GB:-2 + (kept * 8 + 9) / 10} ))
 for dir in $tmp $out; do
   free=$(( $(df -k $dir | awk 'NR == 2 {print $4}') / 1048576 ))
   (( free >= need )) || { echo "not enough free disk on $dir: $free GB free, $need GB needed (PERF_MIN_FREE_GB overrides)" >&2; exit 4; }
@@ -196,18 +199,37 @@ fi
 if (( ! dyld )) && [[ $wine != attach && ${launcher[1]:-} != /bin/sh ]]; then
   launcher=(/bin/sh -c 'exec "$@"' sh $launcher)
 fi
+# PERF_WATCH names the program's events file (METAL_TRACE_APP_EVENTS): xctrace keeps only its last PERF_WATCH_S
+# seconds (a ring buffer; Metal frames keep about 5 s of it), and the first `watchdog` row stops it 1 s later, so the
+# trace ends on the frames around what the program reported. SIGINT is how xctrace saves a recording cut short.
+xctrace_record() {
+  if [[ -z ${PERF_WATCH:-} ]]; then xcrun xctrace record "$@"; return; fi
+  xcrun xctrace record --window ${PERF_WATCH_S:-30}s "$@" &
+  local recorder=$!
+  while kill -0 $recorder 2>/dev/null; do
+    # app_events.WATCH_HEADER and WATCH_ROW: the summary reads the file by this same rule
+    if [[ -f $PERF_WATCH ]] && head -n 1 $PERF_WATCH | grep -Eq $'^(\xef\xbb\xbf)?[[:space:]]*unix_ms[[:space:]]*,[[:space:]]*kind[[:space:]]*(,[[:space:]]*label[[:space:]]*)?$' &&
+      grep -Eq '^[[:space:]]*[0-9]+([.][0-9]+)?[[:space:]]*,[[:space:]]*watchdog[[:space:]]*(,|$)' $PERF_WATCH 2>/dev/null; then
+      sleep 1
+      kill -INT $recorder 2>/dev/null
+      break
+    fi
+    sleep 0.5
+  done
+  wait $recorder
+}
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
-  xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
+  xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $instruments --attach $pid || true
 elif [[ $wine == native ]]; then
-  xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
+  xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $extra $instruments --launch -- $launcher "$@" || true
   stop_program
 else
   # the caller's overrides (a Mullion built for system32 needs d3d12,...=n) come before Wine's own
   overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
-  xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
+  xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     --env WINEPREFIX=$prefix --env WINEDEBUG=-all --env "WINEDLLOVERRIDES=$overrides" $extra $instruments \
     --launch -- $launcher $wine/bin/wine "$@" || true
   # the program outlives the recording; stop what is left of its Wine

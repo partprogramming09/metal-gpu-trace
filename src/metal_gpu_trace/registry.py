@@ -112,7 +112,8 @@ def hints(title, destructive=None, idempotent=False, open_world=False):
 MEMORY_FAULTS = {"type": "boolean", "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)"}
 FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
-RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '_', '-'"},
+NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
+RECORD_PROPS = {"label": NAME,
          "program": {**S, "description": "path of the .exe, or of the macOS binary with wine=native"},
          "seconds": {**I, "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
@@ -130,6 +131,7 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
          "memory_faults": MEMORY_FAULTS,
+         "watch": {"type": "boolean", "description": "macOS: wait up to seconds, keep the last ~5 s of frames, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS"},
          "tier": {**S, "enum": list(recording.TIERS),
                   "description": "default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier"},
          "screenshots": {"type": "array", "items": I, "maxItems": 8,
@@ -140,11 +142,10 @@ RECORD_PROPS = {"label": {**S, "description": "run name: letters, digits, '.', '
 
 # the experiment tools take perf_record's arguments: the full text is in perf_record, so each one says where it is
 SAME = {k: {**{t: v[t] for t in ("type", "enum", "items", "maxItems") if t in v}, "description": "as in perf_record"}
-        for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots")}
+        for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots", "watch")}
 
 SKIP = "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them"
 COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0-600, default 0; 60 on a laptop"}
-NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 
 BRANCHES = {
     "perf_record": (recording.tool_perf_record, schema(RECORD_PROPS, ["label"]), hints("Record a program", destructive=True)),
@@ -186,7 +187,7 @@ BRANCHES = {
     "perf_attach": (recording.tool_perf_attach, schema(
         {"label": NAME,
          "process": {**S, "description": "pid, or a name in the program's command line such as Game.exe"},
-         "seconds": {**I, "description": "recording length, default 20"},
+         "seconds": RECORD_PROPS["seconds"],
          "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"},
          "memory_faults": MEMORY_FAULTS},
         ["label", "process"]), hints("Record a running program", destructive=False)),
@@ -346,8 +347,8 @@ MERGED = {
             "setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. "
             "action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier "
             "light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native "
-            "program it launched; refused before it starts when program and workload are both missing, a Wine run has "
-            "no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The "
+            "program it launched; refused before it starts when program and workload are missing, or the Wine, label, "
+            "disk, lock or screen is not ready. The "
             ".trace is kept only with tier deep or KEEP_TRACE=1. "
             "action=attach: records an already-running process, by pid or name, for seconds (default 20) without "
             "stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the "

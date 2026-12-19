@@ -2474,3 +2474,71 @@ def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
     launched = [r.splitlines()[r.splitlines().index("--launch") + 2:] for r in records]
     assert launched == [["/bin/sh", "-c", 'exec "$@"', "sh", str(program.resolve()), "-w", "1"],
                         [str(program.resolve()), "-w", "1"]], launched
+
+
+@slow
+@macos_only
+def test_watch_keeps_a_window_and_stops_on_the_programs_watchdog_row(tmp_path):
+    """watch=true records with xctrace's ring buffer (--window 30s) and, once the program writes a `watchdog` row to
+    METAL_TRACE_APP_EVENTS, stops xctrace with SIGINT about 1 s later instead of waiting out `seconds`; the disk guard
+    counts the window, not the 600 s wait. Without watch, no window and no early stop."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    calls = tmp_path / "calls"
+    # an xctrace that notes its arguments, starts what follows --launch -- with the --env pairs, and records until
+    # SIGINT (a watched run) or its --time-limit; Python, because a shell's background job cannot trap SIGINT
+    (stubs / "xcrun").write_text(f"""#!{sys.executable}
+import os, signal, subprocess, sys
+args = sys.argv[1:]
+if args[0] == "--find":
+    print(sys.argv[0]); sys.exit(0)
+log = open({str(calls)!r}, "a")
+log.write(" ".join(args) + "\\n"); log.flush()
+env = dict(os.environ, **dict(args[i + 1].split("=", 1) for i, a in enumerate(args) if a == "--env"))
+child = subprocess.Popen(args[args.index("--launch") + 2:], env=env)
+def stop(*_):
+    log.write("SIGINT\\n"); log.flush(); child.kill(); sys.exit(0)
+signal.signal(signal.SIGINT, stop)
+try:
+    child.wait(timeout=int(args[args.index("--time-limit") + 1].rstrip("s")))
+except subprocess.TimeoutExpired:
+    child.kill()
+""")
+    (stubs / "xcrun").chmod(0o755)
+    program = unique_program(tmp_path, "watched")
+    program.write_text('#!/bin/sh\nprintf "unix_ms,kind,label\\n" >> "$METAL_TRACE_APP_EVENTS"\nsleep 1\n'
+                       'echo "$(date +%s)000,watchdog,boom" >> "$METAL_TRACE_APP_EVENTS"\nexec sleep 15\n')
+    # the summary reads no row from a file without its header, so neither may the stop
+    headless = unique_program(tmp_path, "headless")
+    headless.write_text('#!/bin/sh\necho "$(date +%s)000,watchdog,boom" >> "$METAL_TRACE_APP_EVENTS"\nexec sleep 15\n')
+    headless.chmod(0o755)
+    saved = config.OUT, os.environ["PATH"], config.LOCK, os.environ.get("PERF_MIN_FREE_GB")
+    config.OUT, config.LOCK = out, tmp_path / "recording.lock"
+    os.environ["PATH"] = f"{stubs}:{saved[1]}"
+    os.environ.pop("PERF_MIN_FREE_GB", None)
+    took = {}
+    try:
+        for name, run, seconds, watch in (("watch", program, 600, True), ("plain", program, 3, False),
+                                          ("headless", headless, 3, True)):
+            started = time.monotonic()
+            try:
+                recording.tool_perf_record("wd", str(run), seconds=seconds, wine="native", watch=watch)
+            except paths.ToolError:
+                pass  # the stub writes no trace
+            took[name] = time.monotonic() - started
+    finally:
+        config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        if saved[3] is not None:
+            os.environ["PERF_MIN_FREE_GB"] = saved[3]
+    lines = calls.read_text().splitlines()
+    assert lines[0].startswith("xctrace record --window 30s ") and lines[1] == "SIGINT", lines
+    assert "--window" not in lines[2] and lines[3].startswith("xctrace record --window 30s ") and len(lines) == 4, lines
+    assert took["watch"] < 15, f"the watchdog row stopped the run after {took['watch']:.1f} s"
+    for bad in ("yes", 1):
+        try:
+            recording.tool_perf_record("wd", str(program), wine="native", watch=bad)
+            raise AssertionError(bad)
+        except paths.ToolError as error:
+            assert "true or false" in str(error)
