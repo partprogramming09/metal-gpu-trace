@@ -139,6 +139,8 @@ Version 0.42.0 says, for each macOS recording, how hard the whole Mac was presse
 - ✨ **Noise band.** `perf_check` (`action=baseline`) with 3 or more reference runs gives the 90 % band one more equal run would fall in, and where this run falls; the verdict does not change. Proof: [noise band](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#noise-band)
 - ✨ **Memory pressure.** A macOS recording samples the Mac's memory pressure level once per second; the summary gives the share at each level and each hitch the worst level around it. Proof: [memory pressure](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#memory-pressure)
 - ✨ **Window visibility.** A macOS recording samples whether the program's window was on screen, covered or off screen; the summary and each hitch say so, to tell a hidden window from a hang. Proof: [window visibility](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#window-visibility)
+- 🐛 **Sampler clock.** The once-per-second samples of a macOS recording (resident memory, GPU memory, disk) carry the second they were taken, no longer a tick count that fell behind when a tick was slow.
+- 🐛 **Program started by path.** On macOS, `perf_record` starts the program itself, not an app macOS finds under the same name (such as a Wine wrapper named after an `.exe`), which made a recording fail with `the program did no GPU work`.
 
 ## For developers
 
