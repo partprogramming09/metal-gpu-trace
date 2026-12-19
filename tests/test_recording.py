@@ -4,6 +4,7 @@ import os
 import pathlib
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -2019,8 +2020,8 @@ def test_attach_waits_for_the_program(tmp_path):
     program = tmp_path / token
     program.write_text("#!/bin/sh\nsleep 30\n")
     program.chmod(0o755)
-    proc = []
-    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)])))
+    proc = []  # in a group of its own, so the finally below stops the script's sleep with it
+    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)], start_new_session=True)))
     timer.start()
     try:
         recording.wait_for_process(token, 10)  # returns once the program runs
@@ -2028,7 +2029,7 @@ def test_attach_waits_for_the_program(tmp_path):
     finally:
         timer.cancel()
         for p in proc:
-            p.kill()
+            os.killpg(p.pid, signal.SIGKILL)
             p.wait()
     cancel = threading.Event()
     cancel.set()
@@ -2364,6 +2365,7 @@ def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
             assert "memory_faults" in str(error), error
     finally:
         running.kill()
+        running.wait()
         config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
         if saved[3] is None:
             os.environ.pop("PERF_MIN_FREE_GB", None)

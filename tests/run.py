@@ -4,17 +4,73 @@
 whole suite before a commit, as CI does.
 
 Each module runs its tests in source order; a test that takes tmp_path gets a fresh temporary directory. The first
-failure stops the run with its traceback and a non-zero exit. test_perf_record_windows.py is left out: it needs
-pytest and Windows."""
+failure stops the run with its traceback and a non-zero exit, and so does a module that leaves a process it started
+running (not on Windows). test_perf_record_windows.py is left out: it needs pytest and Windows."""
 import importlib
 import inspect
+import os
 import pathlib
+import secrets
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 SKIP = {"test_perf_record_windows"}
+MARK = "METAL_GPU_TRACE_TEST_RUN"
+LEFTOVER_WAIT_S = 3.0
+
+
+def leftovers():
+    """Returns "pid command" for each process this run started that is still alive: one in the run's process group (an
+    orphan keeps it), or one whose environment carries the run's MARK (a program that started a session of its own;
+    macOS hides the environment of its system binaries, which the group still catches)."""
+    if sys.platform == "win32":
+        return []
+    mark, me, found = os.environ.get(MARK), os.getpid(), {}
+    ps = subprocess.Popen(["ps", "-axww", "-o", "pid=,pgid=,command="], stdout=subprocess.PIPE, text=True)
+    for line in ps.communicate()[0].splitlines():
+        pid, pgid, *command = line.split(None, 2)
+        if int(pgid) == os.getpgrp() and int(pid) not in (me, ps.pid):
+            found[int(pid)] = " ".join(command)
+    if mark:
+        pids = set()
+        if sys.platform == "darwin":
+            env = subprocess.Popen(["ps", "-axEww", "-o", "pid=,command="], stdout=subprocess.PIPE, text=True)
+            pids = {int(line.split(None, 1)[0]) for line in env.communicate()[0].splitlines() if f"{MARK}={mark}" in line}
+            pids.discard(env.pid)
+        else:
+            for proc in pathlib.Path("/proc").glob("[0-9]*"):
+                try:
+                    if f"{MARK}={mark}".encode() in (proc / "environ").read_bytes().split(b"\0"):
+                        pids.add(int(proc.name))
+                except OSError:
+                    continue
+        pids -= {me, ps.pid}
+        if pids:
+            names = subprocess.run(["ps", "-o", "pid=,command=", "-p", ",".join(map(str, pids))], capture_output=True,
+                                   text=True).stdout.splitlines()
+            for name in names:
+                pid, *command = name.split(None, 1)
+                found[int(pid)] = " ".join(command)
+    return [f"{pid} {command}" for pid, command in sorted(found.items())]
+
+
+def check_leftovers(module):
+    """Exits naming `module` when it left processes running after LEFTOVER_WAIT_S; kills them first."""
+    end = time.monotonic() + LEFTOVER_WAIT_S
+    while (left := leftovers()) and time.monotonic() < end:
+        time.sleep(0.2)
+    if left:
+        for line in left:
+            try:
+                os.kill(int(line.split()[0]), signal.SIGKILL)
+            except OSError:
+                pass
+        sys.exit(f"{module} left processes running (killed now):\n  " + "\n  ".join(left))
 
 
 def tests_of(module):
@@ -50,6 +106,9 @@ def main(args):
         sys.exit(f"unknown option {unknown[0]}; usage: python3 -I tests/run.py [--fast] [module ...]")
     fast = "--fast" in args
     names = [a for a in args if a != "--fast"]
+    os.environ.setdefault(MARK, secrets.token_hex(8))
+    if sys.platform != "win32" and os.getpgrp() != os.getpid() and not sys.stdin.isatty():
+        os.setpgrp()  # a group of its own, so a process left in it is this run's; a terminal's job control already does it
     sys.path.insert(0, str(HERE))
     import support  # noqa: F401  (puts src/ on sys.path)
     names = names or sorted(p.stem for p in HERE.glob("test_*.py") if p.stem not in SKIP)
@@ -59,6 +118,7 @@ def main(args):
         left_out += skipped
         for test in tests:
             count += run(test)
+        check_leftovers(name)
     print(f"{count} tests ok" + (f", {left_out} slow ones left out (--fast)" if fast else ""))
     print("ok")
 
