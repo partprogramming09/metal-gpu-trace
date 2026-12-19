@@ -5,8 +5,8 @@ import stat
 
 # what may go, lightest loss first: the raw .trace, then an exported Chrome trace (perf_export_trace rebuilds it from the
 # per-frame table), then the tables file (only trace_query reads it), then the per-frame and memory tables (perf_compare
-# with skip_s and perf_export_trace need them); summaries (.json), baselines.json, panel.json and the .rss.csv / .agx.csv
-# samplers are never removed
+# with skip_s and perf_export_trace need them); summaries (.json), baselines.json, panel.json and the .rss.csv,
+# .agx.csv and .pressure.csv samplers are never removed
 TRACE, CHROME, TABLES_DB, TABLE = 0, 1, 2, 3
 CURRENT_TRACE = 4  # the run just recorded keeps its .trace until nothing else is left to remove
 TABLES_DB_SUFFIX = ".tables.sqlite"
@@ -14,8 +14,8 @@ TABLE_SUFFIXES = (".frames.csv", ".frames.csv.gz", ".metal_memory.csv", ".metal_
 # every file a recorder writes for a run named R is R + one of these (perf_runs_delete removes exactly these; the .tmp
 # folder and the files of no run are not here)
 RUN_SUFFIXES = (".json", ".trace", ".chrome-trace", TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part", *TABLE_SUFFIXES,
-                ".rss.csv", ".agx.csv", ".disk.csv", ".t0", ".presentmon.csv", ".presentmon.err", ".drawstress.log",
-                ".validation.log", ".shots")
+                ".rss.csv", ".agx.csv", ".disk.csv", ".pressure.csv", ".t0", ".presentmon.csv", ".presentmon.err",
+                ".drawstress.log", ".validation.log", ".shots")
 
 
 def size_of(path):

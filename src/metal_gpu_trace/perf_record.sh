@@ -140,6 +140,8 @@ agx_sample() {
 (
   echo "time_s,rss_kib" > $out/$name.rss.csv
   echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
+  # the system's memory pressure level: 1 normal, 2 warning, 4 critical
+  echo "time_s,level" > $out/$name.pressure.csv
   for ((t = 0; t <= seconds + 5; t++)); do
     if [[ $wine == attach ]]; then
       rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
@@ -148,6 +150,7 @@ agx_sample() {
     fi
     echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
+    echo "$t,$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
     sleep 1
   done
 ) &

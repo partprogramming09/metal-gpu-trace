@@ -708,6 +708,10 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                              if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
             disk_rates = disk_io.rates(disk_rows)
             summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
+        pressure_csv = trace.with_suffix(".pressure.csv")
+        pressure = perf_report_frames.read_pressure(pressure_csv)
+        if pressure_csv.is_file():
+            summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
         activity = agx_summary(trace.with_suffix(".agx.csv"))
         if activity:
             summary["gpu_activity"] = activity
@@ -793,7 +797,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "thermal_state_share" in summary and "throttling_analysis" in pacing:
             pacing["throttling_analysis"]["thermal_throttling_detected"] = bool(thermal)
         summary["gpu"].update(pacing)
-        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, waits=waits,
+        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, waits=waits,
                                            spans=spans)
         if counter_series and counter_series["bins"]:
             attach_limiters(summary["hitches"]["worst"], counter_series)

@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ macOS recordings sample the whole Mac's memory pressure level (`sysctl kern.memorystatus_vm_pressure_level`) once per second into `<run>.pressure.csv`. The summary gets `system_memory_pressure` (share of samples at `normal`, `warning` and `critical`, and the worst), and each hitch `system_pressure`, the worst level around it. A label only: no hitch changes cause, and runs recorded before have neither key.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
