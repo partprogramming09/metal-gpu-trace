@@ -8,7 +8,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-from support import PKG, golden, unique_program  # also puts src/ on sys.path
+from support import PKG, golden, unique_program, slow  # also puts src/ on sys.path
 from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
 from test_tabledb import use, xml_table  # noqa: E402
 
@@ -945,6 +945,7 @@ def peak_mib(path):
         tracemalloc.stop()
 
 
+@slow
 def test_rows_constant_memory(tmp_path):
     """The peak does not grow with the rows, even when every cell carries an id: 80 000 rows stay under 50 MiB
     (142 MiB before rows were freed, measured with this table) and near the peak of 20 000."""

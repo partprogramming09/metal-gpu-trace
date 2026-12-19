@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from support import PKG, hang_stubs, pids_named, stubborn_program, wait_until
+from support import PKG, hang_stubs, pids_named, stubborn_program, wait_until, slow
 
 
 def temp_lock(tmp_path, owner):
@@ -35,6 +35,7 @@ def test_a_huge_group_number_in_the_lock_is_not_a_group(tmp_path):
         recording.config.LOCK = saved
 
 
+@slow
 def test_a_child_that_detaches_is_out_of_reach_by_design(tmp_path):
     """Documented limit: a program that forks a child into its own session (setsid) gives it a new group, which the
     stop does not follow; the launched program itself still dies. (The attacker's test asked for the child too;
@@ -63,6 +64,7 @@ def test_a_child_that_detaches_is_out_of_reach_by_design(tmp_path):
             leader.wait()
 
 
+@slow
 def test_the_script_does_not_stop_a_group_another_process_owns(tmp_path):
     """Only the program the recording launched may die: when the lock names another, live process group (anything can
     write that file), that group must survive the end of the recording."""
@@ -90,6 +92,7 @@ def test_the_script_does_not_stop_a_group_another_process_owns(tmp_path):
                 proc.wait()
 
 
+@slow
 def test_the_script_does_not_signal_its_own_group(tmp_path):
     """The script is never the program: a lock that names the script's own group must not end the script (its TERM
     trap exits 143), whatever runs before the stop."""

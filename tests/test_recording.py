@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program  # also puts src/ on sys.path
+from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -75,14 +75,15 @@ def test_attach_by_name_never_picks_the_process_that_called_it(tmp_path):
                           capture_output=True, text=True, timeout=60)
     assert proc.stdout.splitlines()[0] == "2" and f"no running process matches {token}" in proc.stdout, proc
 
+@slow
 def test_levers(tmp_path):
     """memory_free_pct holds memory_pressure around a recording and stops it even when the recording fails;
     background sets PERF_PREFIX for perf_record.sh; out-of-range or Windows use is refused before anything starts."""
     from metal_gpu_trace import config, paths, preflight, recording, registry
     stable = tmp_path / "stable.sh"
-    stable.write_text("#!/bin/sh\necho 'Stable at percent free: 40.'\nsleep 300\n")
+    stable.write_text("#!/bin/sh\necho 'Stable at percent free: 40.'\nexec sleep 300\n")
     never = tmp_path / "never.sh"
-    never.write_text("#!/bin/sh\nsleep 300\n")
+    never.write_text("#!/bin/sh\nexec sleep 300\n")
     for script in (stable, never):
         script.chmod(0o755)
     assert recording.BACKGROUND_PREFIX.startswith("/") and recording.BACKGROUND_PREFIX.endswith(" -b"), recording.BACKGROUND_PREFIX
@@ -390,6 +391,7 @@ def test_example_traits(tmp_path):
                                    "format_coverage", "geometry", "multi_surface", "occlusion", "offscreen"}, name
         assert traits["native_encoders_per_frame"] > 0 and traits["d3d12_encoders_per_frame"] > 0, name
 
+@slow
 @macos_only
 def test_overrun(tmp_path):
     """A recording that overruns its deadline is stopped, leaves no files and no lock behind and names the likely
@@ -423,6 +425,7 @@ def test_overrun(tmp_path):
         config.OUT, recording.deadline, os.environ["PATH"] = saved
     assert not list((out / ".tmp").glob("*.xml")) and [p.name for p in out.iterdir()] == [".tmp"], list(out.iterdir())
 
+@slow
 @macos_only
 def test_overrun_removes_lock_with_pid(tmp_path):
     """The server's one lock for every recordings folder (config.LOCK, given to perf_record.sh as PERF_LOCK, its folder
@@ -545,6 +548,7 @@ def stop_all(program, *procs):
         proc.wait()
 
 
+@slow
 def test_kill_program_and_watchdog(tmp_path):
     """kill_program ends a process group that ignores SIGTERM, and is harmless on one that is gone; perf_record.sh
     stops its recording, frees its lock and stops the program it launched (with its child), and no other process of
@@ -638,6 +642,7 @@ def test_kill_program_checks_the_group_before_signalling(tmp_path):
         stop_all(program, bystander, other)
 
 
+@slow
 def test_recording_end_spares_a_group_whose_leader_runs_another_program(tmp_path):
     """perf_record.sh does not signal the kept group when its leader no longer runs the launched program, as when
     that number now belongs to another process."""
@@ -670,6 +675,7 @@ def test_recording_end_spares_a_group_whose_leader_runs_another_program(tmp_path
             subprocess.run(["kill", "-KILL", f"-{group}"], capture_output=True)
 
 
+@slow
 def test_cancel_stops_only_the_launched_program(tmp_path):
     """A cancelled native recording stops the program it launched and that program's child, even though they ignore
     SIGTERM, and leaves alone another process with the same name (pkill -x killed it too)."""
@@ -705,6 +711,7 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
     assert not list(out.iterdir()), list(out.iterdir())
 
 
+@slow
 def test_recording_end_stops_only_the_launched_program(tmp_path):
     """When xctrace returns, perf_record.sh stops what is left of the program it launched (its child here) and
     nothing else of that name."""
@@ -1988,6 +1995,7 @@ def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
     assert prw.daemon_info(exe) == (None, "invalid_json")
 
 
+@slow
 @posix_only("the program to wait for is a #!/bin/sh script, found through ps")
 def test_attach_waits_for_the_program(tmp_path):
     """wait_s makes perf_attach wait for a program that starts late, fails clearly when none appears, and refuses a value
@@ -2178,6 +2186,7 @@ def test_background_load_check():
             assert "cpu, memory, disk" in str(error), error
 
 
+@slow
 def test_background_load_children_report_and_stop(tmp_path):
     """Each kind starts a real child; stop returns its numbers, can be called again, and leaves no child alive."""
     from metal_gpu_trace import background_load
@@ -2195,6 +2204,7 @@ def test_background_load_children_report_and_stop(tmp_path):
     assert all(not _alive(pid) for pid in pids), pids
 
 
+@slow
 @posix_only("ps reads the child's CPU time")
 def test_background_load_ends_with_the_recording_window(tmp_path):
     """Given seconds, a child stops loading when they are up, so the minutes of read-back after a recording run unloaded;
@@ -2321,6 +2331,7 @@ def test_finish_writes_the_load_into_the_summary(tmp_path):
     plain = recording.finish({"gpu": {"frames": 100}, "common": {}}, tmp_path / "s.json", None, None)
     assert "background_load" not in plain and plain["common"]["background_load"] == [], plain
 
+@slow
 @macos_only
 def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
     """perf_record and perf_attach with memory_faults=True add --instrument "Virtual Memory Trace" to xctrace, in the
