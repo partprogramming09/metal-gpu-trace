@@ -34,6 +34,8 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
 - While working, `python3 -I tests/run.py --fast` (or the touched modules by name); before a commit, the whole
   `python3 -I tests/run.py`, which must print `ok`. Mark a test over 2 s with `@slow` from `tests/support.py`. Lint as CI does: `uvx ruff@0.14.0 check src tests`. `python -m pytest tests` also runs the Windows tests on
   Windows.
+- `tools/list` has a budget (`test_tools_list_stays_short`): a new argument or action frees its characters elsewhere;
+  raising the limit needs the owner's decision.
 - Commits are fine without asking; never tag, push, merge or release without the owner's explicit go-ahead.
 - `main` is protected: every change, docs included, reaches it through a pull request whose checks pass (the macOS and
   Windows jobs skip themselves on text-only changes). Push and open the PR only once the owner says so.

@@ -21,6 +21,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - 🐛 The once-per-second samplers of a macOS recording (`rss.csv`, `agx.csv`, `disk.csv`) stamped each row with its tick count, and each tick took its work plus a second: in a test where `ioreg` takes 0.9 s, the fourth row said 3 s when 5.9 s had passed. Each row now carries the second its tick began in (one shared rule, `disk_io.ticks`, in Python and in the shell loop), so `split_scenes_per_min`, `recoveries_per_min`, the disk read rates and the disk reading of each hitch keep to the clock. Runs recorded before keep their files.
 - 🐛 On macOS, `perf_record` launches the program through `/bin/sh`, which runs it in place (same process). xctrace had macOS start the program by name, and an app registered under the same name (a Wine wrapper bundle named after an `.exe`) could start instead: the program never ran and the recording failed with `the program did no GPU work`. The summary still names the program and its arguments; a run that sets a `DYLD_` variable (which `/bin/sh` drops) launches the program directly as before.
 
+### Changed
+
+- 🛠️ For contributors: the 40 900-character limit on `tools/list` is a budget: a new argument or action frees its characters elsewhere, and raising it is the owner's decision. Its test now says the size it measured.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
