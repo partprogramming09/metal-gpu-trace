@@ -14,6 +14,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - 🛠️ For contributors: `python3 -I tests/run.py --fast` leaves out the 20 tests marked `slow` (real processes, a whole-tree scan) for a quick loop, about 60 s instead of about 125 s on an Apple silicon Mac; CI and the release still run everything. The whole suite also got faster (about 210 s before): the test stub of `xcrun` now fails an export at once instead of sleeping like a recording, and the `memory_pressure` stubs no longer leave a `sleep` running for 5 minutes after the tests.
 
+### Fixed
+
+- 🐛 On macOS, `perf_record` launches the program through `/bin/sh`, which runs it in place (same process). xctrace had macOS start the program by name, and an app registered under the same name (a Wine wrapper bundle named after an `.exe`) could start instead: the program never ran and the recording failed with `the program did no GPU work`. The summary still names the program and its arguments; a run that sets a `DYLD_` variable (which `/bin/sh` drops) launches the program directly as before.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)

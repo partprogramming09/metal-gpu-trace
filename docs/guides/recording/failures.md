@@ -37,6 +37,11 @@ continues to `kill $sampler` (`:155`) and then:
   on `perf_report.py`, the subject of a later guide.
 - **The server** is killed, not Instruments: the script's watcher loop notices (`kill -0 $PERF_PARENT_PID`, `:84`), stops
   the program, kills `xctrace` and the report, and ends the script, whose trap cleans up (`:82-92`).
+- **Another app started instead of the program**: xctrace has macOS start what it launches, and macOS can pick an app
+  registered under the same name, such as a Wine wrapper bundle named after an `.exe`. That app ends in a second
+  with `exit(0)` and the run has no GPU work. `perf_record.sh` launches `/bin/sh`, which runs the program in place, so
+  the name is never looked up; a run with a `DYLD_` variable (dropped by `/bin/sh`) still launches by name.
+  Pinned by `test_a_launched_program_starts_through_the_shell_not_by_name`.
 
 ## The Windows engine
 
