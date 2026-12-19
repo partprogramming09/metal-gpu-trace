@@ -2,6 +2,7 @@
 and the Metal memory trend. Part of perf_report, which re-exports these names."""
 import bisect
 import collections
+import csv
 import itertools
 import statistics
 
@@ -93,6 +94,8 @@ def frame_pacing(gaps, totals):
 
 
 DISK_READ_MIB_S = 50.0  # mean disk read rate in MiB/s around a hitch that attributes it to disk_read
+# what sysctl kern.memorystatus_vm_pressure_level answers; a higher number is worse
+PRESSURE_LEVELS = {1: "normal", 2: "warning", 4: "critical"}
 # share of a hitch's interval the program spent getting memory back from the compressor or swap (summed over threads)
 # that names it memory_wait: a chosen bar, not a measured one
 MEMORY_WAIT_SHARE = 0.25
@@ -146,7 +149,7 @@ def gpu_signals(spans):
 
 
 def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=(), waits=None,
-                      spans=None):
+                      spans=None, pressure=()):
     """Names a cause for each frame whose interval exceeds 1.5 median intervals and STUTTER_FLOOR_MS, by what the trace shows in the
     interval before it: the graphics compiler running (shader_compile), a thermal state other than Nominal (thermal),
     Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy), the process
@@ -162,7 +165,9 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     that ran during it (the one before `frame`, as gpu_heavy reads). `spans` (as in gpu_signals) adds `gpu_idle_ms`, the
     time inside the interval the GPU ran none of the program's work, and that frame's `encoders` and
     `short_encoder_share`; with `cpu` too, a hitch no cause above explains is idle_wait when gpu_idle_ms reaches
-    IDLE_WAIT_GPU_SHARE of it and cpu_pct stays under IDLE_WAIT_CPU_PCT. The 20 longest hitches are listed."""
+    IDLE_WAIT_GPU_SHARE of it and cpu_pct stays under IDLE_WAIT_CPU_PCT. `pressure` holds (ms, level) samples of the
+    system's memory pressure level (PRESSURE_LEVELS); each hitch then carries `system_pressure`, the worst level over
+    (lo - 1000, hi + 1000] (None with no sample), a label that names no cause. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
         return {"count": 0, "per_minute": None, "causes": {}, "worst": []}
@@ -186,6 +191,7 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
         wait_ms = overlap_ms(waits, lo, hi, bisect.bisect_left(wait_starts, lo - longest_wait)) if waits is not None else None
         # merged spans never overlap, so the one that can reach lo is the last starting at or before it
         idle_ms = gap - overlap_ms(busy, lo, hi, max(bisect.bisect_right(busy_starts, lo) - 1, 0)) if busy is not None else None
+        levels = [level for t, level in pressure if lo - 1000 < t <= hi + 1000]
         cpu_in = [pct for t, pct in cpu if lo < t <= hi]
         cpu_mean = statistics.fmean(cpu_in) if cpu_in else None
         if any(a < hi and b > lo for a, b in compiler):
@@ -218,11 +224,35 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             entry["disk_read_mib_s"] = round(disk_mean, 1) if disk_mean is not None else None
         if wait_ms is not None:
             entry["memory_wait_ms"] = round(wait_ms, 3)
+        if pressure:
+            entry["system_pressure"] = PRESSURE_LEVELS[max(levels)] if levels else None
         found.append(entry)
     minutes = (starts[-1] - starts[0]) / 60000
     return {"count": len(found), "per_minute": round(len(found) / minutes, 2) if minutes > 0 else None,
             "threshold_ms": round(limit, 3), "causes": dict(causes.most_common()),
             "worst": sorted(found, key=lambda h: -h["interval_ms"])[:20]}
+
+
+def read_pressure(path):
+    """Returns the (ms, level) samples of the .pressure.csv perf_record.sh writes beside a trace, keeping the rows whose
+    level is one of PRESSURE_LEVELS (sysctl answers nothing on a Mac without it), and [] with no file."""
+    if not path.is_file():
+        return []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return [(int(r["time_s"]) * 1000.0, int(r["level"])) for r in csv.DictReader(f)
+                if (r.get("time_s") or "").isdigit() and (r.get("level") or "").isdigit()
+                and int(r["level"]) in PRESSURE_LEVELS]
+
+
+def pressure_summary(samples):
+    """Returns the share of `samples` at each memory pressure level, the worst level seen and the source, or
+    {"samples": 0} with none."""
+    if not samples:
+        return {"samples": 0}
+    counts = collections.Counter(level for _, level in samples)
+    return {"samples": len(samples),
+            "share": {name: round(counts[level] / len(samples), 3) for level, name in PRESSURE_LEVELS.items()},
+            "worst": PRESSURE_LEVELS[max(counts)], "source": "sysctl kern.memorystatus_vm_pressure_level"}
 
 
 def attach_limiters(hitches, series):

@@ -1575,6 +1575,34 @@ def test_attribute_hitches_disk_read_and_rates():
     assert none["causes"] == {"cpu_or_wait": 1} and "disk_read_mib_s" not in none["worst"][0], none
 
 
+def test_attribute_hitches_system_pressure_and_reading(tmp_path):
+    """attribute_hitches labels each hitch with the worst memory pressure level over (lo - 1000, hi + 1000] without
+    changing its cause, None when no sample falls there, and omits the field with no samples; read_pressure keeps the
+    rows sysctl answered with a known level and pressure_summary shares them out."""
+    from metal_gpu_trace import perf_report_frames
+    starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
+    frames, totals = list(range(len(starts))), [4.0] * len(starts)
+    for samples, label in (
+        ([(0.0, 1), (1000.0, 4), (2000.0, 2)], "critical"),  # 1000 ms is inside (30 - 1000, 100 + 1000]
+        ([(0.0, 1), (1000.0, 2)], "warning"),
+        ([(0.0, 1)], "normal"),
+        ([(5000.0, 4)], None),  # past hi + 1000
+    ):
+        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], pressure=samples)
+        assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["system_pressure"] == label, (samples, found)
+    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    assert "system_pressure" not in none["worst"][0], none
+    csv_path = tmp_path / "run.pressure.csv"
+    csv_path.write_text("time_s,level\n0,1\n1,\n2,4\n3,3\nx,1\n4,1\n")
+    samples = perf_report_frames.read_pressure(csv_path)
+    assert samples == [(0.0, 1), (2000.0, 4), (4000.0, 1)], samples
+    assert perf_report_frames.pressure_summary(samples) == {
+        "samples": 3, "share": {"normal": 0.667, "warning": 0.0, "critical": 0.333}, "worst": "critical",
+        "source": "sysctl kern.memorystatus_vm_pressure_level"}
+    assert perf_report_frames.read_pressure(tmp_path / "missing.pressure.csv") == []
+    assert perf_report_frames.pressure_summary([]) == {"samples": 0}
+
+
 def test_attribute_hitches_memory_wait():
     """attribute_hitches sums the program's memory-wait spans inside each hitch (clipped to it, summed over threads) as
     memory_wait_ms, names memory_wait when they reach MEMORY_WAIT_SHARE of the interval, leaves less as cpu_or_wait,
