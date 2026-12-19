@@ -3,14 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.41.0 — 2026-12-19
+
+(Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
 
 ### Added
 
-- ✨ `perf_diagnose action=incidents`: the longest hitches of a macOS run (default 3, at most 20) one by one, with the cause, a `confidence` (high, medium or low by how the cause is shown), the signals the hitch kept and the frames around it.
-- ✨ `perf_diagnose action=soak`: after `warmup_s`, the slope and `r2` of Metal memory (MiB per minute, `growing` above 2 MiB/min with `r2` 0.7) and of GPU ms per frame, read against the thermal state; under 60 s is `too_short`.
-- ✨ Each hitch carries `gpu_ms` and, in new macOS runs, `gpu_idle_ms`, `encoders` and `short_encoder_share`. A hitch with the GPU idle for 40 % of it and the program's CPU under 25 % is named `idle_wait` instead of `cpu_or_wait`; runs summarized before keep their causes. The tool list grows by 360 characters.
-- ✨ `screenshots_check` takes `grid_cells`: it checks each screenshot on a 16 x 16 grid and names the cells of `magenta` (the usual missing-texture fill) and, with `sequence`, `local_flicker` (one frame changes a few cells its neighbours agree on) and `black_spread` (black cells growing out of black cells for 3 frames, as a NaN spreads). Off by default, so existing calls answer as before; the tool list grows by 194 characters.
+- ✨ `perf_diagnose action=incidents`: the longest hitches of a macOS run (default 3, at most 20) one by one, with the cause, a `confidence` (high, medium or low by how the cause is shown), the signals the hitch kept and the frames around it. [proof](docs/evidence/v0.41.0.md#incidents)
+- ✨ `perf_diagnose action=soak`: after `warmup_s`, the slope and `r2` of Metal memory (MiB per minute, `growing` above 2 MiB/min with `r2` 0.7) and of GPU ms per frame, read against the thermal state; under 60 s is `too_short`. [proof](docs/evidence/v0.41.0.md#soak)
+- ✨ Each hitch carries `gpu_ms` and, in new macOS runs, `gpu_idle_ms`, `encoders` and `short_encoder_share`. A hitch with the GPU idle for 40 % of it and the program's CPU under 25 % is named `idle_wait` instead of `cpu_or_wait`; runs summarized before keep their causes. The tool list grows by 360 characters. [proof](docs/evidence/v0.41.0.md#hitch-signals-and-idle_wait)
+- ✨ `screenshots_check` takes `grid_cells`: it checks each screenshot on a 16 x 16 grid and names the cells of `magenta` (the usual missing-texture fill) and, with `sequence`, `local_flicker` (one frame changes a few cells its neighbours agree on) and `black_spread` (black cells growing out of black cells for 3 frames, as a NaN spreads). Off by default, so existing calls answer as before; the tool list grows by 194 characters. [proof](docs/evidence/v0.41.0.md#grid-checks-on-screenshots)
 
 ## 0.40.0 — 2026-12-18
 

@@ -134,11 +134,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.40.0 flags runs recorded on different Macs, counts the program's memory faults and ships an agent skill; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.41.0 lists hitches one by one with their cause and signals, reads long runs for memory growth and slowdown, and checks screenshots cell by cell; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ✨ **Agent skill.** `skills/metal-gpu-trace/SKILL.md` tells an AI agent which tool fits each job, in what order, and which flags to read before trusting a number; a test keeps it in step with the server. Proof: [skill](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#agent-skill)
-- ✨ **Different Mac.** `perf_compare` returns `mismatch` when two runs come from Macs with a different chip, cores, RAM or macOS version, and asks for both on the same Mac. Proof: [mismatch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#different-mac)
-- ✨ **Memory faults.** With `memory_faults`, a macOS run counts the program's memory faults and the time it waited on the memory compressor or swap, and a hitch spent waiting that way is named `memory_wait`. Proof: [faults](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.40.0.md#memory-faults)
+- ✨ **Incidents.** `perf_diagnose` (`action=incidents`) lists the worst hitches of a macOS run one by one, with the cause, how sure it is, the signals and the frames around each. Proof: [incidents](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#incidents)
+- ✨ **Soak.** `perf_diagnose` (`action=soak`) says whether Metal memory keeps growing after warm-up and whether GPU time per frame rises, and whether the Mac was hot meanwhile. Proof: [soak](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#soak)
+- ✨ **Hitch signals.** Each hitch says how long the GPU sat idle in it and how many encoders its frame used; one where both the GPU and the program waited is named `idle_wait`. Proof: [signals](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#hitch-signals-and-idle_wait)
+- ✨ **Grid checks.** `screenshots_check` with `grid_cells` names the cells of a missing-texture magenta, a local flicker or a black patch that spreads. Proof: [grid](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#grid-checks-on-screenshots)
 
 ## For developers
 
