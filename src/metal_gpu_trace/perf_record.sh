@@ -127,6 +127,7 @@ if [[ -n ${PERF_PARENT_PID:-} ]]; then
   watchdog=$!
 fi
 # one line of the AGX driver's counters (whole GPU): device, renderer and tiler utilization, split scenes, recoveries, MiB in use
+zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): the samplers and .t0 stamp the wall clock
 agx_sample() {
   local raw line key values=()
   raw=$(ioreg -c AGXAccelerator -r -d 1 2>/dev/null) || true
@@ -140,10 +141,9 @@ agx_sample() {
 (
   echo "time_s,rss_kib" > $out/$name.rss.csv
   echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
-  # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Its time is the seconds elapsed, not the tick:
-  # hitches are matched to it within a second, and each tick takes longer than its sleep
-  echo "time_s,level" > $out/$name.pressure.csv
-  SECONDS=0
+  # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
+  # tick takes longer than its sleep): the summary subtracts .t0 to match it to hitches
+  echo "unix_ms,level" > $out/$name.pressure.csv
   for ((t = 0; t <= seconds + 5; t++)); do
     if [[ $wine == attach ]]; then
       rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
@@ -152,7 +152,7 @@ agx_sample() {
     fi
     echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
-    echo "$SECONDS,$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
+    echo "$(( int(EPOCHREALTIME * 1000) )),$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
     sleep 1
   done
 ) &
@@ -182,7 +182,6 @@ elif (( validate && dyld )); then
   # /bin/sh is protected by SIP and drops DYLD_* variables before the program starts
   echo "validation messages are not kept: a DYLD_ variable would not reach the program through the shell that collects them" >&2
 fi
-zmodload zsh/datetime zsh/mathfunc
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \

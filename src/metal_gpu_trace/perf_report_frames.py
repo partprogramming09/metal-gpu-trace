@@ -168,7 +168,7 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     IDLE_WAIT_GPU_SHARE of it and cpu_pct stays under IDLE_WAIT_CPU_PCT. `pressure` holds (ms, level) samples of the
     system's memory pressure level (PRESSURE_LEVELS); each hitch then carries `system_pressure`, the worst level over
     (lo - 1000, hi + 1000] (None with no sample), a label that names no cause. `window` holds (ms, state) samples of
-    the program's window (window_state.WINDOW_STATES); each hitch then carries `window`, the worst state over the same
+    the program's window (window_state.WINDOW_STATES); each hitch then carries `window_state`, the worst state over the same
     span (None with no sample), also a label only. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
@@ -230,7 +230,7 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
         if pressure:
             entry["system_pressure"] = PRESSURE_LEVELS[max(levels)] if levels else None
         if window:
-            entry["window"] = window_state.WINDOW_STATES[max(states)] if states else None
+            entry["window_state"] = window_state.WINDOW_STATES[max(states)] if states else None
         found.append(entry)
     minutes = (starts[-1] - starts[0]) / 60000
     return {"count": len(found), "per_minute": round(len(found) / minutes, 2) if minutes > 0 else None,
@@ -239,14 +239,19 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
 
 
 def read_pressure(path):
-    """Returns the (ms, level) samples of the .pressure.csv perf_record.sh writes beside a trace, keeping the rows whose
-    level is one of PRESSURE_LEVELS (sysctl answers nothing on a Mac without it), and [] with no file."""
+    """Returns the (Unix ms, level) samples of the .pressure.csv perf_record.sh writes beside a trace, keeping the rows
+    whose level is one of PRESSURE_LEVELS (sysctl answers nothing on a Mac without it), and [] with no file."""
     if not path.is_file():
         return []
     with open(path, encoding="utf-8", errors="replace") as f:
-        return [(int(r["time_s"]) * 1000.0, int(r["level"])) for r in csv.DictReader(f)
-                if (r.get("time_s") or "").isdigit() and (r.get("level") or "").isdigit()
+        return [(int(r["unix_ms"]), int(r["level"])) for r in csv.DictReader(f)
+                if (r.get("unix_ms") or "").isdigit() and (r.get("level") or "").isdigit()
                 and int(r["level"]) in PRESSURE_LEVELS]
+
+
+def since(t0, samples):
+    """Returns (Unix ms, value) samples as (ms since `t0`, value), the clock of the hitch windows, or [] without t0."""
+    return [(unix_ms - t0, value) for unix_ms, value in samples] if t0 is not None else []
 
 
 def pressure_summary(samples):

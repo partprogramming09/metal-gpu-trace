@@ -52,8 +52,8 @@ Files that exist only while recording: `<run>.validation.log` (Metal validation 
 | `metal_memory.csv(.gz)` | `time_ms,metal_allocated_bytes` | One row per sample of the program's Metal allocations (`perf_report.py::summarize`) |
 | `rss.csv` | `time_s,rss_kib` | Background shell loops (`perf_record.sh:104-118`), `seconds + 5` one-second ticks; plain text, never compressed |
 | `agx.csv` | `time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib` | Same loops (`perf_record.sh:105-106`) |
-| `pressure.csv` | `time_s,level` | Same loop; `level` is `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical, empty when sysctl answers nothing) and `time_s` the seconds elapsed since the loop started, not the tick |
-| `window.csv` | `time_s,state,covered_share` | `window_state.py`, its own process: `state` is `none`, `onscreen`, `covered` or `offscreen`, `covered_share` the share (0 to 1) of the window under other programs' windows, empty unless on screen; `time_s` is the seconds elapsed. Each sample runs `osascript` (about 130 ms of a separate process) |
+| `pressure.csv` | `unix_ms,level` | Same loop; `level` is `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical, empty when sysctl answers nothing) and `unix_ms` the wall clock (each tick takes longer than its sleep, so a tick count drifts); the summary subtracts `.t0` |
+| `window.csv` | `unix_ms,state,covered_share` | `window_state.py`, its own process: `state` is `no_window`, `onscreen`, `covered` or `offscreen`, `covered_share` the share (0 to 1) of the window under other programs' windows, empty unless on screen; `unix_ms` is the wall clock, as in `pressure.csv`. Each sample runs `osascript` (about 130 ms of a separate process) |
 
 **How a table is written and read** (`tables.py`):
 

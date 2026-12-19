@@ -15,7 +15,7 @@ if __package__ in (None, ""):  # run by path (perf_record.sh does): make the pac
 from metal_gpu_trace import disk_io  # noqa: E402
 
 # from best to worst: a hitch carries the worst state sampled around it
-WINDOW_STATES = ("none", "onscreen", "covered", "offscreen")
+WINDOW_STATES = ("no_window", "onscreen", "covered", "offscreen")
 COVERED_SHARE = 0.5  # share of the window's area under other windows from which it counts as covered
 MIN_SIDE = 64  # Wine and toolkits keep tiny helper windows; a window smaller than this on a side is not the program's
 GRID = 16  # points per side sampled to measure how much of the window other windows cover
@@ -53,12 +53,12 @@ def _big(box):
 
 
 def classify(found, pids):
-    """Returns (state, covered share or None) of the program's windows in a snapshot: `none` with no window of its own,
+    """Returns (state, covered share or None) of the program's windows in a snapshot: `no_window` with none of its own,
     `offscreen` when none of them is on screen, else its largest window on screen, `covered` when windows of other
     programs in front of it cover COVERED_SHARE of its area or more, `onscreen` otherwise."""
     own = [box for box in found.get("own") or () if box[0] in pids and _big(box)]
     if not own:
-        return "none", None
+        return "no_window", None
     on = found.get("on") or []
     mine = [i for i, box in enumerate(on) if box[0] in pids and _big(box)]
     if not mine:
@@ -73,12 +73,12 @@ def classify(found, pids):
 
 
 def read_samples(path):
-    """Returns the (ms, state) samples of a .window.csv, keeping rows with a known state, and [] with no file."""
+    """Returns the (Unix ms, state) samples of a .window.csv, keeping rows with a known state, and [] with no file."""
     if not path.is_file():
         return []
     with open(path, encoding="utf-8", errors="replace") as f:
-        return [(int(r["time_s"]) * 1000.0, r["state"]) for r in csv.DictReader(f)
-                if (r.get("time_s") or "").isdigit() and r.get("state") in WINDOW_STATES]
+        return [(int(r["unix_ms"]), r["state"]) for r in csv.DictReader(f)
+                if (r.get("unix_ms") or "").isdigit() and r.get("state") in WINDOW_STATES]
 
 
 def summary(samples):
@@ -92,7 +92,7 @@ def summary(samples):
 
 def main(argv=None):
     """Samples the program's window state once per second for `seconds + 5` seconds into `out_csv`, each row stamped
-    with the whole seconds elapsed (a snapshot takes about 130 ms, so a tick count would drift)."""
+    with the wall clock in Unix ms (the summary matches it to hitches through .t0)."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) < 3:
         print("usage: window_state <out_csv> <seconds> <exe> [pid]", file=sys.stderr)
@@ -109,7 +109,7 @@ def main(argv=None):
     signal.signal(signal.SIGINT, _on_term)
     start = time.monotonic()
     with open(out_csv, "w", encoding="utf-8") as handle:
-        handle.write("time_s,state,covered_share\n")
+        handle.write("unix_ms,state,covered_share\n")
         handle.flush()
         for tick in range(seconds + 6):
             if stop:
@@ -118,7 +118,7 @@ def main(argv=None):
             found = snapshot(pids) if pids else {"on": [], "own": []}
             if found is not None:
                 state, share = classify(found, set(pids))
-                handle.write(f"{int(time.monotonic() - start)},{state},{'' if share is None else share}\n")
+                handle.write(f"{int(time.time() * 1000)},{state},{'' if share is None else share}\n")
                 handle.flush()
             if tick < seconds + 5 and not stop:
                 time.sleep(max(0.0, start + tick + 1 - time.monotonic()))

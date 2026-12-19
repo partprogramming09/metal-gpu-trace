@@ -743,7 +743,7 @@ def tool_perf_memory_breakdown(run, top=10):
 CONFIDENCE = {**dict.fromkeys(("shader_compile", "thermal", "memory_growth", "gpu_heavy", "disk_read"), "high"),
               **dict.fromkeys(("memory_wait", "idle_wait"), "medium"), "cpu_or_wait": "low"}
 INCIDENT_SIGNALS = ("gpu_ms", "gpu_idle_ms", "cpu_pct", "memory_wait_ms", "disk_read_mib_s", "encoders",
-                    "short_encoder_share", "top_limiter", "system_pressure", "window")
+                    "short_encoder_share", "top_limiter", "system_pressure", "window_state")
 CONTEXT_FRAMES = 2  # frames listed on each side of a hitch
 
 

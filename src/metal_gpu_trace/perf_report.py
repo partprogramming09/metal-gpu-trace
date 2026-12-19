@@ -708,14 +708,15 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                              if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
             disk_rates = disk_io.rates(disk_rows)
             summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
-        pressure_csv = trace.with_suffix(".pressure.csv")
-        pressure = perf_report_frames.read_pressure(pressure_csv)
+        # both samplers stamp the wall clock; hitches are matched to them on the .t0 clock, as app_events are
+        pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
+        pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
         if pressure_csv.is_file():
             summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
-        window_csv = trace.with_suffix(".window.csv")
-        window = window_state.read_samples(window_csv)
         if window_csv.is_file():
             summary["window_visibility"] = window_state.summary(window)
+        t0 = summary.get("started_unix_ms")
+        pressure, window = perf_report_frames.since(t0, pressure), perf_report_frames.since(t0, window)
         activity = agx_summary(trace.with_suffix(".agx.csv"))
         if activity:
             summary["gpu_activity"] = activity

@@ -11,11 +11,11 @@ WIN = [PID, 0, 0, 800, 600]
 
 
 def test_classify_a_snapshot():
-    """classify says none, offscreen, onscreen or covered by the program's largest on-screen window, measures only
+    """classify says no_window, offscreen, onscreen or covered by the program's largest on-screen window, measures only
     windows of other programs in front of it, and ignores helper windows under MIN_SIDE."""
     for name, found, expected in (
-        ("no window", {"on": [], "own": []}, ("none", None)),
-        ("only a helper", {"on": [[PID, 0, 0, 10, 10]], "own": [[PID, 0, 0, 10, 10]]}, ("none", None)),
+        ("no window", {"on": [], "own": []}, ("no_window", None)),
+        ("only a helper", {"on": [[PID, 0, 0, 10, 10]], "own": [[PID, 0, 0, 10, 10]]}, ("no_window", None)),
         ("hidden or minimized", {"on": [[OTHER, 0, 0, 800, 600]], "own": [WIN]}, ("offscreen", None)),
         ("in front", {"on": [WIN, [OTHER, 0, 0, 800, 600]], "own": [WIN]}, ("onscreen", 0.0)),
         ("fully covered", {"on": [[OTHER, 0, 0, 800, 600], WIN], "own": [WIN]}, ("covered", 1.0)),
@@ -28,36 +28,36 @@ def test_classify_a_snapshot():
 
 
 def test_read_samples_and_summary(tmp_path):
-    """read_samples keeps rows with a whole-second time and a known state; summary shares them out, {"samples": 0}
+    """read_samples keeps rows with a whole Unix ms time and a known state; summary shares them out, {"samples": 0}
     with none; a missing file reads as []."""
     path = tmp_path / "run.window.csv"
-    path.write_text("time_s,state,covered_share\n0,none,\n1,onscreen,0.0\nx,onscreen,\n2,bogus,\n3,covered,0.8\n"
-                    "4,offscreen,\n")
+    path.write_text("unix_ms,state,covered_share\n5000,no_window,\n6000,onscreen,0.0\nx,onscreen,\n7000,bogus,\n"
+                    "8000,covered,0.8\n9000,offscreen,\n")
     samples = window_state.read_samples(path)
-    assert samples == [(0.0, "none"), (1000.0, "onscreen"), (3000.0, "covered"), (4000.0, "offscreen")], samples
+    assert samples == [(5000, "no_window"), (6000, "onscreen"), (8000, "covered"), (9000, "offscreen")], samples
     assert window_state.summary(samples) == {
-        "samples": 4, "share": {"none": 0.25, "onscreen": 0.25, "covered": 0.25, "offscreen": 0.25},
+        "samples": 4, "share": {"no_window": 0.25, "onscreen": 0.25, "covered": 0.25, "offscreen": 0.25},
         "source": "CGWindowListCopyWindowInfo"}
     assert window_state.summary([]) == {"samples": 0}
     assert window_state.read_samples(tmp_path / "missing.window.csv") == []
 
 
-def test_main_writes_elapsed_seconds_and_skips_failed_snapshots(tmp_path):
-    """main writes one row per tick stamped with the seconds elapsed, finds the program by its exe without a pid,
+def test_main_stamps_the_wall_clock_and_skips_failed_snapshots(tmp_path):
+    """main writes one row per tick stamped with the wall clock in Unix ms, finds the program by its exe without a pid,
     writes nothing for a tick whose snapshot failed, and answers usage with too few arguments."""
-    # start, then per tick the row's stamp and the sleep's deadline check; the last row runs late (6.2 s at tick 5)
-    clock = iter([0.0, 0.1, 0.2, 1.3, 2.1, 2.2, 3.1, 3.2, 4.1, 4.2, 6.2])
+    wall = iter([100.0, 102.0, 103.0, 104.5, 106.2])  # one per written row; the run is late by its last one
     snaps = iter([{"on": [WIN], "own": [WIN]}, None, {"on": [], "own": [WIN]}, {"on": [], "own": []},
                   {"on": [WIN], "own": [WIN]}, {"on": [WIN], "own": [WIN]}])
     out = tmp_path / "run.window.csv"
-    with (mock.patch.object(window_state.time, "monotonic", lambda: next(clock)),
+    with (mock.patch.object(window_state.time, "time", lambda: next(wall)),
+          mock.patch.object(window_state.time, "monotonic", lambda: 0.0),
           mock.patch.object(window_state.time, "sleep", lambda s: None),
           mock.patch.object(window_state.disk_io, "matching_pids", lambda exe: [PID] if exe == "game.exe" else []),
           mock.patch.object(window_state, "snapshot", lambda pids: next(snaps)),
           mock.patch.object(window_state.signal, "signal", lambda *a: None)):
         assert window_state.main([str(out), "0", "game.exe"]) == 0
-    assert out.read_text().splitlines() == ["time_s,state,covered_share", "0,onscreen,0.0", "2,offscreen,",
-                                            "3,none,", "4,onscreen,0.0", "6,onscreen,0.0"]
+    assert out.read_text().splitlines() == ["unix_ms,state,covered_share", "100000,onscreen,0.0", "102000,offscreen,",
+                                            "103000,no_window,", "104500,onscreen,0.0", "106200,onscreen,0.0"]
     assert window_state.main([str(out)]) == 2
 
 
@@ -68,10 +68,10 @@ def test_attribute_hitches_window_label():
     frames, totals = list(range(len(starts))), [4.0] * len(starts)
     for samples, label in (
         ([(0.0, "onscreen"), (1000.0, "offscreen")], "offscreen"),
-        ([(0.0, "none"), (1000.0, "covered")], "covered"),
+        ([(0.0, "no_window"), (1000.0, "covered")], "covered"),
         ([(0.0, "onscreen")], "onscreen"),
         ([(5000.0, "offscreen")], None),
     ):
         found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], window=samples)
-        assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["window"] == label, (samples, found)
-    assert "window" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
+        assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["window_state"] == label, (samples, found)
+    assert "window_state" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
