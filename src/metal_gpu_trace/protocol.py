@@ -172,7 +172,8 @@ def handle(message):
                   "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
     elif method == "tools/call":
         name = params.get("name")
-        if not isinstance(name, str) or (name not in registry.TOOLS and name not in registry.BRANCHES):
+        if not isinstance(name, str) or (name not in registry.TOOLS and (name not in registry.BRANCHES
+                                                                     or name in registry.ACTION_ONLY)):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
         result = worker.call(name, params.get("arguments") or {}, mid if isinstance(mid, (str, int)) else None,
                       meta.get("progressToken") if isinstance(meta := params.get("_meta"), dict) else None)

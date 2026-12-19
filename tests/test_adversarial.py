@@ -283,6 +283,7 @@ def test_a_link_in_the_runs_folder_is_not_read(tmp_path):
     saved, config.OUT = config.OUT, out
     try:
         for read in (lambda: paths.run_path("leak"), lambda: analysis.tool_perf_diagnose("leak"),
+                     lambda: analysis.tool_perf_incidents("leak"), lambda: analysis.tool_perf_soak("leak"),
                      lambda: paths.read_object(out / "leak.json", "leak.json")):
             try:
                 read()

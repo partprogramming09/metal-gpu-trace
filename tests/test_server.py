@@ -1482,7 +1482,7 @@ def test_tools_list_stays_short():
     # the perf_runs filters and perf_attach's wait_s (+719); 37 377 with the tool
     # perf_doctor (+532); 40 338 with the output schemas of perf_compare, perf_diagnose, perf_check and perf_gate (+2 961: the
     # keys each really returns, so an agent reads them before the first call)
-    assert len(json.dumps(tools, ensure_ascii=False)) <= 40300  # 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14); 40 243 with memory_faults
+    assert len(json.dumps(tools, ensure_ascii=False)) <= 40650  # 40 603 with perf_diagnose incidents and soak; 46 035 before F8; 31 489 after merging 30 tools into 14; 32 970 with perf_runs_delete; 39 696 with each tool's neighbours, limits and return (F10); 39 982 with mismatch and equivalence (F14); 40 243 with memory_faults
 
 
 def test_fields_cuts_a_big_answer_before_the_size_limit(tmp_path):
@@ -1602,3 +1602,26 @@ def test_route_rejects_bad_arguments_and_present_bad_action():
         else:
             raise AssertionError((name, arguments))
     assert registry.route("perf_runs", None) == ("perf_runs", None) and registry.route("perf_runs", {})[0] == "perf_runs"
+
+
+def test_new_diagnose_actions_are_not_old_names():
+    """incidents and soak are reached as perf_diagnose actions only: they are not listed as deprecated old names and a
+    call by their branch name is an unknown tool."""
+    from metal_gpu_trace import paths, registry
+    for action, branch in (("incidents", "perf_incidents"), ("soak", "perf_soak")):
+        assert registry.route("perf_diagnose", {"action": action, "run": "r"}) == (branch, {"run": "r"})
+        assert branch not in registry.DEPRECATED and registry.deprecation_notice(branch) is None
+        try:
+            registry.route(branch, {"run": "r"})
+            raise AssertionError(branch)
+        except paths.ToolError as e:
+            assert "unknown tool" in str(e)
+
+
+def test_action_only_branch_names_are_unknown_tools():
+    """tools/call with perf_incidents or perf_soak as the name gets JSON-RPC -32602, like any unknown tool."""
+    from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
+    for name in ("perf_incidents", "perf_soak"):
+        reply = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                 "params": {"name": name, "arguments": {"run": "r"}}})
+        assert reply["error"]["code"] == -32602, reply

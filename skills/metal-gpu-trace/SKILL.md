@@ -20,7 +20,7 @@ Picks the server's tool for each job and the order to call them in. The server's
 | The user wants | Call |
 |---|---|
 | One measurement | `perf_record label=<name> program=<path> seconds=<s>`; a program already running: `perf_record action=attach process=<name or pid>` |
-| Why one run is slow | `perf_diagnose run=<run>`; memory grows or the run stalls: `perf_diagnose action=memory run=<run>` |
+| Why one run is slow | `perf_diagnose run=<run>`; memory grows or the run stalls: `perf_diagnose action=memory run=<run>`; the worst hitches one by one: `perf_diagnose action=incidents run=<run>`; a long run that leaks or slows: `perf_diagnose action=soak run=<run>` |
 | How two runs differ | `perf_compare a=<run> b=<run>` (`a=prev b=latest` for the last two); 3 to 8 runs: `perf_compare action=matrix runs=[…]` |
 | Better or worse with a setting | `perf_experiment action=ab name=<name> env_a=<NAME=VALUE> env_b=<NAME=VALUE> rounds=<n>`; add `fingerprint_paths=[…]` when a rebuild must not slip in |
 | GPU time across values of a setting | `perf_experiment action=sweep name=<name> variable=<var> values=[…]` |

@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_diagnose action=incidents`: the longest hitches of a macOS run (default 3, at most 20) one by one, with the cause, a `confidence` (high, medium or low by how the cause is shown), the signals the hitch kept and the frames around it.
+- ✨ `perf_diagnose action=soak`: after `warmup_s`, the slope and `r2` of Metal memory (MiB per minute, `growing` above 2 MiB/min with `r2` 0.7) and of GPU ms per frame, read against the thermal state; under 60 s is `too_short`.
+- ✨ Each hitch carries `gpu_ms` and, in new macOS runs, `gpu_idle_ms`, `encoders` and `short_encoder_share`. A hitch with the GPU idle for 40 % of it and the program's CPU under 25 % is named `idle_wait` instead of `cpu_or_wait`; runs summarized before keep their causes. The tool list grows by 360 characters.
+
 ## 0.40.0 — 2026-12-18
 
 (Flags runs recorded on different Macs, counts the program's memory faults, and ships an agent skill. Proof: [docs/evidence/v0.40.0.md](docs/evidence/v0.40.0.md).)

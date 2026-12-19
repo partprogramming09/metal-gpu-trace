@@ -96,6 +96,12 @@ DISK_READ_MIB_S = 50.0  # mean disk read rate in MiB/s around a hitch that attri
 # share of a hitch's interval the program spent getting memory back from the compressor or swap (summed over threads)
 # that names it memory_wait: a chosen bar, not a measured one
 MEMORY_WAIT_SHARE = 0.25
+# a hitch is idle_wait when the GPU ran none of the program's work for this share of it and the program's CPU use stayed
+# under IDLE_WAIT_CPU_PCT (100 = one core): both waited (a lock, a synchronous readback, a sleep). Chosen bars: in 256
+# of 275 real cpu_or_wait hitches the GPU idled 40 % or more, so GPU idle alone does not tell causes apart
+IDLE_WAIT_GPU_SHARE = 0.40
+IDLE_WAIT_CPU_PCT = 25.0
+SHORT_ENCODER_US = 25  # perf_diagnose's default short_us
 
 
 def overlap_ms(spans, lo, hi, first=0):
@@ -112,7 +118,35 @@ def overlap_ms(spans, lo, hi, first=0):
     return total
 
 
-def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=(), waits=None):
+def gpu_signals(spans):
+    """Returns the program's GPU work as sorted, merged (start ms, end ms) spans and, per frame number, (encoders, short
+    encoders under SHORT_ENCODER_US): what each hitch's gpu_idle_ms, encoders and short_encoder_share come from. `spans`
+    are (frame, start ns, duration ns, encoder id, command buffer id), all of the program's work: unpresented work kept
+    the GPU busy too, as summary gpu_idle counts it."""
+    busy, encoder_ns, frame_of = [], collections.Counter(), {}
+    for frame, start, duration, encoder, _ in spans:
+        a, b = start / 1e6, (start + duration) / 1e6
+        busy.append((a, b))
+        if encoder:
+            encoder_ns[encoder] += duration
+            frame_of.setdefault(encoder, frame)
+    busy.sort()
+    merged = []
+    for a, b in busy:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    per_frame = collections.defaultdict(lambda: [0, 0])
+    for encoder, ns in encoder_ns.items():
+        counts = per_frame[frame_of[encoder]]
+        counts[0] += 1
+        counts[1] += ns / 1000 < SHORT_ENCODER_US
+    return merged, {frame: tuple(c) for frame, c in per_frame.items()}
+
+
+def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=(), waits=None,
+                      spans=None):
     """Names a cause for each frame whose interval exceeds 1.5 median intervals and STUTTER_FLOOR_MS, by what the trace shows in the
     interval before it: the graphics compiler running (shader_compile), a thermal state other than Nominal (thermal),
     Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy), the process
@@ -124,13 +158,19 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     their mean over (lo - 1000, hi + 1000] (None with no sample). `waits` holds sorted (start ms, end ms) spans of the
     program's threads getting memory back from the compressor or swap (Virtual Memory Trace), or None when the recording
     has none; each hitch then carries `memory_wait_ms`, the time inside it when at least one thread waited, and is named memory_wait when that reaches
-    MEMORY_WAIT_SHARE of the interval and no cause above applies. The 20 longest hitches are listed."""
+    MEMORY_WAIT_SHARE of the interval and no cause above applies. Each hitch carries `gpu_ms`, the GPU time of the frame
+    that ran during it (the one before `frame`, as gpu_heavy reads). `spans` (as in gpu_signals) adds `gpu_idle_ms`, the
+    time inside the interval the GPU ran none of the program's work, and that frame's `encoders` and
+    `short_encoder_share`; with `cpu` too, a hitch no cause above explains is idle_wait when gpu_idle_ms reaches
+    IDLE_WAIT_GPU_SHARE of it and cpu_pct stays under IDLE_WAIT_CPU_PCT. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
         return {"count": 0, "per_minute": None, "causes": {}, "worst": []}
     limit, causes, found = max(1.5 * statistics.median(gaps), STUTTER_FLOOR_MS), collections.Counter(), []
     wait_starts = [a for a, _ in waits or ()]
     longest_wait = max((b - a for a, b in waits or ()), default=0.0)
+    busy, encoders = gpu_signals(spans) if spans is not None else (None, {})
+    busy_starts = [a for a, _ in busy or ()]
     for i, gap in enumerate(gaps, 1):
         if gap <= limit:
             continue
@@ -144,6 +184,10 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
                 disk_mean = statistics.fmean(disk_in)
         # a run holds 100 000 faults or more: start at the first span that can still reach lo
         wait_ms = overlap_ms(waits, lo, hi, bisect.bisect_left(wait_starts, lo - longest_wait)) if waits is not None else None
+        # merged spans never overlap, so the one that can reach lo is the last starting at or before it
+        idle_ms = gap - overlap_ms(busy, lo, hi, max(bisect.bisect_right(busy_starts, lo) - 1, 0)) if busy is not None else None
+        cpu_in = [pct for t, pct in cpu if lo < t <= hi]
+        cpu_mean = statistics.fmean(cpu_in) if cpu_in else None
         if any(a < hi and b > lo for a, b in compiler):
             cause = "shader_compile"
         elif any(a < hi and b > lo for a, b in thermal):
@@ -156,13 +200,20 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             cause = "disk_read"
         elif wait_ms is not None and wait_ms >= MEMORY_WAIT_SHARE * gap:
             cause = "memory_wait"
+        elif idle_ms is not None and cpu_mean is not None and idle_ms >= IDLE_WAIT_GPU_SHARE * gap and cpu_mean < IDLE_WAIT_CPU_PCT:
+            cause = "idle_wait"
         else:
             cause = "cpu_or_wait"
         causes[cause] += 1
-        entry = {"frame": frames[i], "interval_ms": round(gap, 3), "cause": cause, "window_ms": [round(lo, 3), round(hi, 3)]}
+        entry = {"frame": frames[i], "interval_ms": round(gap, 3), "cause": cause, "window_ms": [round(lo, 3), round(hi, 3)],
+                 "gpu_ms": round(totals[i - 1], 3)}
         if cpu:
-            inside = [pct for t, pct in cpu if lo < t <= hi]
-            entry["cpu_pct"] = round(statistics.fmean(inside), 1) if inside else None
+            entry["cpu_pct"] = round(cpu_mean, 1) if cpu_mean is not None else None
+        if busy is not None:
+            entry["gpu_idle_ms"] = round(idle_ms, 3)
+            count, short = encoders.get(frames[i - 1], (0, 0))
+            entry["encoders"] = count
+            entry["short_encoder_share"] = round(short / count, 3) if count else None
         if disk:
             entry["disk_read_mib_s"] = round(disk_mean, 1) if disk_mean is not None else None
         if wait_ms is not None:
