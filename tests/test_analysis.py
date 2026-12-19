@@ -2179,3 +2179,170 @@ def test_ab_report_equivalence_and_recommended_rounds(tmp_path):
                 assert str(e) == "equivalence_pct is a number from 0.5 to 50", e
     finally:
         config.OUT = saved
+
+
+def _incident_run(tmp_path, name="inc", hitches=None, platform=None):
+    """Writes a summary with a hitch list and a frames.csv of 100 frames 10 ms apart, frame 50 ending a 90 ms gap."""
+    starts = [i * 10.0 for i in range(50)] + [580.0 + i * 10.0 for i in range(50)]
+    rows = "\n".join(f"{i},{t:.3f},{4.0 + (i == 49) * 6:.4f}" for i, t in enumerate(starts))
+    (tmp_path / f"{name}.frames.csv").write_text("frame,start_ms,gpu_ms_total\n" + rows + "\n")
+    summary = {"gpu": {"frame_interval_ms": {"p50": 10.0}}}
+    if platform:
+        summary["device"] = {"platform": platform}
+    if hitches is not False:
+        summary["hitches"] = hitches or {"count": 2, "threshold_ms": 15.0, "causes": {"idle_wait": 1, "gpu_heavy": 1},
+                                         "worst": [{"frame": 30, "interval_ms": 20.0, "cause": "gpu_heavy", "gpu_ms": 18.0},
+                                                   {"frame": 50, "interval_ms": 90.0, "cause": "idle_wait", "gpu_ms": 10.0,
+                                                    "gpu_idle_ms": 80.0, "cpu_pct": 3.0, "encoders": 4,
+                                                    "short_encoder_share": 0.5, "window_ms": [490.0, 580.0]}]}
+    (tmp_path / f"{name}.json").write_text(json.dumps(summary))
+
+
+def test_perf_incidents_lists_the_longest_hitches(tmp_path):
+    """perf_incidents returns the longest hitches first with cause, confidence by cause, the summary's signals (no
+    window) and the frames around each; top caps them; an old hitch without signals still answers; a run without a
+    hitch list (Windows, or broken) and a bad top are refused."""
+    from metal_gpu_trace import analysis, config, paths
+    _incident_run(tmp_path)
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        got = analysis.tool_perf_incidents("inc")
+        first, second = got["incidents"]
+        assert (first["id"], first["frame"], first["cause"], first["confidence"]) == ("inc_001", 50, "idle_wait", "medium")
+        assert first["times_median"] == 9.0 and first["baseline_median_ms"] == 10.0 and first["at_s"] == 0.58, first
+        assert first["signals"] == {"gpu_ms": 10.0, "gpu_idle_ms": 80.0, "cpu_pct": 3.0, "encoders": 4,
+                                    "short_encoder_share": 0.5}, first
+        assert [c["offset"] for c in first["context"]] == [-2, -1, 0, 1, 2], first
+        assert first["context"][2] == {"offset": 0, "frame": 50, "gpu_ms": 4.0, "interval_ms": 90.0}, first
+        assert first["context"][1]["gpu_ms"] == 10.0  # frame 49 ran during the hitch
+        assert (second["cause"], second["confidence"], second["signals"]) == ("gpu_heavy", "high", {"gpu_ms": 18.0})
+        assert [i["frame"] for i in analysis.tool_perf_incidents("inc", top=1)["incidents"]] == [50]
+        assert got["causes"] == {"idle_wait": 1, "gpu_heavy": 1} and got["how_to_read"]
+        _incident_run(tmp_path, "edge", {"count": 1, "worst": [{"frame": 0, "interval_ms": 50.0, "cause": "cpu_or_wait"}]})
+        edge = analysis.tool_perf_incidents("edge")["incidents"][0]
+        assert edge["confidence"] == "low" and edge["signals"] == {} and edge["context"][0]["interval_ms"] is None, edge
+        for name, platform, says in (("win", "Windows", "Windows"), ("mac", None, "record it again")):
+            _incident_run(tmp_path, name, hitches=False, platform=platform)
+            try:
+                analysis.tool_perf_incidents(name)
+                raise AssertionError(name)
+            except paths.ToolError as e:
+                assert says in str(e), e
+        for bad in (0, 21, 2.5, True, "3"):
+            try:
+                analysis.tool_perf_incidents("inc", top=bad)
+                raise AssertionError(bad)
+            except paths.ToolError as e:
+                assert "top" in str(e)
+    finally:
+        config.OUT = saved
+
+
+def _soak_run(tmp_path, name, minutes, mib_per_min, gpu_per_min=0.0, thermal=None, allocations=None):
+    """Writes a run of `minutes` with Metal memory and GPU ms rising linearly (one sample a second, one frame a second)."""
+    seconds = int(minutes * 60)
+    frames = "\n".join(f"{i},{i * 1000:.3f},{5.0 + gpu_per_min * i / 60:.4f}" for i in range(seconds))
+    (tmp_path / f"{name}.frames.csv").write_text("frame,start_ms,gpu_ms_total\n" + frames + "\n")
+    memory = "\n".join(f"{i * 1000},{int((100 + mib_per_min * i / 60) * 2**20)}" for i in range(seconds))
+    (tmp_path / f"{name}.metal_memory.csv").write_text("time_ms,metal_allocated_bytes\n" + memory + "\n")
+    summary = {}
+    if thermal is not None:
+        summary["thermal_state_share"] = thermal
+    if allocations is not None:
+        summary["resource_allocations"] = allocations
+    (tmp_path / f"{name}.json").write_text(json.dumps(summary))
+
+
+def test_perf_soak_memory_slope_and_thermal_reading(tmp_path):
+    """perf_soak fits Metal memory (MiB/min, r2) and GPU ms per frame after warm-up: steady growth over 2 MiB/min is
+    growing, with the largest resource types; a GPU slowdown is thermal when the thermal state left Nominal,
+    rising_not_thermal when it stayed Nominal, rising_thermal_unknown without the table; a short run is too_short; a
+    run with neither file and a bad warmup_s are refused."""
+    from metal_gpu_trace import analysis, config, paths
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        _soak_run(tmp_path, "leak", 3, 5.0, gpu_per_min=1.0, thermal={"Nominal": 0.6, "Fair": 0.4},
+                  allocations={"by_type": {"Texture": {"mib": 900.0}, "Buffer": {"mib": 80.0}},
+                               "live": {"by_type": {"Texture": {"mib": 50.0}, "Buffer": {"mib": 80.0}}}})
+        got = analysis.tool_perf_soak("leak")
+        # the sample held from just before warm-up nudges the slope by 0.001
+        assert got["memory"]["growing"] is True and abs(got["memory"]["slope_per_min"] - 5.0) < 0.01, got
+        assert got["memory"]["r2"] == 1.0, got
+        # live sizes, not allocated: the texture's 900 MiB allocated is churn, not what stays
+        assert got["memory"]["live_by_type_mib"] == {"Buffer": 80.0, "Texture": 50.0}, got
+        assert got["memory"]["span_s"] == 169.0, got  # 180 s less the 10 s warm-up, last sample at 179 s
+        assert got["gpu"]["rising"] is True and got["gpu"]["reading"] == "thermal", got
+        assert got["encoders_over_time"]["measured"] is False
+        _soak_run(tmp_path, "cool", 3, 0.5, gpu_per_min=1.0, thermal={"Nominal": 1.0})
+        cool = analysis.tool_perf_soak("cool", warmup_s=0)
+        assert cool["memory"]["growing"] is False and "live_by_type_mib" not in cool["memory"], cool
+        assert cool["gpu"]["reading"] == "rising_not_thermal", cool
+        _soak_run(tmp_path, "flat", 3, 0.0)
+        flat = analysis.tool_perf_soak("flat")
+        assert flat["gpu"]["rising"] is False and flat["gpu"]["reading"] == "not_rising", flat
+        _soak_run(tmp_path, "warm", 3, 0.0, gpu_per_min=2.0)
+        assert analysis.tool_perf_soak("warm")["gpu"]["reading"] == "rising_thermal_unknown"
+        _soak_run(tmp_path, "short", 1, 5.0)
+        short = analysis.tool_perf_soak("short")
+        assert short["memory"]["too_short"] is True and "slope_per_min" not in short["memory"], short
+        (tmp_path / "bare.json").write_text("{}")
+        for run, warmup, says in (("bare", 10, "record it again"), ("leak", 700, "warmup_s"), ("leak", "x", "warmup_s")):
+            try:
+                analysis.tool_perf_soak(run, warmup_s=warmup)
+                raise AssertionError(run)
+            except paths.ToolError as e:
+                assert says in str(e), e
+    finally:
+        config.OUT = saved
+
+
+def test_perf_soak_steady_program_that_stops_allocating(tmp_path):
+    """A long run whose Metal memory stops changing after warm-up (no allocation event, so no new sample) is flat, not
+    too_short: its length comes from the frames, and the last sample before warm-up holds until the end."""
+    from metal_gpu_trace import analysis, config
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        frames = "\n".join(f"{i},{i * 1000:.3f},5.0000" for i in range(300))
+        (tmp_path / "steady.frames.csv").write_text("frame,start_ms,gpu_ms_total\n" + frames + "\n")
+        memory = "\n".join(f"{i * 500},{(100 + i) * 2**20}" for i in range(10))  # allocates in its first 5 s only
+        (tmp_path / "steady.metal_memory.csv").write_text("time_ms,metal_allocated_bytes\n" + memory + "\n")
+        (tmp_path / "steady.json").write_text("{}")
+        got = analysis.tool_perf_soak("steady")["memory"]
+        assert got["too_short"] is False and got["growing"] is False and got["slope_per_min"] == 0.0, got
+        assert got["span_s"] == 289.0, got
+    finally:
+        config.OUT = saved
+
+
+def test_idle_wait_hitches_get_advice():
+    """When idle_wait leads the hitch causes, perf_diagnose recommends looking for a lock, readback or sleep, and its
+    suggested actions start with perf_diagnose action=incidents on that run."""
+    from metal_gpu_trace import analysis_advice
+    summary = {"gpu": {"frames": 3000}, "hitches": {"causes": {"idle_wait": 5, "cpu_or_wait": 2}}}
+    actions = analysis_advice.suggested_actions(summary, "r", rows=[])
+    assert actions[0]["tool"] == "perf_diagnose" and actions[0]["arguments"] == {"action": "incidents", "run": "r"}, actions
+
+
+def test_incidents_and_soak_refuse_a_broken_summary(tmp_path):
+    """perf_incidents and perf_soak answer a summary not in the recorder's form with a ToolError, never an internal
+    error: a hitch that is not an object or lacks its interval, a median that is text, thermal shares as a list."""
+    from metal_gpu_trace import analysis, config, paths
+    _incident_run(tmp_path, "num", {"count": 1, "worst": [1]})
+    _incident_run(tmp_path, "nointerval", {"count": 1, "worst": [{"frame": 5, "cause": "cpu_or_wait"}]})
+    _incident_run(tmp_path, "median")
+    body = json.loads((tmp_path / "median.json").read_text())
+    body["gpu"]["frame_interval_ms"]["p50"] = "x"
+    (tmp_path / "median.json").write_text(json.dumps(body))
+    _soak_run(tmp_path, "thermal", 3, 0.0, gpu_per_min=1.0, thermal=[])
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        assert analysis.tool_perf_incidents("median")["incidents"][0]["times_median"] is None
+        for tool, run in ((analysis.tool_perf_incidents, "num"), (analysis.tool_perf_incidents, "nointerval"),
+                          (analysis.tool_perf_soak, "thermal")):
+            try:
+                tool(run)
+                raise AssertionError(run)
+            except paths.ToolError as error:
+                assert "not in the form" in str(error), (run, str(error))
+    finally:
+        config.OUT = saved
