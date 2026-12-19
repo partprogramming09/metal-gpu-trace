@@ -89,3 +89,14 @@ def test_every_winbridge_job_has_its_script():
     assert "metal-trace-daemon" in jobs
     for name, job in jobs.items():
         assert (base / "scripts" / job["script"]).is_file(), name
+
+
+def test_ci_runs_once_per_change_and_caps_the_paid_runners():
+    """test.yml runs on pull requests and on pushes to main only: a branch with a PR would otherwise run every job twice,
+    and a tag a third time (publish.yml runs its own tests). The macOS and Windows jobs stop after 20 minutes instead of
+    GitHub's 6 hours when a test hangs."""
+    text = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    assert re.search(r"^on:\n  push:\n    branches: \[main\]\n  pull_request:\n", text, re.M), text[:200]
+    for job in ("macos", "windows"):
+        block = re.search(rf"^  {job}:\n((?:    .*\n|\n)+?)(?=^  \w|\Z)", text, re.M)
+        assert block and re.search(r"^    timeout-minutes: 20\b", block.group(1), re.M), job

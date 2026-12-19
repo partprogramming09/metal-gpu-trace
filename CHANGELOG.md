@@ -25,6 +25,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - 🛠️ For contributors: the 40 900-character limit on `tools/list` is a budget: a new argument or action frees its characters elsewhere, and raising it is the owner's decision. Its test now says the size it measured.
 
+### Changed
+
+- 🛠️ CI runs its tests once per change: on pull requests and on pushes to `main`, no longer again on the push of a branch with a PR or on a tag (`publish.yml` tests the tag). The macOS and Windows jobs stop after 20 minutes instead of GitHub's 6 hours when a test hangs.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
