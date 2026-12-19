@@ -69,7 +69,7 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${finder:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
   rm -rf $lock
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
@@ -159,6 +159,8 @@ agx_sample() {
 sampler=$!
 "$py" -I $here/disk_io.py $out/$name.disk.csv $seconds $exe ${pid:-} &
 disk_sampler=$!
+"$py" -I $here/window_state.py $out/$name.window.csv $seconds $exe ${pid:-} &
+window_sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
 extra=()
 for pair in ${=PERF_ENV:-}; do extra+=(--env $pair); done
@@ -198,7 +200,7 @@ else
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
 fi
-kill $sampler ${disk_sampler:-} ${finder:-} 2>/dev/null || true
+kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
 
 report=(--label $name --out $out)

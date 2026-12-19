@@ -6,7 +6,7 @@ import csv
 import itertools
 import statistics
 
-from metal_gpu_trace import metrics
+from metal_gpu_trace import metrics, window_state
 
 idle_gaps = metrics.idle_gaps  # the same alias perf_report keeps
 
@@ -149,7 +149,7 @@ def gpu_signals(spans):
 
 
 def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_mib=8, cpu=(), disk=(), waits=None,
-                      spans=None, pressure=()):
+                      spans=None, pressure=(), window=()):
     """Names a cause for each frame whose interval exceeds 1.5 median intervals and STUTTER_FLOOR_MS, by what the trace shows in the
     interval before it: the graphics compiler running (shader_compile), a thermal state other than Nominal (thermal),
     Metal memory growing by `growth_mib` or more (memory_growth), the GPU busy for 80% of it (gpu_heavy), the process
@@ -167,7 +167,9 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
     `short_encoder_share`; with `cpu` too, a hitch no cause above explains is idle_wait when gpu_idle_ms reaches
     IDLE_WAIT_GPU_SHARE of it and cpu_pct stays under IDLE_WAIT_CPU_PCT. `pressure` holds (ms, level) samples of the
     system's memory pressure level (PRESSURE_LEVELS); each hitch then carries `system_pressure`, the worst level over
-    (lo - 1000, hi + 1000] (None with no sample), a label that names no cause. The 20 longest hitches are listed."""
+    (lo - 1000, hi + 1000] (None with no sample), a label that names no cause. `window` holds (ms, state) samples of
+    the program's window (window_state.WINDOW_STATES); each hitch then carries `window`, the worst state over the same
+    span (None with no sample), also a label only. The 20 longest hitches are listed."""
     gaps = [b - a for a, b in zip(starts, starts[1:])]
     if not gaps:
         return {"count": 0, "per_minute": None, "causes": {}, "worst": []}
@@ -192,6 +194,7 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
         # merged spans never overlap, so the one that can reach lo is the last starting at or before it
         idle_ms = gap - overlap_ms(busy, lo, hi, max(bisect.bisect_right(busy_starts, lo) - 1, 0)) if busy is not None else None
         levels = [level for t, level in pressure if lo - 1000 < t <= hi + 1000]
+        states = [window_state.WINDOW_STATES.index(state) for t, state in window if lo - 1000 < t <= hi + 1000]
         cpu_in = [pct for t, pct in cpu if lo < t <= hi]
         cpu_mean = statistics.fmean(cpu_in) if cpu_in else None
         if any(a < hi and b > lo for a, b in compiler):
@@ -226,6 +229,8 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             entry["memory_wait_ms"] = round(wait_ms, 3)
         if pressure:
             entry["system_pressure"] = PRESSURE_LEVELS[max(levels)] if levels else None
+        if window:
+            entry["window"] = window_state.WINDOW_STATES[max(states)] if states else None
         found.append(entry)
     minutes = (starts[-1] - starts[0]) / 60000
     return {"count": len(found), "per_minute": round(len(found) / minutes, 2) if minutes > 0 else None,

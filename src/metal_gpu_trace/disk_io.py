@@ -15,7 +15,7 @@ if __package__ in (None, ""):  # run by path (perf_record.sh does): make the pac
 RUSAGE_INFO_V2 = 2
 RI_DISKIO_BYTESREAD_OFFSET = 144  # 16-byte uuid + 16 uint64 fields before ri_diskio_bytesread in rusage_info_v2
 _RUSAGE_BUF_SIZE = 512
-_SKIP_CMD = re.compile(r"xctrace|awk|zsh|perf_record|ps -axo|disk_io")
+_SKIP_CMD = re.compile(r"xctrace|awk|zsh|perf_record|ps -axo|disk_io|window_state")
 _LIBPROC = None
 
 
@@ -58,7 +58,7 @@ def rates(samples):
     return out
 
 
-def _matching_pids(exe):
+def matching_pids(exe):
     """Returns PIDs whose command line contains `exe`, excluding the recorder and shell helpers."""
     try:
         raw = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True, errors="replace")
@@ -97,7 +97,7 @@ def main(argv=None):
         for t in range(seconds + 6):
             if stop:
                 break
-            pids = [fixed_pid] if fixed_pid is not None else _matching_pids(exe)
+            pids = [fixed_pid] if fixed_pid is not None else matching_pids(exe)
             total = 0
             for pid in pids:
                 val = read_bytes(pid)
