@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ Each hitch carries `gpu_ms` and, in new macOS runs, `gpu_idle_ms`, `encoders` and `short_encoder_share`. A hitch with the GPU idle for 40 % of it and the program's CPU under 25 % is named `idle_wait` instead of `cpu_or_wait`; runs summarized before keep their causes.
+
 ## 0.40.0 — 2026-12-18
 
 (Flags runs recorded on different Macs, counts the program's memory faults, and ships an agent skill. Proof: [docs/evidence/v0.40.0.md](docs/evidence/v0.40.0.md).)

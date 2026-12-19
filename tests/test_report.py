@@ -1660,3 +1660,38 @@ def test_missing_virtual_memory_table_is_named_when_asked(tmp_path):
             os.environ["PERF_INSTRUMENTS"] = saved
     assert "virtual-memory" in asked["missing_tables"] and "memory_faults" not in asked, asked["missing_tables"]
     assert "virtual-memory" not in plain["missing_tables"], plain["missing_tables"]
+
+
+def test_attribute_hitches_gpu_signals_and_idle_wait():
+    """With the GPU spans, each hitch carries gpu_idle_ms (the interval minus the GPU busy time inside it, overlapping
+    spans counted once), and the encoders and short-encoder share of the frame that ran during it; with cpu too, a
+    hitch with the GPU idle for 40 % of it and CPU under 25 % is idle_wait. Busy CPU, a busy GPU or no cpu samples keep
+    cpu_or_wait, and without spans none of these keys appear."""
+    starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100], run by frame 3
+    frames, totals = list(range(len(starts))), [4.0] * len(starts)
+    ms = 1_000_000
+
+    def span(frame, start_ms, dur_ms, encoder):
+        return (frame, int(start_ms * ms), int(dur_ms * ms), encoder, f"cb{frame}")
+    spans = [span(f, starts[f], 4.0, f"e{f}") for f in frames]
+    spans += [span(3, 35.0, 0.01, "short1"), span(3, 34.0, 10.0, "long1"), span(3, 36.0, 2.0, "long2")]
+    for cpu, cause in (([(50.0, 5.0)], "idle_wait"), ([(50.0, 150.0)], "cpu_or_wait"), ([], "cpu_or_wait")):
+        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=cpu, spans=spans)
+        worst = found["worst"][0]
+        assert found["causes"] == {cause: 1}, (cpu, found)
+        # busy in (30, 100]: 30-34 (frame 3's own span) and 34-44 merged with the others: 14 ms, idle 56 ms
+        assert worst["gpu_idle_ms"] == 56.0 and worst["gpu_ms"] == 4.0, worst
+        assert worst["encoders"] == 4 and worst["short_encoder_share"] == 0.25, worst
+    heavy = [span(f, starts[f], 4.0, f"e{f}") for f in frames] + [span(3, 30.0, 60.0, "big")]
+    found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=heavy)
+    assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["gpu_idle_ms"] == 10.0, found  # GPU busy 60 of 70
+    # work of a frame never presented (number 99, not in frames) still kept the GPU busy: not idle, not idle_wait
+    stalled = [span(f, starts[f], 4.0, f"e{f}") for f in frames] + [span(99, 32.0, 66.0, "stalled")]
+    found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=stalled)
+    assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["gpu_idle_ms"] == 2.0, found
+    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)])
+    assert none["causes"] == {"cpu_or_wait": 1}, none
+    assert not {"gpu_idle_ms", "encoders", "short_encoder_share"} & set(none["worst"][0]), none
+    empty = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=[])
+    assert empty["worst"][0]["gpu_idle_ms"] == 70.0 and empty["worst"][0]["encoders"] == 0, empty
+    assert empty["worst"][0]["short_encoder_share"] is None and empty["causes"] == {"idle_wait": 1}, empty
