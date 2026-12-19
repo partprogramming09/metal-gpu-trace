@@ -34,9 +34,12 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
 - Check with `python3 -I tests/run.py`; it must print `ok`. Lint as CI does: `uvx ruff@0.14.0 check src tests`. `python -m pytest tests` also runs the Windows tests on
   Windows.
 - Commits are fine without asking; never tag, push, merge or release without the owner's explicit go-ahead.
-- A pull request is for integrating a code feature or fix. A change with no code (docs, wording, config, notes) does not
-  get a PR; it goes straight to `main` once the owner says push. Exception: it touches important project data (summary
-  contract, release facts, security, secrets) or fixes an error; then it gets a PR.
+- `main` is protected: every change, docs included, reaches it through a pull request whose checks pass (the macOS and
+  Windows jobs skip themselves on text-only changes). Push and open the PR only once the owner says so.
+- Before committing a feature that adds or renames summary keys or samples a clock: record one short real run and read
+  the new keys in its summary, check each name against `docs/guides/data-and-lifecycle/json-keys.md` (no clash with a
+  neighbour key or value), and run `/code-review` on the diff. Fixes found after the commit cost a second commit.
+- When a PR merges, update `Estado` and `Siguiente paso` of its plan in `docs/plans/` in the same session.
 
 ## Summary contract (from `schema_version` 3)
 
