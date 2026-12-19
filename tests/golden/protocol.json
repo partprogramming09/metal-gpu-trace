@@ -202,14 +202,15 @@
       "readOnlyHint": false,
       "title": "Save or record a reference"
      },
-     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under name and silently replaces a reference of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of references.",
+     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (runs, range per metric, spread_pct); name with runs saves those runs under name, replacing one of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, and saves them; it takes about count x (seconds + cooldown_s + read-back). action=delete removes the reference name; its runs stay. References live in the runs folder; an unknown name is an error. Returns the reference, the list, or what was deleted.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default save): save, record",
+        "description": "which operation to run (default save): save, record, delete",
         "enum": [
          "save",
-         "record"
+         "record",
+         "delete"
         ],
         "type": "string"
        },
@@ -282,7 +283,7 @@
         "type": "integer"
        },
        "name": {
-        "description": "save: reference name; alone, shows that reference; record: name: letters, digits, '.', '_', '-'",
+        "description": "save: reference name; alone, shows that reference; record, delete: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "prefix": {
@@ -309,7 +310,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
+        "description": "(save, record) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {
@@ -2204,14 +2205,15 @@
       "readOnlyHint": false,
       "title": "Save or record a reference"
      },
-     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under name and silently replaces a reference of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of references.",
+     "description": "Saves and reads named references (baselines): the range that several equal runs span, which perf_check (action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs once use perf_compare instead. action=save (default): with no arguments lists the references; name alone shows one (runs, range per metric, spread_pct); name with runs saves those runs under name, replacing one of that name. action=record: records count equal runs (default 3, 1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, and saves them; it takes about count x (seconds + cooldown_s + read-back). action=delete removes the reference name; its runs stay. References live in the runs folder; an unknown name is an error. Returns the reference, the list, or what was deleted.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default save): save, record",
+        "description": "which operation to run (default save): save, record, delete",
         "enum": [
          "save",
-         "record"
+         "record",
+         "delete"
         ],
         "type": "string"
        },
@@ -2284,7 +2286,7 @@
         "type": "integer"
        },
        "name": {
-        "description": "save: reference name; alone, shows that reference; record: name: letters, digits, '.', '_', '-'",
+        "description": "save: reference name; alone, shows that reference; record, delete: name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "prefix": {
@@ -2311,7 +2313,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
+        "description": "(save, record) seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {

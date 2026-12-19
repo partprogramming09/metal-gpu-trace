@@ -225,6 +225,17 @@ def tool_perf_baseline(name=None, runs=None, skip_s=0):
     return {"baselines": [{"name": n, "runs": b["runs"], "set": b["set"]} for n, b in baselines.items()]}
 
 
+def tool_perf_baseline_delete(name):
+    """Removes the reference name from the baselines file; its runs stay, so perf_runs_delete can remove them next.
+    Returns the deleted reference's runs and the names left."""
+    baselines = load_baselines()
+    if name not in baselines:
+        raise paths.ToolError(f"no reference {name}; perf_baseline with no arguments lists them")
+    runs = baselines.pop(name)["runs"]
+    paths.write_file(config.BASELINES, json.dumps(baselines))
+    return {"deleted": name, "runs": runs, "baselines": list(baselines)}
+
+
 @reads_recordings
 def tool_perf_check(run, baseline, margin_pct=3):
     """Judges a recording against a reference from perf_baseline: regressed when FPS falls under the reference's lowest, or

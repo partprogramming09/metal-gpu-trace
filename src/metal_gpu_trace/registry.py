@@ -155,6 +155,8 @@ BRANCHES = {
                   "skip_s": {"type": "number", "description": SKIP + "; perf_check applies the same cut"},
          **{k: v for k, v in SAME.items() if k != "label"}}, ["name"]),
         hints("Record a reference", destructive=True)),
+    "perf_baseline_delete": (analysis.tool_perf_baseline_delete, schema({"name": NAME}, ["name"]),
+                             hints("Delete a reference", destructive=True)),
     "perf_sweep": (experiments.tool_perf_sweep, schema(
         {"name": NAME,
          "variable": {**S, "description": "what changes: dim, example, api, size, or env:NAME"},
@@ -353,19 +355,19 @@ MERGED = {
         ),
     },
     "perf_baseline": {
-        "actions": {"save": "perf_baseline", "record": "perf_baseline_record"},
+        "actions": {"save": "perf_baseline", "record": "perf_baseline_record", "delete": "perf_baseline_delete"},
         "default": "save",
         "hints": hints("Save or record a reference", destructive=True, idempotent=False),
         "doc": (
             "Saves and reads named references (baselines): the range that several equal runs span, which perf_check "
             "(action=baseline) judges a new run against. Use it once a setting is worth guarding; to compare two runs "
             "once use perf_compare instead. action=save (default): with no arguments lists the references; name alone "
-            "shows one (its runs, range per metric and spread_pct); name with runs saves those existing runs under "
-            "name and silently replaces a reference of that name. action=record: records count equal runs (default 3, "
-            "1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, then saves "
-            "them as name; it takes about count x (seconds + cooldown_s + read-back). References live in the "
-            "baselines file of the runs folder; an unknown name is an error. Returns the reference or the list of "
-            "references."
+            "shows one (runs, range per metric, spread_pct); name with runs saves those runs under name, "
+            "replacing one of that name. action=record: records count equal runs (default 3, "
+            "1-10) named name-1 to name-N with perf_record's arguments, stopping the program after each, and saves "
+            "them; it takes about count x (seconds + cooldown_s + read-back). action=delete removes the reference "
+            "name; its runs stay. References live in the runs folder; an unknown name is an error. Returns the "
+            "reference, the list, or what was deleted."
         ),
     },
     "perf_experiment": {
@@ -531,9 +533,11 @@ def _merged_schema(spec):
             acts = ", ".join(a for a, _ in entries)
             prop["description"] = f"({acts}) {prop.get('description', '')}".strip()
         elif len({v.get("description") for _, v in entries}) > 1:
-            # Shared across all branches with differing descriptions: mention each action's meaning concisely
-            parts = [f"{a}: {v.get('description', '')}" for a, v in entries]
-            prop["description"] = "; ".join(parts)
+            # Shared across all branches with differing descriptions: each meaning once, after the actions that share it
+            meanings = {}
+            for a, v in entries:
+                meanings.setdefault(v.get("description", ""), []).append(a)
+            prop["description"] = "; ".join(f"{', '.join(acts)}: {d}" for d, acts in meanings.items())
         props[k] = prop
     required = (["action"] if default is None else [])
     branch_reqs = [set(BRANCHES[b][1].get("required", ())) for b in actions.values()]
