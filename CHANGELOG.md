@@ -13,6 +13,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Changed
 
 - 🛠️ For contributors: `python3 -I tests/run.py --fast` leaves out the 20 tests marked `slow` (real processes, a whole-tree scan) for a quick loop, about 60 s instead of about 125 s on an Apple silicon Mac; CI and the release still run everything. The whole suite also got faster (about 210 s before): the test stub of `xcrun` now fails an export at once instead of sleeping like a recording, and the `memory_pressure` stubs no longer leave a `sleep` running for 5 minutes after the tests.
+- 🛠️ For contributors: `tests/run.py` fails, naming the module, when a module leaves a process it started running (one left in the run's process group, or carrying the run's mark in its environment), and kills it. It found one more: `wait_for_process`'s test left the `sleep` of its script running for 30 s.
 
 ### Fixed
 

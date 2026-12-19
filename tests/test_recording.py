@@ -4,11 +4,12 @@ import os
 import pathlib
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import time
 
-from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
+from support import ROOT, PKG, HANG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -405,7 +406,7 @@ def test_overrun(tmp_path):
     # an xctrace that starts its .trace and never finishes
     xcrun = stubs / "xcrun"
     xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
-                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
     (out / ".tmp").mkdir()
@@ -434,7 +435,7 @@ def test_overrun_removes_lock_with_pid(tmp_path):
     stubs, out, program = hang_stubs(tmp_path)
     (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
                                  "test -s $PERF_LOCK/pid || exit 9\n"
-                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     saved = config.OUT, recording.deadline, os.environ["PATH"], config.LOCK
     config.OUT, recording.deadline, config.LOCK = out, lambda seconds: 3, tmp_path / "cache" / "recording.lock"
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
@@ -2019,8 +2020,8 @@ def test_attach_waits_for_the_program(tmp_path):
     program = tmp_path / token
     program.write_text("#!/bin/sh\nsleep 30\n")
     program.chmod(0o755)
-    proc = []
-    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)])))
+    proc = []  # in a group of its own, so the finally below stops the script's sleep with it
+    timer = threading.Timer(0.6, lambda: proc.append(subprocess.Popen([str(program)], start_new_session=True)))
     timer.start()
     try:
         recording.wait_for_process(token, 10)  # returns once the program runs
@@ -2028,7 +2029,7 @@ def test_attach_waits_for_the_program(tmp_path):
     finally:
         timer.cancel()
         for p in proc:
-            p.kill()
+            os.killpg(p.pid, signal.SIGKILL)
             p.wait()
     cancel = threading.Event()
     cancel.set()
@@ -2364,6 +2365,7 @@ def test_memory_faults_reach_xctrace_in_attach_and_launch(tmp_path):
             assert "memory_faults" in str(error), error
     finally:
         running.kill()
+        running.wait()
         config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
         if saved[3] is None:
             os.environ.pop("PERF_MIN_FREE_GB", None)

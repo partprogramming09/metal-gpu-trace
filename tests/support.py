@@ -86,6 +86,11 @@ def unique_program(directory, prefix="prog"):
     program.chmod(0o755)
     return program
 
+# how a stub xctrace hangs: a TERM (perf_record.sh stops xctrace so) ends its sleep with it, or the sleep is left
+# running for a minute after the test (tests/run.py fails a module that leaves one)
+HANG = "trap 'kill $! 2>/dev/null; exit 143' TERM\nsleep 60 &\nwait $!\n"
+
+
 def hang_stubs(tmp_path):
     """Returns (stubs directory, runs directory, program) for a recording whose xctrace starts and never finishes."""
     if sys.platform == "win32":
@@ -102,7 +107,7 @@ def hang_stubs(tmp_path):
                      "args=(\"$@\")\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n"
                      "i=${args[(i)--]}\n(( i <= $#args )) && python3 -I -c "
                      "'import os, sys; os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \"${(@)args[i+1,-1]}\" &\n"
-                     "sleep 60\n")
+                     + HANG)
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
     return stubs, out, program
