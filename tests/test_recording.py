@@ -2425,3 +2425,39 @@ def test_hold_memory_pressure_reads_what_memory_pressure_says(tmp_path):
             raise AssertionError("a missing memory_pressure must be refused")
     finally:
         config.MEMORY_PRESSURE = saved
+
+
+@macos_only
+def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
+    """xctrace has LaunchServices start what it launches, and LaunchServices can start another app of the same name
+    instead (a Wine wrapper bundle named after an .exe did, and the run had no GPU work): perf_record.sh launches
+    /bin/sh, which execs the program. A DYLD_ variable, which /bin/sh drops, keeps the direct launch."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    calls = tmp_path / "calls"
+    # an xctrace that notes its arguments, one per line, and writes no trace: the run then fails, which is fine here
+    (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                                 f"[[ $2 == record ]] && print -l -- $@ >> {calls}\nexit 0\n")
+    (stubs / "xcrun").chmod(0o755)
+    program = unique_program(tmp_path, "launched")
+    saved = config.OUT, os.environ["PATH"], config.LOCK, os.environ.get("PERF_MIN_FREE_GB")
+    config.OUT, config.LOCK = out, tmp_path / "recording.lock"
+    os.environ["PATH"], os.environ["PERF_MIN_FREE_GB"] = f"{stubs}:{saved[1]}", "0"
+    try:
+        for env in ("", "DYLD_INSERT_LIBRARIES=/x.dylib"):
+            try:
+                recording.tool_perf_record("ln", str(program), seconds=1, wine="native", args="-w 1", env=env)
+            except paths.ToolError:
+                pass
+    finally:
+        config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        if saved[3] is None:
+            os.environ.pop("PERF_MIN_FREE_GB", None)
+        else:
+            os.environ["PERF_MIN_FREE_GB"] = saved[3]
+    records = calls.read_text().split("xctrace\nrecord\n")[1:]
+    launched = [r.splitlines()[r.splitlines().index("--launch") + 2:] for r in records]
+    assert launched == [["/bin/sh", "-c", 'exec "$@"', "sh", str(program.resolve()), "-w", "1"],
+                        [str(program.resolve()), "-w", "1"]], launched
