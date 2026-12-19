@@ -107,21 +107,16 @@ def main(argv=None):
 
     signal.signal(signal.SIGTERM, _on_term)
     signal.signal(signal.SIGINT, _on_term)
-    start = time.monotonic()
     with open(out_csv, "w", encoding="utf-8") as handle:
         handle.write("unix_ms,state,covered_share\n")
         handle.flush()
-        for tick in range(seconds + 6):
-            if stop:
-                break
+        for _ in disk_io.ticks(seconds + 5, lambda: stop):
             pids = [fixed_pid] if fixed_pid is not None else disk_io.matching_pids(exe)
             found = snapshot(pids) if pids else {"on": [], "own": []}
             if found is not None:
                 state, share = classify(found, set(pids))
                 handle.write(f"{int(time.time() * 1000)},{state},{'' if share is None else share}\n")
                 handle.flush()
-            if tick < seconds + 5 and not stop:
-                time.sleep(max(0.0, start + tick + 1 - time.monotonic()))
     return 0
 
 

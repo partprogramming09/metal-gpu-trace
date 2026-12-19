@@ -75,6 +75,19 @@ def matching_pids(exe):
     return pids
 
 
+def ticks(last_s, stopped=lambda: False, clock=time.monotonic, sleep=time.sleep):
+    """Yields the whole seconds since the first tick, from 0 to `last_s`, one per second of `clock`. A tick whose work
+    ran past its second is stamped with the second it starts in (skipping one), never with its count: a count drifts
+    from the clock by each tick's own cost (66 ticks took 70 s), and the samples are matched to hitches by time."""
+    start, t = clock(), 0
+    while t <= last_s and not stopped():
+        yield t
+        if t >= last_s:
+            return
+        sleep(max(0.0, start + t + 1 - clock()))
+        t = max(int(clock() - start), t + 1)
+
+
 def main(argv=None):
     """Samples cumulative disk-read bytes once per second for `seconds + 5` seconds into `out_csv`."""
     args = sys.argv[1:] if argv is None else argv
@@ -94,9 +107,7 @@ def main(argv=None):
     with open(out_csv, "w", encoding="utf-8") as handle:
         handle.write("time_s,read_bytes\n")
         handle.flush()
-        for t in range(seconds + 6):
-            if stop:
-                break
+        for t in ticks(seconds + 5, lambda: stop):
             pids = [fixed_pid] if fixed_pid is not None else matching_pids(exe)
             total = 0
             for pid in pids:
@@ -105,8 +116,6 @@ def main(argv=None):
                     total += val
             handle.write(f"{t},{total}\n")
             handle.flush()
-            if t < seconds + 5 and not stop:
-                time.sleep(1)
     return 0
 
 

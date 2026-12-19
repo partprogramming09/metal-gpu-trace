@@ -11,6 +11,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - ✨ macOS recordings sample the whole Mac's memory pressure level (`sysctl kern.memorystatus_vm_pressure_level`) once per second into `<run>.pressure.csv`. The summary gets `system_memory_pressure` (share of samples at `normal`, `warning` and `critical`, and the worst), and each hitch `system_pressure`, the worst level around it, which `perf_diagnose action=incidents` lists with the other signals. A label only: no hitch changes cause, and runs recorded before have neither key.
 - ✨ macOS recordings sample the program's window once per second into `<run>.window.csv`: on screen, covered by other windows (half its area or more), off screen (hidden, minimized, another Space) or not there yet. The summary gets `window_visibility` and each hitch `window_state`, which `perf_diagnose action=incidents` lists; like the pressure level, a label that changes no cause. It is meant to tell a window that was not on screen from a hang. Both samplers stamp the wall clock and are matched to hitches through `.t0`.
 
+### Fixed
+
+- 🐛 The once-per-second samplers of a macOS recording (`rss.csv`, `agx.csv`, `disk.csv`) stamped each row with its tick count, and each tick took its work plus a second: in a test where `ioreg` takes 0.9 s, the fourth row said 3 s when 5.9 s had passed. Each row now carries the second its tick began in (one shared rule, `disk_io.ticks`, in Python and in the shell loop), so `split_scenes_per_min`, `recoveries_per_min`, the disk read rates and the disk reading of each hitch keep to the clock. Runs recorded before keep their files.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
