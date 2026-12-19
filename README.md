@@ -134,12 +134,11 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.41.0 lists hitches one by one with their cause and signals, reads long runs for memory growth and slowdown, and checks screenshots cell by cell; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.42.0 says, for each macOS recording, how hard the whole Mac was pressed for memory and whether the program's window was on screen, and `perf_check` says how much of a change the reference's own noise could explain; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
-- ✨ **Incidents.** `perf_diagnose` (`action=incidents`) lists the worst hitches of a macOS run one by one, with the cause, how sure it is, the signals and the frames around each. Proof: [incidents](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#incidents)
-- ✨ **Soak.** `perf_diagnose` (`action=soak`) says whether Metal memory keeps growing after warm-up and whether GPU time per frame rises, and whether the Mac was hot meanwhile. Proof: [soak](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#soak)
-- ✨ **Hitch signals.** Each hitch says how long the GPU sat idle in it and how many encoders its frame used; one where both the GPU and the program waited is named `idle_wait`. Proof: [signals](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#hitch-signals-and-idle_wait)
-- ✨ **Grid checks.** `screenshots_check` with `grid_cells` names the cells of a missing-texture magenta, a local flicker or a black patch that spreads. Proof: [grid](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.41.0.md#grid-checks-on-screenshots)
+- ✨ **Noise band.** `perf_check` (`action=baseline`) with 3 or more reference runs gives the 90 % band one more equal run would fall in, and where this run falls; the verdict does not change. Proof: [noise band](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#noise-band)
+- ✨ **Memory pressure.** A macOS recording samples the Mac's memory pressure level once per second; the summary gives the share at each level and each hitch the worst level around it. Proof: [memory pressure](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#memory-pressure)
+- ✨ **Window visibility.** A macOS recording samples whether the program's window was on screen, covered or off screen; the summary and each hitch say so, to tell a hidden window from a hang. Proof: [window visibility](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.42.0.md#window-visibility)
 
 ## For developers
 
