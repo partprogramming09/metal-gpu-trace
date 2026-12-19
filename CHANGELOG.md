@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `screenshots_check` takes `grid_cells`: it checks each screenshot on a 16 x 16 grid and names the cells of `magenta` (the usual missing-texture fill) and, with `sequence`, `local_flicker` (one frame changes a few cells its neighbours agree on) and `black_spread` (black cells growing out of black cells for 3 frames, as a NaN spreads). Off by default, so existing calls answer as before; the tool list grows by 194 characters.
+
 ## 0.40.0 — 2026-12-18
 
 (Flags runs recorded on different Macs, counts the program's memory faults, and ships an agent skill. Proof: [docs/evidence/v0.40.0.md](docs/evidence/v0.40.0.md).)

@@ -32,7 +32,7 @@ Picks the server's tool for each job and the order to call them in. The server's
 | Raw Instruments tables | `trace_query action=tables trace=<run>`, then `trace_query action=query trace=<run> schema=<schema>` |
 | Inside one frame (.gputrace) | `capture_read capture=<file>`; two captures: `capture_read action=diff a=<file> b=<file>` |
 | A timeline to open in Perfetto | `perf_export_trace run=<run>` |
-| Black, frozen or flickering screenshots | `screenshots_check path=<folder> sequence=true` |
+| Black, frozen or flickering screenshots | `screenshots_check path=<folder> sequence=true` (`grid_cells=true` for magenta, local flicker, spreading black) |
 | What a Wine log says is missing | `wine_log_census path=<log>` |
 | Free disk | `perf_runs_delete runs=[…]` (a dry run by default; read it, then pass `dry_run=false`) |
 

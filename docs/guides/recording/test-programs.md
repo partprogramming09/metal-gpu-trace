@@ -30,6 +30,14 @@ to `METAL_TRACE_READ`, and call `screenshots_check` with `path=<mac run>.shots` 
 Different GPUs never reach an SSIM of 1.0, so pick `min_ssim` after measuring a baseline pair, and make sure both
 captures have the same size in physical pixels (watch macOS Retina scaling and Windows DPI scaling).
 
+`grid_cells=true` also splits every screenshot into a 16 x 16 grid and names the cells (`[column, row]`, 8 at most) of
+three local problems (`screenshots.py::grid_findings`): `magenta`, 40 % or more of a cell near (255, 0, 255), the usual
+missing-texture fill; with `sequence`, `local_flicker`, a frame that changes a quarter or more of a cell's samples
+while the frames around it agree on that cell and on 85 % of all cells; and `black_spread`, black cells (90 % of their
+samples under 8) that grow for 3 frames in a row, each new one next to an earlier one, by 3 cells or more, as a NaN
+spreads across the picture. They are hints to look at, not proof: a blinking cursor is local flicker (leave it out
+with `ignore_rects`) and walking into a shadow can spread black. All the bars are choices, not measured on games.
+
 ## How a request becomes a command
 
 `workload_command`, `workloads.py::workload_command`:

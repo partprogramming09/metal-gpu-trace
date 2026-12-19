@@ -24,6 +24,14 @@ MAX_PIXELS = 8_500_000  # a 4K frame; the pure-Python decoder takes seconds per 
 MAX_FILE_BYTES = 64 * 2**20
 MAX_TOTAL_PIXELS = 12_000_000  # across one call: the decoder is pure Python and holds each frame's samples
 SIGNATURE = b"\x89PNG\r\n\x1a\n"
+GRID = 16  # cells per side for the grid checks
+CELL_CHANGED = 0.25  # share of a cell's samples that must differ for the cell to count as changed
+STABLE_CELLS = 0.85  # share of cells alike in the two neighbours before one frame's local change counts as flicker
+MAGENTA_SHARE = 0.4  # near (255, 0, 255); a magenta-and-black checkerboard, the usual missing-texture fill, covers half a cell
+BLACK_CELL = 0.9  # share of a cell's samples under BLACK_MEAN that makes it a black cell
+SPREAD_FRAMES = 3  # frames in a row in which the black cells keep growing from the ones before
+SPREAD_CELLS = 3  # black cells gained over those frames
+MAX_LISTED = 8
 
 
 def decode(data, name="image"):
@@ -145,6 +153,71 @@ def single(pixels):
     if flat < FLAT_SHARE:
         return None
     return "black" if sum(first) / 3 < BLACK_MEAN else "uniform"
+
+
+def grid(frame, rects):
+    """Returns GRID x GRID lists (row by row) of the sampled (r, g, b) pixels in each cell, ignored rectangles left out."""
+    width, height, channels, rows = frame
+    cells = [[] for _ in range(GRID * GRID)]
+    for y in range(0, height, STEP):
+        row, cell_row = rows[y], y * GRID // height * GRID
+        for x in range(0, width, STEP):
+            if not any(x0 * width <= x < x1 * width and y0 * height <= y < y1 * height for x0, y0, x1, y1 in rects):
+                cells[cell_row + x * GRID // width].append(tuple(row[x * channels:x * channels + 3]))
+    return cells
+
+
+def _named(indexes):
+    """Returns up to MAX_LISTED cells as [column, row]."""
+    return [[i % GRID, i // GRID] for i in sorted(indexes)[:MAX_LISTED]]
+
+
+def _magenta(cell):
+    return bool(cell) and sum(r >= 240 and g <= 16 and b >= 240 for r, g, b in cell) / len(cell) >= MAGENTA_SHARE
+
+
+def _black(cell):
+    return bool(cell) and sum(max(px) < BLACK_MEAN for px in cell) / len(cell) >= BLACK_CELL
+
+
+def _touches(i, cells):
+    """True when cell i is one of `cells` or next to one of them (diagonals count)."""
+    col, row = i % GRID, i // GRID
+    return any((row + dy) * GRID + col + dx in cells for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+               if 0 <= row + dy < GRID and 0 <= col + dx < GRID)
+
+
+def grid_findings(files, grids, sequence, flickered):
+    """Returns magenta cells per frame and, for a sequence, local_flicker (one frame changes a few cells its
+    neighbours agree on) and black_spread (black cells growing out of black cells, as a NaN spreads)."""
+    findings = []
+    for file, cells in zip(files, grids):
+        hit = [i for i, cell in enumerate(cells) if _magenta(cell)]
+        if hit:
+            findings.append({"file": file.name, "problem": "magenta", "cells": _named(hit)})
+    if not sequence or len(grids) < 3:
+        return findings
+    for k in range(1, len(grids) - 1):
+        if files[k].name in flickered:
+            continue
+        prev, cur, nxt = grids[k - 1], grids[k], grids[k + 1]
+        filled = [i for i in range(GRID * GRID) if prev[i]]
+        alike = [i for i in filled if share_different(prev[i], nxt[i]) <= CHANGED]
+        flips = [i for i in alike if share_different(prev[i], cur[i]) > CELL_CHANGED
+                 and share_different(cur[i], nxt[i]) > CELL_CHANGED]
+        if flips and len(alike) >= STABLE_CELLS * len(filled):
+            findings.append({"file": files[k].name, "problem": "local_flicker", "cells": _named(flips)})
+    black = [{i for i, cell in enumerate(cells) if _black(cell)} for cells in grids]
+    filled = sum(bool(cell) for cell in grids[0])
+    spreading = False
+    for k in range(SPREAD_FRAMES, len(black)):
+        window = black[k - SPREAD_FRAMES:k + 1]
+        grows = all(a and a < b and all(_touches(i, a) for i in b - a) for a, b in zip(window, window[1:]))
+        spreading = spreading and grows
+        if grows and len(window[-1]) - len(window[0]) >= SPREAD_CELLS and len(window[-1]) < filled and not spreading:
+            findings.append({"file": files[k].name, "problem": "black_spread", "cells": _named(window[-1] - window[0])})
+            spreading = True
+    return findings
 
 
 def natural(name):
@@ -325,8 +398,10 @@ def _write_diff(name, data):
     return f"diffs/{name}"
 
 
-def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=None, save_diff=False, min_ssim=None):
+def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=None, save_diff=False, min_ssim=None,
+                           grid_cells=False):
     """Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.
+    `grid_cells` adds hints with their `cells` [column, row]: magenta (missing texture), local_flicker, black_spread.
     `reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed
     block) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in
     METAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:
@@ -337,6 +412,8 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=No
         raise paths.ToolError("sequence is true or false")
     if not isinstance(save_diff, bool):
         raise paths.ToolError("save_diff is true or false")
+    if not isinstance(grid_cells, bool):
+        raise paths.ToolError("grid_cells is true or false")
     if min_ssim is not None and (
         isinstance(min_ssim, bool) or not isinstance(min_ssim, (int, float)) or not math.isfinite(min_ssim)
         or not 0 <= min_ssim <= 1
@@ -370,6 +447,10 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=No
         for i in range(1, len(frames) - 1):
             if diffs[i - 1] > CHANGED and diffs[i] > CHANGED and share_different(frames[i - 1], frames[i + 1]) <= SAME:
                 findings.append({"file": files[i].name, "problem": "flicker"})
+    if grid_cells:
+        flickered = {f["file"] for f in findings if f["problem"] == "flicker"}
+        grids = [grid(decoded_by_name[file.name], rects) for file in files]
+        findings += grid_findings(files, grids, sequence and len(sizes) == 1, flickered)
     result = {"frames": len(files), "ok": not findings, "findings": findings}
     if reference is None:
         return result
