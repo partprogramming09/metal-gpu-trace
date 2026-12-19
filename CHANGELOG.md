@@ -11,6 +11,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - ✨ macOS recordings sample the whole Mac's memory pressure level (`sysctl kern.memorystatus_vm_pressure_level`) once per second into `<run>.pressure.csv`. The summary gets `system_memory_pressure` (share of samples at `normal`, `warning` and `critical`, and the worst), and each hitch `system_pressure`, the worst level around it, which `perf_diagnose action=incidents` lists with the other signals. A label only: no hitch changes cause, and runs recorded before have neither key.
 - ✨ macOS recordings sample the program's window once per second into `<run>.window.csv`: on screen, covered by other windows (half its area or more), off screen (hidden, minimized, another Space) or not there yet. The summary gets `window_visibility` and each hitch `window_state`, which `perf_diagnose action=incidents` lists; like the pressure level, a label that changes no cause. It is meant to tell a window that was not on screen from a hang. Both samplers stamp the wall clock and are matched to hitches through `.t0`.
 
+### Changed
+
+- 🛠️ For contributors: `python3 -I tests/run.py --fast` leaves out the 20 tests marked `slow` (real processes, a whole-tree scan) for a quick loop, about 60 s instead of about 125 s on an Apple silicon Mac; CI and the release still run everything. The whole suite also got faster (about 210 s before): the test stub of `xcrun` now fails an export at once instead of sleeping like a recording, and the `memory_pressure` stubs no longer leave a `sleep` running for 5 minutes after the tests.
+
 ### Fixed
 
 - 🐛 On macOS, `perf_record` launches the program through `/bin/sh`, which runs it in place (same process). xctrace had macOS start the program by name, and an app registered under the same name (a Wine wrapper bundle named after an `.exe`) could start instead: the program never ran and the recording failed with `the program did no GPU work`. The summary still names the program and its arguments; a run that sets a `DYLD_` variable (which `/bin/sh` drops) launches the program directly as before.

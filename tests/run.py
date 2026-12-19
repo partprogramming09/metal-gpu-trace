@@ -1,4 +1,7 @@
-"""Runs every test_* function of every tests/test_*.py without pytest: python3 -I tests/run.py [module ...].
+"""Runs every test_* function of every tests/test_*.py without pytest: python3 -I tests/run.py [--fast] [module ...].
+
+--fast leaves out the tests marked support.slow (real processes, seconds each) for a quick loop while working; run the
+whole suite before a commit, as CI does.
 
 Each module runs its tests in source order; a test that takes tmp_path gets a fresh temporary directory. The first
 failure stops the run with its traceback and a non-zero exit. test_perf_record_windows.py is left out: it needs
@@ -35,15 +38,28 @@ def run(test):
     return True
 
 
-def main(names):
+def chosen(tests, fast):
+    """Returns (the tests to run, how many --fast left out)."""
+    kept = [t for t in tests if not (fast and getattr(t, "slow", False))]
+    return kept, len(tests) - len(kept)
+
+
+def main(args):
+    unknown = [a for a in args if a.startswith("-") and a != "--fast"]
+    if unknown:
+        sys.exit(f"unknown option {unknown[0]}; usage: python3 -I tests/run.py [--fast] [module ...]")
+    fast = "--fast" in args
+    names = [a for a in args if a != "--fast"]
     sys.path.insert(0, str(HERE))
     import support  # noqa: F401  (puts src/ on sys.path)
     names = names or sorted(p.stem for p in HERE.glob("test_*.py") if p.stem not in SKIP)
-    count = 0
+    count = left_out = 0
     for name in names:
-        for test in tests_of(importlib.import_module(name)):
+        tests, skipped = chosen(tests_of(importlib.import_module(name)), fast)
+        left_out += skipped
+        for test in tests:
             count += run(test)
-    print(f"{count} tests ok")
+    print(f"{count} tests ok" + (f", {left_out} slow ones left out (--fast)" if fast else ""))
     print("ok")
 
 
