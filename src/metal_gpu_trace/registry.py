@@ -38,7 +38,7 @@ OUTPUTS = {
         "run": N, "baseline": N, "verdict": {**N, "enum": ["regressed", "improved", "same"]}, "margin_pct": NUM,
         "regressed": {"type": "array", "items": OBJ}, "improved": {"type": "array", "items": OBJ}, "unchecked": STRINGS,
         "range": OBJ, "comparison": OBJ, "skipped_s": NUM, "unpresented": UNPRESENTED, "note": N, "hint": N,
-        "hint_measure": N, "hint_unchecked": N}),
+        "hint_measure": N, "hint_unchecked": N, "noise": OBJ}),
     "perf_gate": output({
         "run": N, "pass": B, "checks": {"type": "array", "items": output(
             {"budget": N, "limit": NUM, "value": NUM_OR_NULL, "ok": B})}, "unpresented": UNPRESENTED,
@@ -455,7 +455,7 @@ MERGED = {
             "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see "
             "how much two runs differ use perf_compare; to save the reference first use perf_baseline. "
             "action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails "
-            "when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run "
+            "when it leaves the reference range by more than margin_pct (default 3); noise: band from 3+ runs. action=budgets: checks run "
             "against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is "
             "assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An "
             "unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, "

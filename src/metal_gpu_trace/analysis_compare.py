@@ -1,7 +1,9 @@
 """Comparing summaries: perf_compare's numbers and Markdown, the notes on unpresented or noisy runs, and the metric
 ranges a perf_check verdict is judged against. Part of analysis, which re-exports these names."""
 import datetime
+import math
 import re
+import statistics
 
 from metal_gpu_trace import analysis_advice, metrics, paths, recording
 
@@ -250,6 +252,44 @@ CHECKED = {
     "encoders_per_frame_p50": (lambda s: s["encoders"]["per_frame"].get("p50"), True),
     "command_buffers_per_frame_p50": (lambda s: s["encoders"]["command_buffers_per_frame"].get("p50"), True),
 }
+
+
+def _finite(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+NOISE_MIN_RUNS = 3  # a standard deviation from 2 runs is too loose to draw a band with
+
+
+def noise_bands(summaries, s, metrics_to_check):
+    """Returns, for each checked metric with a margin (not the exact `_p50` counts) and NOISE_MIN_RUNS reference runs or
+    more, the 90 % prediction band of one more equal run (mean +- t * sd * sqrt(1 + 1/n)) and where `s` falls: worse,
+    better or inside. Unlike the min-max range it does not narrow with 2 runs nor widen with 10. Informational."""
+    out = {}
+    for metric in metrics_to_check:
+        get, higher_is_worse = CHECKED[metric]
+        if metric.endswith("_p50"):
+            continue
+        values = []
+        for summary in summaries:
+            try:
+                values.append(get(summary))
+            except (KeyError, TypeError):
+                values.append(None)
+        try:
+            value = get(s)
+        except (KeyError, TypeError):
+            value = None
+        if len(values) < NOISE_MIN_RUNS or not all(_finite(v) for v in values + [value]):
+            continue
+        n, mean, sd = len(values), statistics.fmean(values), statistics.stdev(values)
+        if sd == 0:  # equal values measure no noise: a band of zero width would flag every run
+            continue
+        half = metrics.t_crit(metrics.T95, n - 1, 1.645) * sd * math.sqrt(1 + 1 / n)
+        lo, hi = mean - half, mean + half
+        side = "inside" if lo <= value <= hi else "worse" if (value > hi) == higher_is_worse else "better"
+        out[metric] = {"n": n, "band90": [round(lo, 3), round(hi, 3)], "value": round(value, 3), "falls": side}
+    return out
 
 
 def ranges(summaries):

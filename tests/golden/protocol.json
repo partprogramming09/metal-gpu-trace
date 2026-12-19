@@ -930,7 +930,7 @@
       "readOnlyHint": true,
       "title": "Check a run against a reference or budgets"
      },
-     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
+     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3); noise: band from 3+ runs. action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
      "inputSchema": {
       "properties": {
        "action": {
@@ -1022,6 +1022,9 @@
          },
          "margin_pct": {
           "type": "number"
+         },
+         "noise": {
+          "type": "object"
          },
          "note": {
           "type": "string"
@@ -2929,7 +2932,7 @@
       "readOnlyHint": true,
       "title": "Check a run against a reference or budgets"
      },
-     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3). action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
+     "description": "Gives a pass/fail verdict on one saved run, read-only; use it after a change, by hand or in CI. To see how much two runs differ use perf_compare; to save the reference first use perf_baseline. action=baseline (default): checks run against the perf_baseline reference named baseline; a metric fails when it leaves the reference range by more than margin_pct (default 3); noise: band from 3+ runs. action=budgets: checks run against the limits you pass (FPS, stutter, GPU ms, hitches, memory; at least one, nothing else is assumed); skip_s (0-600) leaves out start-up, and a run whose window stopped presenting fails. An unknown run or reference is an error. Returns ok with one result per metric, or checks [{budget, limit, value, ok}].",
      "inputSchema": {
       "properties": {
        "action": {
@@ -3021,6 +3024,9 @@
          },
          "margin_pct": {
           "type": "number"
+         },
+         "noise": {
+          "type": "object"
          },
          "note": {
           "type": "string"
