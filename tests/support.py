@@ -58,6 +58,12 @@ def macos_only(test):
         return test(tmp_path)
     return wrapper
 
+def slow(test):
+    """Marks a test that takes seconds (real processes, a whole-tree scan): `tests/run.py --fast` leaves it out; the full run and CI keep
+    it. functools.wraps copies the mark through the other decorators, in either order."""
+    test.slow = True
+    return test
+
 def posix_only(reason):
     """Skips a test on Windows with `reason` (a POSIX file mode, a `#!/bin/sh` stub that must run); no silent omission."""
     def mark(test):
@@ -89,8 +95,10 @@ def hang_stubs(tmp_path):
     out.mkdir()
     xcrun = stubs / "xcrun"
     # like xctrace, it launches what follows -- as the leader of a process group of its own; --find answers
-    # `xcrun --find xctrace`, as the real one does for preflight
+    # `xcrun --find xctrace`, as the real one does for preflight; an export fails at once, as on an empty trace (were it
+    # to sleep like the recording, each of perf_report's exports would add that sleep to the test)
     xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                     "[[ $2 == export ]] && { echo 'Document Missing Template Error' >&2; exit 1 }\n"
                      "args=(\"$@\")\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n"
                      "i=${args[(i)--]}\n(( i <= $#args )) && python3 -I -c "
                      "'import os, sys; os.setpgrp(); os.execv(sys.argv[1], sys.argv[1:])' \"${(@)args[i+1,-1]}\" &\n"

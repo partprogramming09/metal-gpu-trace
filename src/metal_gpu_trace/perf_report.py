@@ -560,12 +560,13 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if launched is None:
             raise ValueError("the trace has no launched or attached process; record it with xctrace --launch or --attach")
         pid = int(launched.attrib["pid"])
+        name, arguments = metrics.launched_program(launched.attrib.get("name"), launched.attrib.get("arguments"))
         summary = {
             "schema_version": metrics.SCHEMA_VERSION,
             "label": label,
             "trace": trace.name,
-            "process": {k: launched.attrib.get(k) for k in ("name", "pid", "termination-reason")}
-                       | {"arguments": public_arguments(launched.attrib.get("arguments"))},
+            "process": {"name": name} | {k: launched.attrib.get(k) for k in ("pid", "termination-reason")}
+                       | {"arguments": arguments},
             # the machine's name and UUID stay out: these summaries are meant to be shared
             "device": {
                 k: v

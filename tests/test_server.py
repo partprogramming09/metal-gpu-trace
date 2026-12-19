@@ -6,7 +6,7 @@ import re
 import subprocess
 import sys
 
-from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only  # also puts src/ on sys.path
+from support import ROOT, PKG, write_capture, hang_stubs, golden, wait_until, posix_only, slow  # also puts src/ on sys.path
 
 
 def test_perf_panel_is_gone():
@@ -194,6 +194,7 @@ def test_no_runs_directory(tmp_path):
     assert json.loads(proc.stdout)["result"]["structuredContent"]["total"] == 0, proc.stdout
     assert not out.exists()
 
+@slow
 def test_progress_and_cancel(tmp_path):
     """A recording reports progress to a client that sent a progressToken and stops, leaving no files, when the client
     cancels it; ping is answered while it runs."""
@@ -304,6 +305,7 @@ def test_check_cli(tmp_path):
     for bad in (("nope", "ds"), ("ok", "nope"), ("ok",), ("ok", "ds", "--margin-pct", "x")):
         assert check(*bad)[0] == 2, bad
 
+@slow
 def test_http(tmp_path):
     """`--http` serves POST /mcp on 127.0.0.1 only: it refuses to start without a token, answers 401 without the
     token, 403 for a foreign Host or Origin, 405 for GET and 202 for a notification, serves tools, and a cancel
@@ -932,6 +934,7 @@ def test_http_legacy_cancel_keeps_reply(tmp_path):
         assert code == 200 and reply["result"]["isError"] and "cancelled" in reply["result"]["content"][0]["text"], reply
         assert not worker.CALLS and not worker.CANCELLED, (worker.CALLS, worker.CANCELLED)
 
+@slow
 def test_http_close_cancels(tmp_path):
     """A modern client that closes its connection cancels the call within a second or two, and the server writes
     nothing back."""

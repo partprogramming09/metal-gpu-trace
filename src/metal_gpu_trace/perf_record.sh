@@ -189,6 +189,13 @@ elif (( validate && dyld )); then
   # /bin/sh is protected by SIP and drops DYLD_* variables before the program starts
   echo "validation messages are not kept: a DYLD_ variable would not reach the program through the shell that collects them" >&2
 fi
+# xctrace has LaunchServices start the program, and LaunchServices can start another app registered under the same
+# name instead (a Wine wrapper bundle named after an .exe did: the program never ran and the run had no GPU work).
+# /bin/sh is no such app, and exec gives the program its pid, so the trace still follows the program. /bin/sh drops
+# DYLD_* variables (SIP), so a run that sets one launches the program directly.
+if (( ! dyld )) && [[ $wine != attach && ${launcher[1]:-} != /bin/sh ]]; then
+  launcher=(/bin/sh -c 'exec "$@"' sh $launcher)
+fi
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \

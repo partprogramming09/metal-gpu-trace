@@ -3,7 +3,7 @@ import os
 import subprocess
 import time
 
-from support import PKG, hang_stubs, posix_only  # also puts src/ on sys.path
+from support import PKG, hang_stubs, posix_only, slow  # also puts src/ on sys.path
 
 from metal_gpu_trace import disk_io
 
@@ -36,6 +36,7 @@ def test_no_sleep_after_the_last_tick_and_none_when_stopped():
     assert list(disk_io.ticks(5, stopped=lambda: True, clock=lambda: 0.0, sleep=lambda s: None)) == []
 
 
+@slow
 @posix_only("a #!/bin/zsh stub")
 def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):
     """perf_record.sh's sampler stamps rss.csv and agx.csv with the second each tick starts in, read against the wall
