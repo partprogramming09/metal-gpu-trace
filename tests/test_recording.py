@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from support import ROOT, PKG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
+from support import ROOT, PKG, HANG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -406,7 +406,7 @@ def test_overrun(tmp_path):
     # an xctrace that starts its .trace and never finishes
     xcrun = stubs / "xcrun"
     xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
-                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     xcrun.chmod(0o755)
     program = unique_program(tmp_path, "hang")
     (out / ".tmp").mkdir()
@@ -435,7 +435,7 @@ def test_overrun_removes_lock_with_pid(tmp_path):
     stubs, out, program = hang_stubs(tmp_path)
     (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
                                  "test -s $PERF_LOCK/pid || exit 9\n"
-                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\nsleep 60\n")
+                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n" + HANG)
     saved = config.OUT, recording.deadline, os.environ["PATH"], config.LOCK
     config.OUT, recording.deadline, config.LOCK = out, lambda seconds: 3, tmp_path / "cache" / "recording.lock"
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
