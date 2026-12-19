@@ -1115,16 +1115,18 @@
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoders or Metal memory"
+      "title": "Diagnose encoders, memory, incidents or soak"
      },
-     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). Returns the findings and suggested_actions; run the first one that fits.",
+     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns the findings and suggested_actions; run the first one that fits.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default encoders): encoders, memory",
+        "description": "which operation to run (default encoders): encoders, memory, incidents, soak",
         "enum": [
          "encoders",
-         "memory"
+         "memory",
+         "incidents",
+         "soak"
         ],
         "type": "string"
        },
@@ -1152,8 +1154,12 @@
         "type": "integer"
        },
        "top": {
-        "description": "(memory) how many resource types to keep, the largest allocated first, default 10",
+        "description": "(memory, incidents) how many to keep, largest first: memory 10, incidents 3 (max 20) by default",
         "type": "integer"
+       },
+       "warmup_s": {
+        "description": "(soak) seconds left out at the start, 0-600, default 10",
+        "type": "number"
        }
       },
       "required": [
@@ -1301,7 +1307,7 @@
       ],
       "type": "object"
      },
-     "title": "Diagnose encoders or Metal memory"
+     "title": "Diagnose encoders, memory, incidents or soak"
     },
     {
      "annotations": {
@@ -3108,16 +3114,18 @@
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoders or Metal memory"
+      "title": "Diagnose encoders, memory, incidents or soak"
      },
-     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). Returns the findings and suggested_actions; run the first one that fits.",
+     "description": "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused when the run has no resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns the findings and suggested_actions; run the first one that fits.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default encoders): encoders, memory",
+        "description": "which operation to run (default encoders): encoders, memory, incidents, soak",
         "enum": [
          "encoders",
-         "memory"
+         "memory",
+         "incidents",
+         "soak"
         ],
         "type": "string"
        },
@@ -3145,8 +3153,12 @@
         "type": "integer"
        },
        "top": {
-        "description": "(memory) how many resource types to keep, the largest allocated first, default 10",
+        "description": "(memory, incidents) how many to keep, largest first: memory 10, incidents 3 (max 20) by default",
         "type": "integer"
+       },
+       "warmup_s": {
+        "description": "(soak) seconds left out at the start, 0-600, default 10",
+        "type": "number"
        }
       },
       "required": [
@@ -3294,7 +3306,7 @@
       ],
       "type": "object"
      },
-     "title": "Diagnose encoders or Metal memory"
+     "title": "Diagnose encoders, memory, incidents or soak"
     },
     {
      "annotations": {

@@ -82,6 +82,18 @@ def common_block(summary):
 SHORT_US = (10, 25, 50, 100, 250, 500, 1000)
 
 
+def line_fit(points):
+    """Returns (intercept, slope, r2) of the least-squares line through [(x, y)], or None when x never changes."""
+    mx, my = sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points)
+    sxx = sum((x - mx) ** 2 for x, _ in points)
+    if not sxx:
+        return None
+    slope = sum((x - mx) * (y - my) for x, y in points) / sxx
+    total = sum((y - my) ** 2 for _, y in points)
+    resid = sum((y - my - slope * (x - mx)) ** 2 for x, y in points)
+    return my - slope * mx, slope, 1 - resid / total if total else 1.0
+
+
 def stats(values):
     """Returns count, mean, median, 95th percentile and maximum of `values`, rounded to microseconds when in ms."""
     if not values:

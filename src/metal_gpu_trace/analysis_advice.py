@@ -92,6 +92,9 @@ def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
     if throttling.get("thermal_throttling_detected") is True or first_cause == "thermal":
         add("perf_experiment", {"action": "ab", "cooldown_s": 60}, "the Mac throttled: rest between recordings; 60 s is a starting value, not a "
             "measurement (with the same program arguments)")
+    if first_cause == "idle_wait":
+        add("perf_diagnose", {"action": "incidents", "run": run}, "most hitches happen while the GPU and the program's CPU both "
+            "sit idle: list the worst ones with the frames around them")
     return actions
 
 

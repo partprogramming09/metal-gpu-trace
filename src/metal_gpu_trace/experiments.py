@@ -5,7 +5,7 @@ import re
 import statistics
 import sys
 
-from metal_gpu_trace import analysis, app_metrics, fingerprint, paths, recording, workloads
+from metal_gpu_trace import analysis, app_metrics, fingerprint, metrics, paths, recording, workloads
 
 
 def tool_perf_baseline_record(name, count=3, skip_s=0, cooldown_s=0, **record):
@@ -199,18 +199,6 @@ def tool_perf_cold_warm(name, **record):
     return cold_warm_report(name, *runs)
 
 
-def line_fit(points):
-    """Returns (intercept, slope, r2) of the least-squares line through [(x, y)], or None when x never changes."""
-    mx, my = sum(x for x, _ in points) / len(points), sum(y for _, y in points) / len(points)
-    sxx = sum((x - mx) ** 2 for x, _ in points)
-    if not sxx:
-        return None
-    slope = sum((x - mx) * (y - my) for x, y in points) / sxx
-    total = sum((y - my) ** 2 for _, y in points)
-    resid = sum((y - my - slope * (x - mx)) ** 2 for x, y in points)
-    return my - slope * mx, slope, 1 - resid / total if total else 1.0
-
-
 def sweep_values(variable, values):
     """Returns the values of a sweep checked and typed (integers for dim), or raises ToolError."""
     env_name = variable[4:] if variable.startswith("env:") else None
@@ -298,7 +286,7 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     for value, names in zip(values, runs):
         summaries = [analysis.steady_summary(r, skip_s) for r in names]
         frames += [(s.get("gpu") or {}).get("frames", 0) for s in summaries]
-        metrics, spread = {}, {}
+        measured, spread = {}, {}
         for key, (path, higher) in AB_METRICS.items():
             found = []
             for item in summaries:
@@ -306,14 +294,14 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
                     item = item.get(step) if isinstance(item, dict) else None
                 if isinstance(item, (int, float)):
                     found.append(item)
-            metrics[key] = statistics.median(found) if found else None
+            measured[key] = statistics.median(found) if found else None
             spread[key] = {"cv_pct": cv_pct(found), "drift_detected": drift_detected(found, higher)}  # in round order
             per_value.setdefault(key, []).append(found)
         if column:
             means = [m for m in (((s.get("app_metrics") or {}).get("columns") or {}).get(column, {}).get("mean")
                                  for s in summaries) if isinstance(m, (int, float)) and not isinstance(m, bool)]
-            metrics[metric] = statistics.median(means) if means else None
-        rows.append({"value": value, "runs": names, "metrics": metrics, "spread": spread,
+            measured[metric] = statistics.median(means) if means else None
+        rows.append({"value": value, "runs": names, "metrics": measured, "spread": spread,
                      **({"fingerprint": prints[value]} if value in prints else {})})
     for key in AB_METRICS:  # the change from the first value, by medians; informational
         for row, found in zip(rows, per_value.get(key, [])):
@@ -324,14 +312,14 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     except ValueError:
         xs = []
     points = [(x, r["metrics"]["frame_gpu_ms_mean"]) for x, r in zip(xs, rows) if r["metrics"]["frame_gpu_ms_mean"] is not None]
-    fit = line_fit(points) if len(points) >= 3 else None
+    fit = metrics.line_fit(points) if len(points) >= 3 else None
     if fit:
         result["fit"] = {"x": "dim^3" if variable == "dim" else variable, "ms_fixed": round(fit[0], 6),
                          "ms_per_unit": round(fit[1], 6), "r2": round(fit[2], 4)}
     if column:
         result["metric"] = metric
         app_points = [(x, r["metrics"][metric]) for x, r in zip(xs, rows) if r["metrics"][metric] is not None]
-        app_fit = line_fit(app_points) if len(app_points) >= 3 else None
+        app_fit = metrics.line_fit(app_points) if len(app_points) >= 3 else None
         result["app_fit"] = {"x": "dim^3" if variable == "dim" else variable, "fixed": round(app_fit[0], 6),
                              "per_unit": round(app_fit[1], 6), "r2": round(app_fit[2], 4)} if app_fit else None
     if paths.check_skip(skip_s):
@@ -343,7 +331,7 @@ def ab_report(name, env_a, env_b, runs, skip_s=0, equivalence_pct=3):
     """Builds perf_ab's answer from the summaries of its runs, named in `runs` as {"a": [...], "b": [...]}, each
     without its first `skip_s` seconds."""
     summaries = {side: [analysis.steady_summary(r, skip_s) for r in names] for side, names in runs.items()}
-    metrics = {}
+    measured = {}
     for key, (path, higher) in AB_METRICS.items():
         values = {}
         for side, items in summaries.items():
@@ -353,14 +341,14 @@ def ab_report(name, env_a, env_b, runs, skip_s=0, equivalence_pct=3):
                     item = item.get(step) if isinstance(item, dict) else None
                 if isinstance(item, (int, float)):
                     values[side].append(item)
-        metrics[key] = {"a": values["a"], "b": values["b"], "verdict": ab_verdict(values["a"], values["b"], higher),
+        measured[key] = {"a": values["a"], "b": values["b"], "verdict": ab_verdict(values["a"], values["b"], higher),
                         "cv_pct": {side: cv_pct(v) for side, v in values.items()},
                         "effect_size_pct": effect_size_pct(values["a"], values["b"]),
                         "drift_detected": {side: drift_detected(v, higher) for side, v in values.items()},
                         "equivalence": equivalence(values["a"], values["b"], equivalence_pct),
                         "recommended_rounds": recommended_rounds(values["a"], values["b"], equivalence_pct)}
     frames = [(s.get("gpu") or {}).get("frames", 0) for items in summaries.values() for s in items]
-    result = {"name": name, "env_a": env_a, "env_b": env_b, "runs": runs, "metrics": metrics,
+    result = {"name": name, "env_a": env_a, "env_b": env_b, "runs": runs, "metrics": measured,
               "too_short": min(frames, default=0) < 100}
     if paths.check_skip(skip_s):
         result["skipped_s"] = paths.check_skip(skip_s)

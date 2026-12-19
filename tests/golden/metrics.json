@@ -104,6 +104,7 @@
     {
      "cause": "memory_growth",
      "frame": 10,
+     "gpu_ms": 5,
      "interval_ms": 50,
      "window_ms": [
       200,
@@ -113,6 +114,7 @@
     {
      "cause": "thermal",
      "frame": 5,
+     "gpu_ms": 5,
      "interval_ms": 40,
      "window_ms": [
       60,
@@ -122,6 +124,7 @@
     {
      "cause": "cpu_or_wait",
      "frame": 7,
+     "gpu_ms": 5,
      "interval_ms": 40,
      "window_ms": [
       110,
@@ -131,6 +134,7 @@
     {
      "cause": "gpu_heavy",
      "frame": 9,
+     "gpu_ms": 39,
      "interval_ms": 40,
      "window_ms": [
       160,
@@ -140,6 +144,7 @@
     {
      "cause": "shader_compile",
      "frame": 3,
+     "gpu_ms": 5,
      "interval_ms": 30,
      "window_ms": [
       20,

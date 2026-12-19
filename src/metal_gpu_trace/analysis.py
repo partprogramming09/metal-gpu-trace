@@ -628,6 +628,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.append("The hitches coincide with Metal memory growth: check for resources loaded in the middle of play.")
     elif top_cause == "thermal":
         recommendations.append("The hitches coincide with a thermal state other than Nominal.")
+    elif top_cause == "idle_wait":
+        recommendations.append("The hitches happen while both the GPU and the program's CPU sit idle: look for a lock, a "
+                               "synchronous GPU readback or a sleep on the render thread (perf_diagnose action=incidents lists them).")
     elif top_cause == "memory_wait":
         recommendations.append("The hitches coincide with the program waiting for memory macOS had compressed or swapped out: "
                                "lower its working set (textures, resolution, caches) or close other programs, then record again.")
@@ -728,3 +731,149 @@ def tool_perf_memory_breakdown(run, top=10):
                            "large allocated size and a small live share is created and dropped over and over; events "
                            "without a resource id are never counted as live, so `gone` can include them" if live else
                            "this recording predates the live numbers: record it again to see what stayed allocated")}
+
+
+# how far each hitch cause can be trusted: a table overlap or a measured share; a bar chosen, not measured; nothing found
+CONFIDENCE = {**dict.fromkeys(("shader_compile", "thermal", "memory_growth", "gpu_heavy", "disk_read"), "high"),
+              **dict.fromkeys(("memory_wait", "idle_wait"), "medium"), "cpu_or_wait": "low"}
+INCIDENT_SIGNALS = ("gpu_ms", "gpu_idle_ms", "cpu_pct", "memory_wait_ms", "disk_read_mib_s", "encoders",
+                    "short_encoder_share", "top_limiter")
+CONTEXT_FRAMES = 2  # frames listed on each side of a hitch
+
+
+def _size(value):
+    """Says whether `value` is a finite number of 0 or more, not a bool."""
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
+def _frames_or_empty(run):
+    """Returns read_frames(run), or [] when the run has no readable per-frame file."""
+    try:
+        return read_frames(run)
+    except paths.ToolError:
+        return []
+
+
+@reads_recordings
+def tool_perf_incidents(run, top=3):
+    """Returns the `top` (1-20, default 3) longest hitches of a saved macOS recording, each as one incident: its interval
+    against the run's median, cause and how far to trust it (`confidence`: high when a table shows the cause, medium
+    behind a chosen bar, low for cpu_or_wait), the signals the summary kept (GPU ms and idle ms, CPU %, memory wait,
+    disk reads, the frame's encoders) and the frames around it. Read-only; runs summarized before 0.41.0 lack the GPU
+    idle and encoder signals."""
+    if type(top) is not int or not 1 <= top <= 20:
+        raise paths.ToolError("top is a whole number from 1 to 20")
+    run = resolve_run(run)
+    s = paths.read_object(paths.run_path(run), f"{run}.json")
+    hitches = s.get("hitches")
+    if not isinstance(hitches, dict) or not isinstance(hitches.get("worst"), list):
+        windows = (s.get("device") or {}).get("platform") == "Windows"
+        raise paths.ToolError(f"{run} has no hitch list: " + (
+            "Windows recordings do not attribute hitches yet" if windows else "record it again"))
+    worst = hitches["worst"]
+    if not all(isinstance(h, dict) and isinstance(h.get("cause"), str) and type(h.get("frame")) is int
+               and _size(h.get("interval_ms")) for h in worst):
+        raise TypeError("a hitch has no frame, interval or cause")  # reads_recordings
+    rows = _frames_or_empty(run)
+    index = {frame: i for i, (frame, _, _) in enumerate(rows)}
+    first_ms = rows[0][1] if rows else None
+    median = ((s.get("gpu") or {}).get("frame_interval_ms") or {}).get("p50")
+    median = median if _size(median) else None
+    incidents = []
+    for n, hitch in enumerate(sorted(worst, key=lambda h: -h["interval_ms"])[:top], 1):
+        incident = {"id": f"inc_{n:03d}", "frame": hitch["frame"], "interval_ms": hitch["interval_ms"],
+                    "baseline_median_ms": median,
+                    "times_median": round(hitch["interval_ms"] / median, 1) if median else None,
+                    "cause": hitch["cause"], "confidence": CONFIDENCE.get(hitch["cause"], "low"),
+                    "signals": {k: hitch[k] for k in INCIDENT_SIGNALS if k in hitch}}
+        if first_ms is not None and hitch["frame"] in index:
+            i = index[hitch["frame"]]
+            incident["at_s"] = round((rows[i][1] - first_ms) / 1000, 3)
+            incident["context"] = [
+                {"offset": j - i, "frame": rows[j][0], "gpu_ms": round(rows[j][2], 3),
+                 "interval_ms": round(rows[j][1] - rows[j - 1][1], 3) if j > 0 else None}
+                for j in range(max(i - CONTEXT_FRAMES, 0), min(i + CONTEXT_FRAMES + 1, len(rows)))]
+        incidents.append(incident)
+    return {"run": run, "hitches": hitches.get("count"), "threshold_ms": hitches.get("threshold_ms"),
+            "causes": hitches.get("causes") or {}, "incidents": incidents,
+            "how_to_read": ("signals are of the frame that ran during the hitch; gpu_idle_ms near interval_ms with low "
+                            "cpu_pct means the program waited on something else (idle_wait); context offset 0 is the "
+                            "frame that ended the hitch")}
+
+
+SOAK_MIN_S = 60  # under this much time after warm-up a slope says nothing about a leak
+SOAK_MIN_SAMPLES = 10
+SOAK_SLOPE_MIB_MIN = 2.0  # a memory line rising faster than this, and fitting at SOAK_R2, is growing: chosen bars
+SOAK_R2 = 0.7
+
+
+def _trend(points, per_min_scale):
+    """Returns {slope_per_min, r2} of the line through (ms, value) `points`, or None when time never moves."""
+    fit = metrics.line_fit(points)
+    if fit is None:
+        return None
+    return {"slope_per_min": round(fit[1] * 60000 * per_min_scale, 3), "r2": round(fit[2], 3)}
+
+
+@reads_recordings
+def tool_perf_soak(run, warmup_s=10):
+    """Says whether a long saved recording keeps growing in Metal memory or slows down over time, after leaving out the
+    first `warmup_s` seconds (0-600, default 10). memory: slope in MiB per minute and r2 of the line through the Metal
+    memory samples; `growing` when the slope passes 2 MiB/min with r2 0.7 or more, with the resource types from
+    resource_allocations. gpu: slope of GPU ms per frame per minute, and whether the thermal state left Nominal. A part
+    with under 60 s or 10 samples after warm-up says `too_short` instead of a slope. Read-only."""
+    try:
+        warmup = paths.check_skip(warmup_s)
+    except paths.ToolError:
+        raise paths.ToolError("warmup_s is a number of seconds from 0 to 600") from None
+    run = resolve_run(run)
+    s = paths.read_object(paths.run_path(run), f"{run}.json")
+    rows = _frames_or_empty(run)
+    memory = read_memory(run)
+    times = [r[1] for r in rows] or [t for t, _ in memory]
+    cut, end = (times[0] + warmup * 1000, times[-1]) if times else (None, None)
+
+    def judged(points, held=False):
+        """Fits the points after warm-up; `held` (Metal memory, sampled only when it changes) carries the last value
+        before warm-up to its start and the last value to the run's end, so a program that stops allocating is flat."""
+        after = [p for p in points if p[0] >= cut]
+        span_s = (end - cut) / 1000 if end is not None and end > cut else 0
+        if held:
+            before = [p for p in points if p[0] < cut][-1:]
+            fit = ([(cut, before[0][1])] if before else []) + after
+            fit += [(end, fit[-1][1])] if fit and end > fit[-1][0] else []
+        else:
+            fit = after
+        if span_s < SOAK_MIN_S or len(fit) < (2 if held else SOAK_MIN_SAMPLES):
+            return {"too_short": True, "samples": len(after), "span_s": round(span_s, 1)}
+        return {"too_short": False, "samples": len(after), "span_s": round(span_s, 1), **(_trend(fit, 1.0) or {})}
+
+    mem = judged(memory, held=True) if memory else None
+    if mem is not None and not mem["too_short"]:
+        mem["growing"] = mem.get("slope_per_min", 0) > SOAK_SLOPE_MIB_MIN and mem.get("r2", 0) >= SOAK_R2
+        # live, not allocated: allocated is a running total that a drawable texture made every frame tops without leaking
+        live = ((s.get("resource_allocations") or {}).get("live") or {}).get("by_type")
+        if mem["growing"] and isinstance(live, dict) and live:
+            if not all(isinstance(v, dict) and _size(v.get("mib")) for v in live.values()):
+                raise TypeError("resource_allocations.live holds a size that is not a number")  # reads_recordings
+            mem["live_by_type_mib"] = {k: v["mib"] for k, v in sorted(live.items(), key=lambda kv: -kv[1]["mib"])[:5]}
+    gpu = judged([(t, ms) for _, t, ms in rows]) if rows else None
+    thermal = s.get("thermal_state_share")
+    if thermal is not None and not (isinstance(thermal, dict) and all(_size(v) for v in thermal.values())):
+        raise TypeError("thermal_state_share is not a map of shares")  # reads_recordings
+    if gpu is not None and not gpu["too_short"]:
+        rising = gpu.get("slope_per_min", 0) > 0 and gpu.get("r2", 0) >= SOAK_R2
+        left_nominal = None if thermal is None else any(k != "Nominal" and v > 0 for k, v in thermal.items())
+        gpu["rising"] = rising
+        gpu["reading"] = ("not_rising" if not rising else "thermal" if left_nominal
+                          else "rising_not_thermal" if left_nominal is False else "rising_thermal_unknown")
+    if mem is None and gpu is None:
+        raise paths.ToolError(f"{run} has no per-frame or Metal memory file; record it again")
+    return {"run": run, "warmup_s": warmup,
+            "memory": mem if mem is not None else {"measured": False, "reason": "no Metal memory samples (Windows, or tier light)"},
+            "gpu": gpu if gpu is not None else {"measured": False, "reason": "no per-frame file"},
+            "thermal_state_share": thermal,
+            "encoders_over_time": {"measured": False, "reason": "the summary keeps encoders for the whole run only"},
+            "how_to_read": ("memory growing with a high r2 after warm-up is a leak candidate: perf_diagnose "
+                            "action=memory names the types; gpu reading thermal means the slowdown came with a thermal "
+                            "state above Nominal, rising_not_thermal that it did not")}
