@@ -144,7 +144,10 @@ agx_sample() {
   # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
   # tick takes longer than its sleep): the summary subtracts .t0 to match it to hitches
   echo "unix_ms,level" > $out/$name.pressure.csv
-  for ((t = 0; t <= seconds + 5; t++)); do
+  # each tick is the whole second it starts in, as disk_io.ticks counts: a slow tick (ps, ioreg) skips a second instead
+  # of pushing every later sample off the clock
+  start=$EPOCHREALTIME t=0
+  while (( t <= seconds + 5 )); do
     if [[ $wine == attach ]]; then
       rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
     else
@@ -153,7 +156,11 @@ agx_sample() {
     echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
     echo "$(( int(EPOCHREALTIME * 1000) )),$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
-    sleep 1
+    (( t >= seconds + 5 )) && break
+    wait_s=$(( start + t + 1 - EPOCHREALTIME ))
+    (( wait_s > 0 )) && sleep $wait_s
+    next=$(( int(EPOCHREALTIME - start) ))
+    t=$(( next > t ? next : t + 1 ))
   done
 ) &
 sampler=$!
