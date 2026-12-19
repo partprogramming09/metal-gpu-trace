@@ -22,7 +22,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -709,10 +709,15 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                              if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
             disk_rates = disk_io.rates(disk_rows)
             summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
-        pressure_csv = trace.with_suffix(".pressure.csv")
-        pressure = perf_report_frames.read_pressure(pressure_csv)
+        # both samplers stamp the wall clock; hitches are matched to them on the .t0 clock, as app_events are
+        pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
+        pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
         if pressure_csv.is_file():
             summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
+        if window_csv.is_file():
+            summary["window_visibility"] = window_state.summary(window)
+        t0 = summary.get("started_unix_ms")
+        pressure, window = perf_report_frames.since(t0, pressure), perf_report_frames.since(t0, window)
         activity = agx_summary(trace.with_suffix(".agx.csv"))
         if activity:
             summary["gpu_activity"] = activity
@@ -798,7 +803,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "thermal_state_share" in summary and "throttling_analysis" in pacing:
             pacing["throttling_analysis"]["thermal_throttling_detected"] = bool(thermal)
         summary["gpu"].update(pacing)
-        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, waits=waits,
+        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, window=window, waits=waits,
                                            spans=spans)
         if counter_series and counter_series["bins"]:
             attach_limiters(summary["hitches"]["worst"], counter_series)

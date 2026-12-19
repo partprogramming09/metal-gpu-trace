@@ -69,7 +69,7 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${finder:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
   rm -rf $lock
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
@@ -127,6 +127,7 @@ if [[ -n ${PERF_PARENT_PID:-} ]]; then
   watchdog=$!
 fi
 # one line of the AGX driver's counters (whole GPU): device, renderer and tiler utilization, split scenes, recoveries, MiB in use
+zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): the samplers and .t0 stamp the wall clock
 agx_sample() {
   local raw line key values=()
   raw=$(ioreg -c AGXAccelerator -r -d 1 2>/dev/null) || true
@@ -140,10 +141,9 @@ agx_sample() {
 (
   echo "time_s,rss_kib" > $out/$name.rss.csv
   echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
-  # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Its time is the seconds elapsed, not the tick:
-  # hitches are matched to it within a second, and each tick takes longer than its sleep
-  echo "time_s,level" > $out/$name.pressure.csv
-  SECONDS=0
+  # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
+  # tick takes longer than its sleep): the summary subtracts .t0 to match it to hitches
+  echo "unix_ms,level" > $out/$name.pressure.csv
   for ((t = 0; t <= seconds + 5; t++)); do
     if [[ $wine == attach ]]; then
       rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
@@ -152,13 +152,15 @@ agx_sample() {
     fi
     echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
-    echo "$SECONDS,$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
+    echo "$(( int(EPOCHREALTIME * 1000) )),$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
     sleep 1
   done
 ) &
 sampler=$!
 "$py" -I $here/disk_io.py $out/$name.disk.csv $seconds $exe ${pid:-} &
 disk_sampler=$!
+"$py" -I $here/window_state.py $out/$name.window.csv $seconds $exe ${pid:-} &
+window_sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
 extra=()
 for pair in ${=PERF_ENV:-}; do extra+=(--env $pair); done
@@ -187,7 +189,6 @@ fi
 if (( ! dyld )) && [[ $wine != attach && ${launcher[1]:-} != /bin/sh ]]; then
   launcher=(/bin/sh -c 'exec "$@"' sh $launcher)
 fi
-zmodload zsh/datetime zsh/mathfunc
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
   xcrun xctrace record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
@@ -205,7 +206,7 @@ else
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
 fi
-kill $sampler ${disk_sampler:-} ${finder:-} 2>/dev/null || true
+kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
 
 report=(--label $name --out $out)

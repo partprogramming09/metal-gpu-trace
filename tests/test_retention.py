@@ -208,5 +208,6 @@ def test_an_orphaned_tables_part_file_is_pruned_but_the_current_one_stays():
 
 
 def test_run_suffixes_include_samplers_and_t0():
-    """RUN_SUFFIXES includes .disk.csv, .pressure.csv and .t0 so perf_runs_delete removes them with their run."""
-    assert {".disk.csv", ".pressure.csv", ".t0"} <= set(retention.RUN_SUFFIXES)
+    """RUN_SUFFIXES includes the .disk.csv, .pressure.csv and .window.csv samplers and .t0 so perf_runs_delete removes
+    them with their run."""
+    assert {".disk.csv", ".pressure.csv", ".window.csv", ".t0"} <= set(retention.RUN_SUFFIXES)

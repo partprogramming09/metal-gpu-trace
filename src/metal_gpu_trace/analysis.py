@@ -743,7 +743,7 @@ def tool_perf_memory_breakdown(run, top=10):
 CONFIDENCE = {**dict.fromkeys(("shader_compile", "thermal", "memory_growth", "gpu_heavy", "disk_read"), "high"),
               **dict.fromkeys(("memory_wait", "idle_wait"), "medium"), "cpu_or_wait": "low"}
 INCIDENT_SIGNALS = ("gpu_ms", "gpu_idle_ms", "cpu_pct", "memory_wait_ms", "disk_read_mib_s", "encoders",
-                    "short_encoder_share", "top_limiter", "system_pressure")
+                    "short_encoder_share", "top_limiter", "system_pressure", "window_state")
 CONTEXT_FRAMES = 2  # frames listed on each side of a hitch
 
 
@@ -765,8 +765,8 @@ def tool_perf_incidents(run, top=3):
     """Returns the `top` (1-20, default 3) longest hitches of a saved macOS recording, each as one incident: its interval
     against the run's median, cause and how far to trust it (`confidence`: high when a table shows the cause, medium
     behind a chosen bar, low for cpu_or_wait), the signals the summary kept (GPU ms and idle ms, CPU %, memory wait,
-    disk reads, the frame's encoders, the Mac's memory pressure) and the frames around it. Read-only; runs summarized
-    before 0.41.0 lack the GPU idle and encoder signals."""
+    disk reads, the frame's encoders, the Mac's memory pressure, the window's state) and the frames around it.
+    Read-only; runs summarized before 0.41.0 lack the GPU idle and encoder signals."""
     if type(top) is not int or not 1 <= top <= 20:
         raise paths.ToolError("top is a whole number from 1 to 20")
     run = resolve_run(run)

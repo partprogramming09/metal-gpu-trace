@@ -1579,7 +1579,8 @@ def test_attribute_hitches_disk_read_and_rates():
 def test_attribute_hitches_system_pressure_and_reading(tmp_path):
     """attribute_hitches labels each hitch with the worst memory pressure level over (lo - 1000, hi + 1000] without
     changing its cause, None when no sample falls there, and omits the field with no samples; read_pressure keeps the
-    rows sysctl answered with a known level and pressure_summary shares them out."""
+    rows sysctl answered with a known level, since puts their wall clock on the .t0 clock and pressure_summary shares
+    them out."""
     from metal_gpu_trace import perf_report_frames
     starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
     frames, totals = list(range(len(starts))), [4.0] * len(starts)
@@ -1594,9 +1595,11 @@ def test_attribute_hitches_system_pressure_and_reading(tmp_path):
     none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
     assert "system_pressure" not in none["worst"][0], none
     csv_path = tmp_path / "run.pressure.csv"
-    csv_path.write_text("time_s,level\n0,1\n1,\n2,4\n3,3\nx,1\n4,1\n")
+    csv_path.write_text("unix_ms,level\n5000,1\n6000,\n7000,4\n8000,3\nx,1\n9000,1\n")
     samples = perf_report_frames.read_pressure(csv_path)
-    assert samples == [(0.0, 1), (2000.0, 4), (4000.0, 1)], samples
+    assert samples == [(5000, 1), (7000, 4), (9000, 1)], samples
+    assert perf_report_frames.since(5000, samples) == [(0, 1), (2000, 4), (4000, 1)]
+    assert perf_report_frames.since(None, samples) == []  # no .t0: nothing to match hitches against
     assert perf_report_frames.pressure_summary(samples) == {
         "samples": 3, "share": {"normal": 0.667, "warning": 0.0, "critical": 0.333}, "worst": "critical",
         "source": "sysctl kern.memorystatus_vm_pressure_level"}
