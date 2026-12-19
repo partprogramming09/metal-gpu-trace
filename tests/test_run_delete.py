@@ -138,6 +138,23 @@ def test_tools_list_and_call_end_to_end(tmp_path):
 
 
 @with_dir
+def test_deleting_a_reference_frees_its_runs_for_deletion(tmp_path):
+    """perf_baseline action=delete removes one reference and leaves its runs and the other references alone, so
+    perf_runs_delete, which refuses a run a reference uses, can then remove those runs; an unknown name is an error."""
+    for name in ("a", "b"):
+        make(tmp_path, name)
+    (tmp_path / "baselines.json").write_text(json.dumps({"ref": {"runs": ["a"]}, "keep": {"runs": ["b"]}}))
+    fails(lambda: run_delete.tool_perf_runs_delete(["a"], dry_run=False), "reference ref")
+    result = worker.call("perf_baseline", {"action": "delete", "name": "ref"})
+    assert result["structuredContent"] == {"deleted": "ref", "runs": ["a"], "baselines": ["keep"]}, result
+    assert json.loads((tmp_path / "baselines.json").read_text()) == {"keep": {"runs": ["b"]}}
+    assert (tmp_path / "a.json").exists(), "deleting a reference keeps its runs"
+    assert run_delete.tool_perf_runs_delete(["a"], dry_run=False)["deleted"] == ["a"]
+    missing = worker.call("perf_baseline", {"action": "delete", "name": "ref"})
+    assert missing["isError"] is True and "no reference ref" in missing["content"][0]["text"], missing
+
+
+@with_dir
 def test_baseline_match_ignores_case(tmp_path):
     make(tmp_path, "RunA")
     (tmp_path / "baselines.json").write_text(json.dumps({"ref": {"runs": ["runa", 7, None]}}))

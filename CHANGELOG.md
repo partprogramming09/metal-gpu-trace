@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_baseline` takes `action=delete` with `name`: it removes that reference and keeps its runs, which `perf_runs_delete` refuses to remove while a reference uses them. Until now the only way was to edit `baselines.json` by hand. When the actions of a tool share an argument with the same meaning, `tools/list` now says it once for all of them, which pays for the new action.
+
 ## 0.42.0 — 2026-12-19
 
 (Memory pressure and window visibility sampled during macOS recordings, a noise band in `perf_check`, and two fixes: sampler timestamps and programs started by name. Proof: [docs/evidence/v0.42.0.md](docs/evidence/v0.42.0.md).)
