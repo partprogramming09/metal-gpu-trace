@@ -236,6 +236,23 @@ def public_arguments(arguments):
     return " ".join(word for word in out if word)
 
 
+# the shells perf_record.sh starts a program through (exec keeps the pid, so the trace follows the program)
+LAUNCH_SHELLS = ('-c exec "$@" sh ', '-c exec "$@" 2>&1 sh ')
+
+
+def launched_program(name, arguments):
+    """Returns the name and shareable arguments of the program xctrace launched. perf_record.sh launches it through
+    /bin/sh, which execs it, and the trace still names the shell: the program is then the first word after the shell's
+    own arguments, up to the next argument that starts with `-`, a quote or `/` (a file name with spaces stays whole;
+    a plain word right after it is read as part of the name)."""
+    arguments = arguments or ""
+    shell = next((prefix for prefix in LAUNCH_SHELLS if name == "sh" and arguments.startswith(prefix)), None)
+    if shell is None:
+        return name, public_arguments(arguments)
+    program, *rest = re.split(r" (?=[-/\"'])", arguments[len(shell):], maxsplit=1)
+    return program.rsplit("/", 1)[-1], public_arguments(rest[0] if rest else "")
+
+
 # what the summary's `detected` block says; the keys are the backend's own, never in `common` (the two platforms do not
 # detect the same things)
 LAYER_ENV_PREFIXES = (("DXMT_", "dxmt"), ("MULLION_", "mullion"), ("D3DM_", "d3dmetal"), ("DXVK_", "dxvk"),
