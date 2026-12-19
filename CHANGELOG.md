@@ -10,6 +10,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 - ✨ `perf_check` (`action=baseline`) returns `noise` when the reference has 3 or more runs: for FPS and GPU ms, the 90 % band one more equal run would fall in (from the mean and spread of the reference runs, not their lowest and highest) and whether this run falls inside it, worse or better. The verdict does not change; a `regressed` that falls inside the band is a change the reference's own noise could explain. The tool list grows by 55 characters.
 - ✨ macOS recordings sample the whole Mac's memory pressure level (`sysctl kern.memorystatus_vm_pressure_level`) once per second into `<run>.pressure.csv`. The summary gets `system_memory_pressure` (share of samples at `normal`, `warning` and `critical`, and the worst), and each hitch `system_pressure`, the worst level around it, which `perf_diagnose action=incidents` lists with the other signals. A label only: no hitch changes cause, and runs recorded before have neither key.
 
+### Changed
+
+- 🛠️ For contributors: `python3 -I tests/run.py --fast` leaves out the 20 tests marked `slow` (real processes, a whole-tree scan) for a quick loop, about 60 s instead of about 125 s on an Apple silicon Mac; CI and the release still run everything. The whole suite also got faster (about 210 s before): the test stub of `xcrun` now fails an export at once instead of sleeping like a recording, and the `memory_pressure` stubs no longer leave a `sleep` running for 5 minutes after the tests.
+
 ## 0.41.0 — 2026-12-19
 
 (Hitches one by one with their cause and signals, a soak reading for long runs, and grid checks on screenshots. Proof: [docs/evidence/v0.41.0.md](docs/evidence/v0.41.0.md).)
