@@ -15,6 +15,7 @@ noisy, unpresented, markdown_report = analysis_compare.noisy, analysis_compare.u
 NOT_COMPARABLE, measurement = analysis_compare.NOT_COMPARABLE, analysis_compare.measurement
 gpu_state_level, memory_pressure_change = analysis_compare.gpu_state_level, analysis_compare.memory_pressure_change
 compare_summaries, CHECKED, ranges = analysis_compare.compare_summaries, analysis_compare.CHECKED, analysis_compare.ranges
+noise_bands = analysis_compare.noise_bands
 spreads, judge, change = analysis_compare.spreads, analysis_compare.judge, analysis_compare.change
 label_changes = analysis_compare.label_changes
 reason, REFRESH_RATES = analysis_advice.reason, analysis_advice.REFRESH_RATES
@@ -229,7 +230,9 @@ def tool_perf_check(run, baseline, margin_pct=3):
     """Judges a recording against a reference from perf_baseline: regressed when FPS falls under the reference's lowest, or
     GPU ms per frame rises over its highest, by more than margin_pct, or encoders or command buffers per frame exceed
     its highest; improved when a number leaves the range the other way and none regressed; same otherwise. Windows
-    against Metal is judged on FPS alone. Returns the reasons and perf_compare's comparison."""
+    against Metal is judged on FPS alone. With 3 or more reference runs, `noise` adds each number's 90 % band for one
+    more equal run and where the run falls; it never changes the verdict. Returns the reasons and perf_compare's
+    comparison."""
     run = resolve_run(run)
     baselines = load_baselines()
     if baseline not in baselines:
@@ -260,6 +263,9 @@ def tool_perf_check(run, baseline, margin_pct=3):
     result = {"run": run, "baseline": baseline, "verdict": verdict, "margin_pct": margin_pct, "regressed": worse,
               "improved": better, "unchecked": unchecked, "range": span,
               "comparison": compare_summaries(ref["summaries"][0], s, ref["runs"][0], run)}
+    bands = noise_bands(ref["summaries"], s, [m for m in CHECKED if m not in unchecked])
+    if bands:
+        result["noise"] = bands
     if ref.get("skip_s"):
         result["skipped_s"] = ref["skip_s"]
     stalled = unpresented(**{run: s})
