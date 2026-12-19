@@ -376,3 +376,43 @@ def test_reference_can_live_in_metal_trace_read(tmp_path):
             assert "METAL_TRACE_READ" in msg, msg
     finally:
         config.OUT = saved_out
+
+
+def cells_at(cells, colour, base):
+    """A 128 x 128 picture (8-pixel cells) that is `base` except `colour` on the [column, row] cells listed."""
+    return lambda x, y: colour if [x // 8, y // 8] in cells else base(x, y)
+
+
+def square(radius, centre=8):
+    return [[c, r] for c in range(centre - radius, centre + radius + 1) for r in range(centre - radius, centre + radius + 1)]
+
+
+def test_grid_cells_name_magenta_local_flicker_and_spreading_black(tmp_path):
+    black = (0, 0, 0)
+    cases = [  # (name, frames, sequence, expected grid findings)
+        ("magenta", [cells_at([[2, 3]], (255, 0, 255), scene(1))], False,
+         [{"file": "f0.png", "problem": "magenta", "cells": [[2, 3]]}]),
+        ("one cell blinks over a still picture",
+         [scene(1), scene(1), cells_at([[5, 5]], (250, 250, 250), scene(1)), scene(1), scene(1)], True,
+         [{"file": "f2.png", "problem": "local_flicker", "cells": [[5, 5]]}]),
+        ("black grows out of one cell",
+         [cells_at(square(r), black, scene(1)) for r in range(4)], True,
+         [{"file": "f3.png", "problem": "black_spread", "cells": [[5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5],
+                                                                    [11, 5], [5, 6]]}]),
+        ("black cells that appear apart do not spread",
+         [cells_at(cells, black, scene(1)) for cells in ([[0, 0]], [[0, 0], [15, 15]], [[0, 0], [15, 15], [0, 15]],
+                                                          [[0, 0], [15, 15], [0, 15], [15, 0]])], True, []),
+        ("a moving picture is not local flicker", [scene(i) for i in range(4)], True, []),
+    ]
+    grid_problems = {"magenta", "local_flicker", "black_spread"}
+    for name, frames, sequence, expected in cases:
+        folder = tmp_path / name.replace(" ", "_")
+        folder.mkdir()
+        for i, picture in enumerate(frames):
+            write(folder, f"f{i}.png", png(128, 128, picture))
+        with Readable(folder):
+            got = screenshots.tool_screenshots_check(str(folder), sequence=sequence, grid_cells=True)
+            plain = screenshots.tool_screenshots_check(str(folder), sequence=sequence)
+        assert [f for f in got["findings"] if f["problem"] in grid_problems] == expected, (name, got)
+        assert not [f for f in plain["findings"] if f["problem"] in grid_problems], (name, "only with grid_cells")
+    assert "grid_cells is true or false" in raises(lambda: screenshots.tool_screenshots_check(str(folder), grid_cells=1))

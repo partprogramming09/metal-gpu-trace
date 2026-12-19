@@ -1618,7 +1618,7 @@
       "readOnlyHint": false,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
+     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`grid_cells` adds hints with their `cells` [column, row]: magenta (missing texture), local_flicker, black_spread.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -1627,6 +1627,10 @@
          "type": "string"
         },
         "type": "array"
+       },
+       "grid_cells": {
+        "description": "true: checks a 16x16 grid",
+        "type": "boolean"
        },
        "ignore_rects": {
         "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1",
@@ -3613,7 +3617,7 @@
       "readOnlyHint": false,
       "title": "Flag black, flat, frozen or flickering screenshots"
      },
-     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
+     "description": "Flags black or flat screenshots and, with `sequence` (frames of one run in name order), frozen and flicker.\n`grid_cells` adds hints with their `cells` [column, row]: magenta (missing texture), local_flicker, black_spread.\n`reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed\nblock) and `flip_mean` ([visual] extra); `min_ssim` makes pairs below it `changed`. Reads 100 PNGs at most in\nMETAL_TRACE_OUT or METAL_TRACE_READ, writes only with save_diff. Checks a run drew, or drew as before; timing:\nperf_diagnose; Wine draws nothing: wine_log_census. Returns {\"frames\", \"ok\", \"findings\"}, + \"pairs\", \"flip\",\n\"unmatched\".",
      "inputSchema": {
       "properties": {
        "fields": {
@@ -3622,6 +3626,10 @@
          "type": "string"
         },
         "type": "array"
+       },
+       "grid_cells": {
+        "description": "true: checks a 16x16 grid",
+        "type": "boolean"
        },
        "ignore_rects": {
         "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1",

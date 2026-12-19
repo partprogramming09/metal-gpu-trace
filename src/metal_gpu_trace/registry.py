@@ -304,7 +304,8 @@ BRANCHES = {
                           "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
          "reference": {**S, "description": "PNG or folder to compare by file name"},
          "save_diff": {"type": "boolean", "description": "save FLIP maps under METAL_TRACE_OUT"},
-         "min_ssim": {"type": "number", "description": "0-1: a pair with an SSIM under it is changed"}},
+         "min_ssim": {"type": "number", "description": "0-1: a pair with an SSIM under it is changed"},
+         "grid_cells": {"type": "boolean", "description": "true: checks a 16x16 grid"}},
         ["path"]),
                           hints("Flag black, flat, frozen or flickering screenshots", destructive=False, idempotent=True)),
     "wine_log_census": (winelog.tool_wine_log_census, schema(
