@@ -46,7 +46,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are missing, or the Wine, label, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -114,7 +114,7 @@
         "type": "array"
        },
        "label": {
-        "description": "launch: run name: letters, digits, '.', '_', '-'; attach: name: letters, digits, '.', '_', '-'",
+        "description": "name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "memory": {
@@ -150,7 +150,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
+        "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s",
         "type": "integer"
        },
        "size": {
@@ -169,6 +169,10 @@
        "wait_s": {
         "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
         "type": "number"
+       },
+       "watch": {
+        "description": "(launch) macOS: wait up to seconds, keep the last ~5 s of frames, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS",
+        "type": "boolean"
        },
        "wine": {
         "description": "(launch) Wine directory holding bin/wine, or native",
@@ -2049,7 +2053,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are both missing, a Wine run has no METAL_TRACE_WINE, the label passes 100 characters, or the disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are missing, or the Wine, label, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2117,7 +2121,7 @@
         "type": "array"
        },
        "label": {
-        "description": "launch: run name: letters, digits, '.', '_', '-'; attach: name: letters, digits, '.', '_', '-'",
+        "description": "name: letters, digits, '.', '_', '-'",
         "type": "string"
        },
        "memory": {
@@ -2153,7 +2157,7 @@
         "type": "array"
        },
        "seconds": {
-        "description": "launch: seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; attach: recording length, default 20",
+        "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s",
         "type": "integer"
        },
        "size": {
@@ -2172,6 +2176,10 @@
        "wait_s": {
         "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
         "type": "number"
+       },
+       "watch": {
+        "description": "(launch) macOS: wait up to seconds, keep the last ~5 s of frames, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS",
+        "type": "boolean"
        },
        "wine": {
         "description": "(launch) Wine directory holding bin/wine, or native",

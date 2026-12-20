@@ -19,6 +19,8 @@ from metal_gpu_trace import background_load as loadgen  # `background_load` is a
 
 
 TIERS = ("light", "standard", "deep")
+# xctrace's window for a watched recording: 30 s and 60 s both kept about 5 s of Metal frames in a probe, 5 s kept 0.5 s
+WATCH_S = 30
 LOAD_MARGIN_S = 10  # the load starts before the program and xctrace do; this covers their start-up
 
 
@@ -38,13 +40,15 @@ def resolve_tier(tier, memory, counters):
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
                      api=None, dim=None, memory=None, env="", counters=None, example=None, memory_free_pct=None,
                      background=False, size=None, tier="standard", fingerprint_paths=None, screenshots=None, background_load=None,
-                     memory_faults=False):
+                     memory_faults=False, watch=False):
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
     tier sets memory and counters together; compare recordings of the same tier. `memory_faults` adds Virtual Memory
-    Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only)."""
+    Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only). `watch` records up to `seconds`
+    keeping only the last WATCH_S and stops once the program writes a `watchdog` row to its events file (macOS only)."""
     check_memory_faults(memory_faults)
+    check_watch(watch)
     memory, counters, keep_trace = resolve_tier(tier, memory, counters)
     if tier == "deep" and sys.platform == "win32":
         raise paths.ToolError("deep needs Metal GPU counters: macOS only")
@@ -78,7 +82,16 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     return record(label, seconds, wine, prefix, workdir,
                   [str(program.resolve()), *split_args(args)], program_env, memory, layer=layer, counters=counters,
                   background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
-                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults)
+                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults,
+                  **({"watch": True} if watch else {}))
+
+
+def check_watch(watch):
+    """Refuses a `watch` that is not a boolean, or true on Windows, whose engine has no ring buffer yet."""
+    if not isinstance(watch, bool):
+        raise paths.ToolError("watch is true or false")
+    if watch and sys.platform == "win32":
+        raise paths.ToolError("watch is macOS only for now")
 
 
 def check_memory_faults(memory_faults):
@@ -450,7 +463,8 @@ def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pc
     if not paths.name_ok(label, 100):
         raise paths.ToolError("label holds up to 100 letters, digits, '.', '_' and '-'")
     check_levers(memory_free_pct, options.get("background", False))
-    preflight.check(wine=wine, command=command, seconds=seconds)
+    # a watched recording keeps only its window on disk, however long it waits
+    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if options.get("watch") else seconds)
     hold = hold_memory_pressure(memory_free_pct, int(seconds) + 120) if memory_free_pct else None
     load = None
     try:
@@ -490,7 +504,8 @@ def launched_group(pid):
     # a pid has at most 10 digits; int() raises on a string of over 4300
     return int(text) if len(text) <= 10 and text.isascii() and text.isdigit() and int(text) > 1 else None
 
-def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None, events_file=None, load=None):
+def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None, events_file=None, load=None,
+           watch=False):
     """Adds `layer`, the run's `context` and `tier` to the summary, applies METAL_TRACE_MAX_DISK_MB (the run just recorded
     is `json_path`'s; not while another recording runs, whose .trace is being written into the same folder): when files
     had to go, notes it in the summary's `retention`; writes the JSON and returns the summary. Both engines end here."""
@@ -501,8 +516,12 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
     summary["context"].update({k: v for k, v in (context_extra or {}).items() if v or k == "env_keys"})
     if app_file and (block := app_metrics.safe_read(app_file)):  # the program's own telemetry, when it wrote any
         summary["app_metrics"] = block
-    if events_file and (events := app_events.safe_read(events_file)):
+    events = app_events.safe_read(events_file) if events_file else None
+    if events:
         app_events.attach(summary, events)
+    if watch:
+        summary["watch"] = app_events.watch(events_file, summary.get("started_unix_ms"),
+                                            json_path.with_name(f"{json_path.stem}.frames.csv.gz"))
     if shots and shot_dir and shot_dir.is_dir():
         saved = [n for n in shots if (shot_dir / f"frame-{n}.png").is_file()]
         missing = [n for n in shots if n not in saved]
@@ -552,6 +571,8 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
     if app_file:
         program_env = " ".join(filter(None, [program_env, f"{app_metrics.ENV}={app_file}"]))
     events_file = app_events.path_for([tempfile.gettempdir(), config.OUT])
+    if options.get("watch") and not events_file:
+        raise paths.ToolError("watch needs a temporary folder without spaces in its path for the program's events file")
     if events_file:
         program_env = " ".join(filter(None, [program_env, f"{app_events.ENV}={events_file}"]))
     shot_dir = None
@@ -571,7 +592,7 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
 
 def run_recording(label, seconds, wine, prefix, workdir, command, program_env="", memory=True, layer=None, counters=False,
                   background=False, keep_trace=False, tier=None, app_file=None, context_extra=None,
-                  shots=None, shot_dir=None, events_file=None, load=None, memory_faults=False):
+                  shots=None, shot_dir=None, events_file=None, load=None, memory_faults=False, watch=False):
     """Runs perf_record.sh and returns the summary it wrote, stopping the whole recording and deleting its files if
     it overruns; `program_env` adds NAME=VALUE pairs to PERF_ENV, `memory` false sets PERF_MEMORY=0, and `layer`
     names the translation layer a native run goes through (MoltenVK) instead of "native Metal"; `keep_trace` sets KEEP_TRACE=1
@@ -585,6 +606,8 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         env["KEEP_TRACE"] = "1"
     if background:
         env["PERF_PREFIX"] = BACKGROUND_PREFIX
+    if watch:
+        env["PERF_WATCH"], env["PERF_WATCH_S"] = str(events_file), str(WATCH_S)
     added = [name for name, on in (("Metal GPU Counters", counters), (perf_report.VM_INSTRUMENT, memory_faults)) if on]
     if added:
         env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), *added]))
@@ -669,7 +692,8 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                               f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
-    return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load)
+    return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load,
+                  watch=watch)
 
 
 def _validation_hints(validation, limit=5):
