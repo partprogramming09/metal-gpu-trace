@@ -3,12 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.0 — 2026-12-20
+
+(Watched recordings that wait for the program to say a bug happened and keep the frames just before it, and deleting a reference. Proof: [docs/evidence/v0.43.0.md](docs/evidence/v0.43.0.md).)
 
 ### Added
 
-- ✨ `perf_record` takes `watch=true`: it records for up to `seconds`, keeping only the latest frames, and stops 1 s after the program writes a `watchdog` row (after the file's `unix_ms,kind,label` header) to its `METAL_TRACE_APP_EVENTS` file, so a rare bug is caught with the frames just before it instead of hours of trace. The summary gets `watch` (`triggered`, `label`, `at_s`, `kept_s`). Metal frames keep about 5 s however long the window: 4.9 s and 5.0 s with 30 s and 60 s windows in a probe, and 6.5 s and 6.0 s in two drawstress runs stopped by a row at 40 s. On Windows the engine checks the file every second, stops PresentMon through its session name and keeps the frames of the last 30 s. The macOS disk check counts the 30 s window, not the wait. `label` and attach's `seconds` now share perf_record's descriptions, which pays for the argument in the `tools/list` budget.
-- ✨ `perf_baseline` takes `action=delete` with `name`: it removes that reference and keeps its runs, which `perf_runs_delete` refuses to remove while a reference uses them. Until now the only way was to edit `baselines.json` by hand. When the actions of a tool share an argument with the same meaning, `tools/list` now says it once for all of them, which pays for the new action.
+- ✨ `perf_record` takes `watch=true`: it records for up to `seconds`, keeping only the latest frames, and stops 1 s after the program writes a `watchdog` row (after the file's `unix_ms,kind,label` header) to its `METAL_TRACE_APP_EVENTS` file, so a rare bug is caught with the frames just before it instead of hours of trace. The summary gets `watch` (`triggered`, `label`, `at_s`, `kept_s`). Metal frames keep about 5 s however long the window: 4.9 s and 5.0 s with 30 s and 60 s windows in a probe, and 6.5 s and 6.0 s in two drawstress runs stopped by a row at 40 s. The macOS disk check counts the 30 s window, not the wait. `label` and attach's `seconds` now share perf_record's descriptions, which pays for the argument in the `tools/list` budget. [proof](docs/evidence/v0.43.0.md#watch)
+- 🧪 `watch=true` on Windows: the engine checks the events file every second, ends one tick after the row (also when the program exits right after writing it), stops PresentMon through its session name and keeps the frames of the last 30 s. Not tried on a real program with the real PresentMon yet, only with stubs in CI. [proof](docs/evidence/v0.43.0.md#watch-on-windows)
+- ✨ `perf_baseline` takes `action=delete` with `name`: it removes that reference and keeps its runs, which `perf_runs_delete` refuses to remove while a reference uses them. Until now the only way was to edit `baselines.json` by hand. When the actions of a tool share an argument with the same meaning, `tools/list` now says it once for all of them, which pays for the new action. [proof](docs/evidence/v0.43.0.md#reference-delete)
 
 ## 0.42.0 — 2026-12-19
 

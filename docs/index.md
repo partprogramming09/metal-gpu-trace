@@ -24,7 +24,7 @@ files of each release. Status as of 2026-11-26.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.42.0, 2026-12-19 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.43.0, 2026-12-20 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |
@@ -33,7 +33,7 @@ files of each release. Status as of 2026-11-26.
 | Works, run on a real recording (macOS), 0.36.0 | A real 24.5 s hung recording of a D3D12 game: 24.16 s of GPU work with no process counted and named `GPU_STUCK_NO_PRESENT`, no false flag on 59 saved recordings; `perf_matrix` `status` and `env_diff` on three real runs | [0.36.0](evidence/v0.36.0.md) |
 | Works, run against the server (macOS), 0.37.1 | `tools/list` with 15 tools, each naming a neighbour, every `action` and its return (39 696 characters); `wine_log_census` and `perf_setup action=gpu_family` answer as their descriptions say | [0.37.1](evidence/v0.37.1.md) |
 | Works, run against the server (macOS), 0.38.0 | `screenshots_check` with `reference` on real bgfx screenshots (SSIM 1.0 between two runs, 0.3752 flagged for another frame); a real `perf_record` with `screenshots` on an unpatched build names the missing frames; Windows prune proven in CI | [0.38.0](evidence/v0.38.0.md) |
-| Works, run on a real recording (macOS), 0.42.0 | Four real 20 s `drawstress` runs: the fourth falls inside the 90 % noise band of the other three (FPS 100.3 in 100.2–102.6), memory pressure sampled 26 times per run, all `normal`; in an earlier run the window was off screen 73 % of the time while the GPU worked 16.2 s without presenting | [0.42.0](evidence/v0.42.0.md) |
+| Works, run on a real recording (macOS), 0.43.0 | A 120 s watched `drawstress` run stopped by a `watchdog` row at 40.3 s: the call returned after 81 s with 4.8 s of frames kept (422 frames); a reference deleted with `perf_baseline action=delete` freed its two runs for `perf_runs_delete` | [0.43.0](evidence/v0.43.0.md) |
 | Works, run on a real recording (macOS), 0.40.0 | A real `drawstress` run with `memory_faults` (27 958 faults counted, no compressor wait) flagged as a `machine.macos` `mismatch` against a November run under macOS 27.0.1; `memory_free_pct` 25 refused with the reason after 53 s | [0.40.0](evidence/v0.40.0.md) |
 | Works, run on a real recording (macOS), 0.39.0 | Real `perf_record` runs on the published programs: a Metal and a MoltenVK run of `drawstress` flagged as a setup `mismatch`, an eight-run A/B shown equivalent within 3 % in FPS, program events listed on hitches, recordings under CPU, memory and disk load, and two builds told apart by their fingerprint | [0.39.0](evidence/v0.39.0.md) |
 | Works, run on a real recording (macOS), 0.38.1 | The published `workloads-9` programs: two real `perf_record` runs of `21-deferred` with `screenshots` save byte-identical PNGs (SSIM 1.0), one unpaced at about 3015 FPS and one at about 118 FPS | [0.38.1](evidence/v0.38.1.md) |
