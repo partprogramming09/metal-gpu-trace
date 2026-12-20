@@ -19,7 +19,8 @@ from metal_gpu_trace import background_load as loadgen  # `background_load` is a
 
 
 TIERS = ("light", "standard", "deep")
-# xctrace's window for a watched recording: 30 s and 60 s both kept about 5 s of Metal frames in a probe, 5 s kept 0.5 s
+# a watched recording's window: Windows keeps its 30 s of frames; xctrace kept about 5 s of Metal frames with 30 s or 60 s
+# windows in a probe (0.5 s with 5 s)
 WATCH_S = 30
 LOAD_MARGIN_S = 10  # the load starts before the program and xctrace do; this covers their start-up
 
@@ -46,7 +47,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
     tier sets memory and counters together; compare recordings of the same tier. `memory_faults` adds Virtual Memory
     Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only). `watch` records up to `seconds`
-    keeping only the last WATCH_S and stops once the program writes a `watchdog` row to its events file (macOS only)."""
+    keeping only the frames of the last WATCH_S and stops once the program writes a `watchdog` row to its events file."""
     check_memory_faults(memory_faults)
     check_watch(watch)
     memory, counters, keep_trace = resolve_tier(tier, memory, counters)
@@ -87,11 +88,9 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
 
 
 def check_watch(watch):
-    """Refuses a `watch` that is not a boolean, or true on Windows, whose engine has no ring buffer yet."""
+    """Refuses a `watch` that is not a boolean."""
     if not isinstance(watch, bool):
         raise paths.ToolError("watch is true or false")
-    if watch and sys.platform == "win32":
-        raise paths.ToolError("watch is macOS only for now")
 
 
 def check_memory_faults(memory_faults):
@@ -463,8 +462,9 @@ def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pc
     if not paths.name_ok(label, 100):
         raise paths.ToolError("label holds up to 100 letters, digits, '.', '_' and '-'")
     check_levers(memory_free_pct, options.get("background", False))
-    # a watched recording keeps only its window on disk, however long it waits
-    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if options.get("watch") else seconds)
+    # xctrace keeps only its window on disk however long it waits; on Windows PresentMon writes the whole wait
+    watched_mac = options.get("watch") and sys.platform != "win32"
+    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if watched_mac else seconds)
     hold = hold_memory_pressure(memory_free_pct, int(seconds) + 120) if memory_free_pct else None
     load = None
     try:
@@ -621,13 +621,14 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             summary, json_path = perf_record_windows.record_windows(
                 label, int(seconds), wine, prefix, workdir, command, env["PERF_ENV"],
                 out_dir=config.OUT, timeout=deadline(seconds), cancelled=cancelled, progress=progress,
-                lock_path=config.LOCK
+                lock_path=config.LOCK, **({"watch": events_file, "watch_s": WATCH_S} if watch else {})
             )
         except (RuntimeError, ValueError) as error:
             raise paths.ToolError(str(error)) from error
         except OSError as error:
             raise paths.ToolError(f"recording failed: {error}") from error
-        return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load)
+        return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir,
+                      events_file=events_file, load=load, watch=watch)
     power_start = perf_report.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))

@@ -171,7 +171,7 @@
         "type": "number"
        },
        "watch": {
-        "description": "(launch) macOS: wait up to seconds, keep the last ~5 s of frames, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS",
+        "description": "(launch) wait up to seconds, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS, keep the last 30 s of frames (macOS ~5 s)",
         "type": "boolean"
        },
        "wine": {
@@ -2178,7 +2178,7 @@
         "type": "number"
        },
        "watch": {
-        "description": "(launch) macOS: wait up to seconds, keep the last ~5 s of frames, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS",
+        "description": "(launch) wait up to seconds, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS, keep the last 30 s of frames (macOS ~5 s)",
         "type": "boolean"
        },
        "wine": {

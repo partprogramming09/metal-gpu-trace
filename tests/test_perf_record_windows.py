@@ -718,3 +718,38 @@ def test_record_run_screenshots_windows(tmp_path, monkeypatch):
     assert summary["screenshots"] == {"dir": f"{stem}.shots", "frames": [3], "missing": [5]}
     assert set(pathlib.Path(tempfile.gettempdir()).glob("shots-*")) == before_tmp
     assert not list(tmp_path.glob("shots-*"))
+
+
+def test_watch_stops_on_the_watchdog_row_and_keeps_the_window(tmp_path):
+    """With `watch` (the events file), the engine stops about 1-2 s after the program writes a `watchdog` row under
+    the header instead of waiting out `seconds`, and keeps only the frames of the last `watch_s` seconds."""
+    events = tmp_path / "events.csv"
+    code = ("import os, time; open(os.environ['DRAWSTRESS_LOG'], 'w').write('dim 1 draws 1 frame_us 10000 frames 300\\n');"
+            f"open({str(events)!r}, 'w').write('unix_ms,kind,label\\n%d,watchdog,boom\\n' % (time.time() * 1000));"
+            "time.sleep(60)")
+    started = time.monotonic()
+    summary, _ = prw.record_windows("test_watch", 30, "native", "-", tmp_path, [sys.executable, "-c", code],
+                                    out_dir=tmp_path, watch=events, watch_s=1)
+    assert time.monotonic() - started < 15
+    assert summary["gpu"]["frames"] == 101, summary["gpu"]["frames"]  # 10 ms frames whose start is in the last 1 s
+
+
+def test_watch_stops_presentmon_when_the_program_exits_after_its_row(tmp_path, monkeypatch):
+    """A program that writes its watchdog row and exits at once still stops PresentMon by its session name, so the
+    wait does not end on 'PresentMon did not stop'."""
+    events, calls = tmp_path / "events.csv", tmp_path / "pm_calls.txt"
+    fake = tmp_path / "pm.bat"  # records until a second call names --terminate_existing_session
+    fake.write_text(f'@echo off\r\necho %* >> "{calls}"\r\necho %* | find "--terminate_existing_session" >nul && '
+                    f'(echo stop> "{tmp_path / "stop"}" & exit /b 0)\r\n'
+                    '(echo Application,ProcessID,MsBetweenPresents,MsGPUTime\r\n'
+                    + "".join(" echo game.exe,1,16.0,9.5\r\n" for _ in range(60)) + ')>"%~4"\r\n'
+                    f':wait\r\nif exist "{tmp_path / "stop"}" exit /b 0\r\nping -n 2 127.0.0.1 >nul\r\ngoto wait\r\n')
+    monkeypatch.setenv("PRESENTMON_EXE", str(fake))
+    code = (f"import time; open({str(events)!r}, 'w').write('unix_ms,kind,label\\n%d,watchdog,crash\\n' % "
+            "(time.time() * 1000))")
+    started = time.monotonic()
+    summary, _ = prw.record_windows("test_watch_exit", 30, "native", "-", tmp_path, [sys.executable, "-c", code],
+                                    out_dir=tmp_path, watch=events, watch_s=30)
+    assert time.monotonic() - started < 12
+    assert "--terminate_existing_session" in calls.read_text(), calls.read_text()
+    assert summary["gpu"]["source"] == "presentmon" and "presentmon_error" not in json.dumps(summary)
