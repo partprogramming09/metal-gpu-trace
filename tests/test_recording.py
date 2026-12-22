@@ -2005,6 +2005,18 @@ def test_daemon_output_over_a_megabyte_is_invalid_json(tmp_path):
     assert prw.daemon_info(exe) == (None, "invalid_json")
 
 
+@posix_only("ps")
+def test_process_running_skips_the_recorders_own_processes():
+    """perf_attach's wait counts a program as running by the rule perf_record.sh attaches with, whatever its name holds."""
+    from unittest import mock
+    from metal_gpu_trace import recording
+    from test_sampling import HELPER_LINES
+    for helper, line in HELPER_LINES:
+        listed = subprocess.CompletedProcess([], 0, stdout=f"  999 {line}\n")
+        with mock.patch.object(recording.subprocess, "run", return_value=listed):
+            assert recording.process_running(line) is not helper, line
+
+
 @slow
 @posix_only("the program to wait for is a #!/bin/sh script, found through ps")
 def test_attach_waits_for_the_program(tmp_path):

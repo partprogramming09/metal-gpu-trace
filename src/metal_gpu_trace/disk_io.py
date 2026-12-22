@@ -18,7 +18,10 @@ RI_DISKIO_BYTESREAD_OFFSET = 144  # 16-byte uuid + 16 uint64 fields before ri_di
 _RUSAGE_BUF_SIZE = 512
 MIN_INTERVAL_S = 0.5
 MAX_FILLED_S = 60  # a longer gap is the clock being set, not missed readings
-_SKIP_CMD = re.compile(r"xctrace|awk|zsh|perf_record|ps -axo|disk_io|window_state")
+# the recorder's own processes in `ps -axo pid=,command=` lines: their arguments hold the program's name too. A helper's
+# name counts only as the command itself, bare or from a bin folder (Blackhawk.exe holds "awk", a folder may be called
+# "ps games"), or where a shell runs the recorder. perf_record.sh has the same text for awk
+HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |metal_gpu_trace[/.](disk_io|window_state|perf_report)"
 _LIBPROC = None
 
 
@@ -134,13 +137,13 @@ def matching_pids(exe):
         raw = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True, errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
-    pids = []
+    pids, helpers = [], re.compile(HELPERS)
     for line in raw.splitlines():
         parts = line.strip().split(None, 1)
         if len(parts) < 2 or not parts[0].isdigit():
             continue
         cmd = parts[1]
-        if exe in cmd and not _SKIP_CMD.search(cmd):
+        if exe in cmd and not helpers.search(line):
             pids.append(int(parts[0]))
     return pids
 

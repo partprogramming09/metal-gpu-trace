@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
@@ -148,7 +148,7 @@ def process_running(process):
     except (OSError, subprocess.TimeoutExpired):
         return False
     me = str(os.getpid())
-    return any(text in line and line.split(None, 1)[0] != me and not any(w in line for w in ("xctrace", "perf_record", "ps -axo"))
+    return any(text in line and line.split(None, 1)[0] != me and not re.search(disk_io.HELPERS, line)
                for line in listing.splitlines())
 
 
