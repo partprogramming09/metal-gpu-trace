@@ -99,6 +99,8 @@ def test_a_failed_disk_reading_is_no_burst(tmp_path):
         ("first reading of one failed", [{1: 500, 2: None}, {1: 500, 2: 300}, {1: 500, 2: 310}], ("game",), ([1, 2], [10])),
         ("a zombie stays listed", [{1: 500, 2: 300}, {1: 500, 2: None}, {1: 520, 2: None}, {1: 550, 2: None}], ("game",),
          ([0, 2, 3], [10, 30])),
+        ("readable again after two seconds", [{1: 500}, {1: None}, {1: None}, {1: 620}, {1: 660}], ("game",),
+         ([0, 2, 3, 4], [0, 0, 40])),
         ("pid of an ended one used again", [{1: 100}, {}, {1: 600}], ("game",), ([0, 1, 2], [0, 600])),
         ("a helper ended", [{1: 500, 2: 300}, {1: 600}, {1: 600}], ("game",), ([0, 1, 2], [100, 0])),
         ("program ended", [{1: 500}, {}, {}], ("game",), ([0, 1, 2], [0, 0])),
@@ -129,6 +131,39 @@ def test_matching_pids_tells_a_failed_ps_from_no_program():
                              (subprocess.CalledProcessError(1, "ps"), None)):
         with mock.patch.object(disk_io.subprocess, "check_output", side_effect=[answer]):
             assert disk_io.matching_pids("game.exe") == expected, answer
+
+
+HELPER_LINES = (  # (is it one of the recorder's own processes, a command line `ps` lists that holds the program's name)
+    (False, "C:\\Games\\Blackhawk.exe -w"), (False, "/w/bin/wine /g/Blackhawk.exe"), (False, "/Users/x/zsh/build/game"),
+    (False, "/tmp/perf_record_demo/game --log xctrace.txt"), (False, "/g/disk_io_bench 3"), (False, "/g/Tomahawk"),
+    (False, "/g/Game.exe --shell /bin/zsh"), (False, "/Volumes/ps games/Blackhawk.exe"), (False, "/g/awk tools/game"),
+    (True, "bash -c ./perf_record.sh x 10 attach - - Game.exe; echo done"), (True, "sh -c xctrace record --attach Game.exe"),
+    (True, "/Applications/Xcode 27.app/Contents/Developer/usr/bin/xctrace record --launch -- /g/game"),
+    (True, "/Applications/Xcode.app/Contents/Developer/usr/bin/xctrace record --launch -- /g/Blackhawk.exe"),
+    (True, "xcrun xctrace record --launch -- /g/game"), (True, "awk -v exe=Blackhawk.exe index"), (True, "/usr/bin/awk -v exe=g"),
+    (True, "/bin/zsh -c run Blackhawk.exe"), (True, "zsh /s/metal_gpu_trace/perf_record.sh l 5 native - /g /g/game"),
+    (True, "/py/Python -I /s/metal_gpu_trace/disk_io.py /o/a.disk.csv 5 game"), (True, "-zsh"),
+    (True, "/py/Python -I /s/metal_gpu_trace/window_state.py /o/a.window.csv 5 game"), (True, "ps -axo pid=,command="))
+
+
+def test_only_the_recorders_own_processes_are_skipped():
+    """A program is found whatever its name or folder holds: `awk` inside Blackhawk.exe left its disk reads at 0 and its
+    window at no_window for the whole run."""
+    listed = "".join(f"{pid:>6} {line}\n" for pid, (_, line) in enumerate(HELPER_LINES))
+    with mock.patch.object(disk_io.subprocess, "check_output", return_value=listed):
+        found = disk_io.matching_pids("")  # every line holds the empty name
+    assert found == [pid for pid, (helper, _) in enumerate(HELPER_LINES) if not helper], found
+
+
+@posix_only("awk")
+def test_the_script_skips_the_same_processes(tmp_path):
+    """perf_record.sh finds the program to attach to and adds up its memory with disk_io.HELPERS, the same rule."""
+    script = (PKG / "perf_record.sh").read_text()
+    assert f"helpers='{disk_io.HELPERS}'" in script and script.count("$0 !~ helpers") == 2, "one rule, two uses"
+    listed = "".join(f"{pid:>6} {line}\n" for pid, (_, line) in enumerate(HELPER_LINES))
+    kept = subprocess.run(["awk", "-v", f"helpers={disk_io.HELPERS}", "$0 !~ helpers {print $1}"], input=listed,
+                          capture_output=True, text=True, check=True).stdout.split()
+    assert [int(pid) for pid in kept] == [pid for pid, (helper, _) in enumerate(HELPER_LINES) if not helper], kept
 
 
 @slow

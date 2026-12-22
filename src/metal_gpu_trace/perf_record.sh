@@ -20,12 +20,14 @@ if [[ $wine == native ]]; then
   [[ $magic == (cffaedfe|cefaedfe|feedface|feedfacf|cafebabe|bebafeca|7f454c46|2321*) ]] ||
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
+# disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
+helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |metal_gpu_trace[/.](disk_io|window_state|perf_report)'
 if [[ $wine == attach ]]; then
   # an empty name is found in every command line: it would attach to the newest process of the Mac
   [[ -n ${1// /} ]] || { echo "name a pid or a word of the program's command line to attach to" >&2; exit 2; }
   pid=$1
   # a name matches the newest process whose command line holds it, such as Game.exe under Wine (never the caller: PERF_PARENT_PID)
-  [[ $pid == <-> ]] || pid=$(ps -axo pid=,command= | awk -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && !/xctrace|awk|zsh|perf_record|ps -axo/ {p = $1} END {print p}')
+  [[ $pid == <-> ]] || pid=$(ps -axo pid=,command= | awk -v helpers="$helpers" -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && $0 !~ helpers {p = $1} END {print p}')
   [[ -n $pid ]] && kill -0 $pid 2>/dev/null || { echo "no running process matches $1" >&2; exit 2; }
 fi
 name=${label}_$(date +%Y%m%d-%H%M%S)
@@ -154,7 +156,7 @@ agx_sample() {
     if [[ $wine == attach ]]; then
       rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
     else
-      rss=$(ps -axo rss=,command= | awk -v exe="$exe" 'index($0, exe) && !/xctrace|awk|zsh|perf_record|ps -axo/ {sum += $1} END {print sum + 0}')
+      rss=$(ps -axo rss=,command= | awk -v helpers="$helpers" -v exe="$exe" 'index($0, exe) && $0 !~ helpers {sum += $1} END {print sum + 0}')
     fi
     echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
