@@ -710,23 +710,21 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
         # the trace's own start is the zero of its timestamps; .t0 is stamped before xctrace starts (about 2 s earlier)
         trace_start = start_date_ms(toc.findtext(".//summary/start-date"))
-        t0_path = trace.with_suffix(".t0")
-        if trace_start is not None:
-            summary["started_unix_ms"] = trace_start
-        elif t0_path.is_file():
+        t0_path, launched = trace.with_suffix(".t0"), None
+        if t0_path.is_file():
             t0_text = t0_path.read_text(encoding="utf-8", errors="replace").strip()
             if t0_text.isascii() and t0_text.isdigit():
-                summary["started_unix_ms"] = int(t0_text)
+                launched = int(t0_text)
+        if trace_start is not None or launched is not None:
+            summary["started_unix_ms"] = trace_start if trace_start is not None else launched
         disk_rates = []
         disk_csv = trace.with_suffix(".disk.csv")
         if disk_csv.is_file():
-            with open(disk_csv) as f:
-                disk_rows = [(int(r["time_s"]), int(r["read_bytes"]))
-                             for r in csv.DictReader(f)
-                             if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
-            disk_rates = disk_io.rates(disk_rows)
-            summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
-        # both samplers stamp the wall clock; hitches are matched to them from started_unix_ms, as app_events are
+            disk_rows = disk_io.read_samples(disk_csv)
+            per_second = disk_io.rates([(t, total) for t, _, total in disk_rows])
+            summary["process_disk_read_mib_s"] = stats([rate for _, rate in per_second]) if per_second else {"count": 0}
+            disk_rates = disk_io.rates(disk_io.on_trace_clock(disk_rows, summary.get("started_unix_ms"), launched))
+        # the pressure and window samplers stamp the wall clock too; hitches are matched to them from started_unix_ms, as app_events are
         pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
         pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
         if pressure_csv.is_file():

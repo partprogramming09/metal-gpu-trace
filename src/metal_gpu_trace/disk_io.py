@@ -1,5 +1,6 @@
 """Per-process disk read sampler: reads cumulative disk-read bytes via libproc on macOS or GetProcessIoCounters on
 Windows, computes MiB/s interval rates, and runs as `python -I -m metal_gpu_trace.disk_io <out_csv> <seconds> <exe> [pid]`."""
+import csv
 import ctypes
 import pathlib
 import re
@@ -15,6 +16,7 @@ if __package__ in (None, ""):  # run by path (perf_record.sh does): make the pac
 RUSAGE_INFO_V2 = 2
 RI_DISKIO_BYTESREAD_OFFSET = 144  # 16-byte uuid + 16 uint64 fields before ri_diskio_bytesread in rusage_info_v2
 _RUSAGE_BUF_SIZE = 512
+MIN_INTERVAL_S = 0.5
 _SKIP_CMD = re.compile(r"xctrace|awk|zsh|perf_record|ps -axo|disk_io|window_state")
 _LIBPROC = None
 
@@ -58,6 +60,33 @@ def rates(samples):
     return out
 
 
+def read_samples(path):
+    """Returns the rows of a .disk.csv as (time_s, unix_ms, cumulative_bytes), skipping malformed ones. unix_ms is None in
+    a file written by 0.43.0 or earlier, which has only the whole second since the sampler started."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return [(int(r["time_s"]), int(r["unix_ms"]) if (r.get("unix_ms") or "").isdigit() else None, int(r["read_bytes"]))
+                for r in csv.DictReader(f)
+                if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
+
+
+def on_trace_clock(samples, started_unix_ms, sampler_unix_ms):
+    """Returns `read_samples` rows as (seconds since `started_unix_ms`, cumulative_bytes), the clock of the hitch windows.
+    A row without unix_ms counts from `sampler_unix_ms`, when the sampler started (<run>.t0 is stamped right after); with
+    neither, its place in the trace is unknown and it is left out. A reading less than MIN_INTERVAL_S after the last kept
+    one is left out too (its bytes stay in the next total): after a late tick the next one runs at once, and a few MiB over
+    30 ms would pass for a burst."""
+    if started_unix_ms is None:
+        return []
+    walls = [(unix_ms if unix_ms is not None else sampler_unix_ms + t * 1000 if sampler_unix_ms is not None else None, total)
+             for t, unix_ms, total in samples]
+    kept = []
+    for wall, total in walls:
+        if wall is None or (kept and 0 <= wall - kept[-1][0] < MIN_INTERVAL_S * 1000):
+            continue
+        kept.append((wall, total))
+    return [((wall - started_unix_ms) / 1000, total) for wall, total in kept]
+
+
 def matching_pids(exe):
     """Returns PIDs whose command line contains `exe`, excluding the recorder and shell helpers."""
     try:
@@ -89,7 +118,8 @@ def ticks(last_s, stopped=lambda: False, clock=time.monotonic, sleep=time.sleep)
 
 
 def main(argv=None):
-    """Samples cumulative disk-read bytes once per second for `seconds + 5` seconds into `out_csv`."""
+    """Samples cumulative disk-read bytes once per second for `seconds + 5` seconds into `out_csv`, each
+    row with the wall clock of its reading: the summary matches it to hitches from started_unix_ms."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) < 3:
         print("usage: disk_io <out_csv> <seconds> <exe> [pid]", file=sys.stderr)
@@ -105,7 +135,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, _on_term)
     signal.signal(signal.SIGINT, _on_term)
     with open(out_csv, "w", encoding="utf-8") as handle:
-        handle.write("time_s,read_bytes\n")
+        handle.write("time_s,read_bytes,unix_ms\n")
         handle.flush()
         for t in ticks(seconds + 5, lambda: stop):
             pids = [fixed_pid] if fixed_pid is not None else matching_pids(exe)
@@ -114,7 +144,7 @@ def main(argv=None):
                 val = read_bytes(pid)
                 if val is not None:
                     total += val
-            handle.write(f"{t},{total}\n")
+            handle.write(f"{t},{total},{int(time.time() * 1000)}\n")
             handle.flush()
     return 0
 
