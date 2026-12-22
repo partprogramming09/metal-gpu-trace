@@ -372,12 +372,26 @@ def cooldown(seconds):
         left -= step
 
 
+LEFT_RUNNING = "ps failed three times, so {} may still be running"  # perf_record.sh prints the same line
+
+
 def holds_program(group, name):
     """Returns whether process group `group` is still the one of the program `name`: its leader runs that program, or
-    the leader is gone while the group lives on (a pid is not reused while a process group holds its number)."""
-    leader = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True,
-                            timeout=30).stdout.strip()
-    return not leader or pathlib.PurePath(leader).name == name
+    the leader is gone while the group lives on (a pid is not reused while a process group holds its number; a
+    <defunct> leader ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
+    always runs, so a failure is not taken for a leader that is gone."""
+    for _ in range(3):
+        try:
+            listed = subprocess.run(["ps", "-o", "pid=,comm=", "-p", f"1,{group}"], capture_output=True,
+                                    text=True, timeout=10).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            listed = ""
+        rows = dict(line.split(None, 1) for line in listed.splitlines() if len(line.split(None, 1)) == 2)
+        if "1" in rows:
+            leader = rows.get(str(group), "").strip()
+            return leader in ("", "<defunct>") or pathlib.PurePath(leader).name == name
+        time.sleep(0.2)
+    return None
 
 
 def kill_program(group, name):
@@ -385,18 +399,25 @@ def kill_program(group, name):
     another process with its name: SIGTERM first, then SIGKILL when it ignores it (a game that catches SIGTERM kept
     running for 40 minutes after its recording was cancelled). A group that is gone, 0 or the caller's own, 1 and
     below, or whose leader now runs another program, is left alone. shortcut: a child that leaves the group (setsid
-    or setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that."""
-    if group <= 1 or group == os.getpgrp() or not holds_program(group, name):
-        return
+    or setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that.
+    Returns "", or LEFT_RUNNING for `name` when ps could not say whose the group is, which leaves it alone too."""
+    if group <= 1 or group == os.getpgrp():
+        return ""
     try:
+        os.killpg(group, 0)  # gone already: nothing to stop, nor to ask ps
+        if not (held := holds_program(group, name)):
+            return LEFT_RUNNING.format(name) if held is None else ""
         os.killpg(group, signal.SIGTERM)
         for _ in range(6):
             time.sleep(0.5)
             os.killpg(group, 0)
-        if holds_program(group, name):
+        if held := holds_program(group, name):
             os.killpg(group, signal.SIGKILL)
+        elif held is None:
+            return LEFT_RUNNING.format(name)
     except (ProcessLookupError, PermissionError):
         pass
+    return ""
 
 
 def worst_case_message(limit, windows):
@@ -645,9 +666,10 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             group = launched_group(proc.pid) if wine == "native" else None
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
-            if group:
-                kill_program(group, pathlib.Path(command[0]).name)
-            elif wine not in ("native", "attach"):
+            unsure = ""
+            if group and (said := kill_program(group, pathlib.Path(command[0]).name)):
+                unsure = f"; {said}"
+            if wine not in ("native", "attach"):
                 subprocess.run([str(pathlib.Path(wine) / "bin" / "wineserver"), "-k"],
                                env=dict(env, WINEPREFIX=str(prefix)), capture_output=True, timeout=30)
             free_lock(proc.pid)
@@ -657,7 +679,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             for path in (set(config.OUT.glob(f"{label}_*")) - before) | (set(tmp.glob("instruments*.ktrace")) - ktraces) | orphans:
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
             if left > 0:
-                raise paths.ToolError("the recording was cancelled; nothing was saved")
+                raise paths.ToolError(f"the recording was cancelled; nothing was saved{unsure}")
             # a .trace cut by SIGKILL has no template and Instruments cannot export it, so no partial summary exists
             recorded = int(time.monotonic() - started)
             raise paths.ToolError(f"the recording took over {limit} s and was stopped after {recorded} s; nothing was "
@@ -665,7 +687,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                                   f"for fewer seconds (the limit was {limit} s) and, if the program has a window, keep it visible: "
                                   "a hidden window makes the program stop presenting, render without the display's "
                                   "pace, and Instruments take minutes to close that much data. This only explains "
-                                  "the loss; the recording itself is still lost")
+                                  f"the loss; the recording itself is still lost{unsure}")
         try:
             _, stderr = proc.communicate(timeout=min(1, left))
             break
@@ -679,6 +701,10 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
         raise paths.ToolError(f"recording failed (exit {proc.returncode}): {reason}")
     summary = json.loads(new[-1].read_text(encoding="utf-8"))
+    unsure = LEFT_RUNNING.format(pathlib.Path(command[0]).name) if command else ""
+    unsure = unsure if unsure in stderr.splitlines() else ""
+    if unsure:
+        summary["program_left_running"] = unsure
     crash = crash_block(summary)
     if crash:
         summary["crash"] = crash
@@ -691,7 +717,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         ended = (summary.get("process") or {}).get("termination-reason") or "unknown"
         kept = f"; {run}.trace is kept (KEEP_RUNS does not remove it; METAL_TRACE_MAX_DISK_MB, when set, prunes it at the next recording)" if keep and (config.OUT / f"{run}.trace").exists() else ""
         hint_text = f"; validation: {'; '.join(hints)}" if hints else ""
-        hint_text += crash_text(crash) + wine_crash_text(summary.get("wine_crash"))
+        hint_text += crash_text(crash) + wine_crash_text(summary.get("wine_crash")) + (f"; {unsure}" if unsure else "")
         raise paths.ToolError(f"the program did no GPU work: it ended ({ended}) after {summary.get('duration_s', 0):.1f} s "
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
                               f"the Wine build, the prefix and the program's own log){hint_text}")

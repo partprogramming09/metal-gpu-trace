@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 On macOS, a `ps` that fails as a recording ends or is cancelled can no longer make it stop another program. Before stopping what it launched, the recorder asks `ps` whether the process group is still that program's, and took no answer as yes, so a program that had been given the same number would have been stopped too. It is now asked up to three times; when it never answers nothing is stopped, and the summary's new `program_left_running`, or the error of a cancelled recording, says that the program may still be running. Found by reading the code and reproduced with a `ps` made to fail; never seen in a real recording.
+- 🐛 On macOS, a child that ignores SIGTERM is also stopped when the program that started it has ended and its own parent has not collected it yet (`ps` lists it as `<defunct>`).
+
 ## 0.43.2 — 2026-12-22
 
 (Fixes for macOS recordings on a Mac whose process list, `ps`, fails for a moment: it costs one memory sample and not the rest of them, a second recording no longer takes the lock of the first, and the start is tried again. Proof: [docs/evidence/v0.43.2.md](docs/evidence/v0.43.2.md).)
