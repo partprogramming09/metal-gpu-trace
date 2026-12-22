@@ -3,7 +3,9 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.2 — 2026-12-22
+
+(A fix for macOS recordings: a process list that fails once costs one memory sample, not the rest of the recording's memory, GPU activity and memory pressure samples. Proof: [docs/evidence/v0.43.2.md](docs/evidence/v0.43.2.md).)
 
 ### Fixed
 
