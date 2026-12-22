@@ -378,18 +378,18 @@ LEFT_RUNNING = "ps failed three times, so {} may still be running"  # perf_recor
 def holds_program(group, name):
     """Returns whether process group `group` is still the one of the program `name`: its leader runs that program, or
     the leader is gone while the group lives on (a pid is not reused while a process group holds its number; a
-    <defunct> leader, "sh <defunct>" on Linux, ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
+    leader in state Z ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
     always runs, so a failure is not taken for a leader that is gone."""
     for _ in range(3):
         try:
-            listed = subprocess.run(["ps", "-o", "pid=,comm=", "-p", f"1,{group}"], capture_output=True,
+            listed = subprocess.run(["ps", "-o", "pid=,stat=,comm=", "-p", f"1,{group}"], capture_output=True,
                                     text=True, timeout=10).stdout
         except (OSError, subprocess.TimeoutExpired):
             listed = ""
-        rows = dict(line.split(None, 1) for line in listed.splitlines() if len(line.split(None, 1)) == 2)
+        rows = {row[0]: row[1:] for line in listed.splitlines() if len(row := line.split(None, 2)) == 3}
         if "1" in rows:
-            leader = rows.get(str(group), "").strip()
-            return not leader or leader.endswith("<defunct>") or pathlib.PurePath(leader).name == name
+            state, leader = rows.get(str(group), ("Z", ""))
+            return state.startswith("Z") or pathlib.PurePath(leader.strip()).name == name
         time.sleep(0.2)
     return None
 

@@ -128,15 +128,15 @@ fi
 # whether group $1 is still the program's: its leader runs the program, or the leader is gone while the group lives on
 # (a pid is not reused while a process group holds its number). ps is asked for launchd (pid 1) too, which
 # always runs: a ps that fails is not taken for a leader that is gone, and the group, which may be another program's by
-# now, is left alone. <defunct> is a leader that ended and still holds its number. recording.py looks for the message
+# now, is left alone. A leader in state Z ended and still holds its number. recording.py looks for the message
 holds_program() {
-  local listed pid comm answered= leader=
-  listed=$(steady_ps -o pid=,comm= -p 1,$1) || true
-  while read -r pid comm; do
-    if [[ $pid == 1 ]]; then answered=1; elif [[ $pid == $1 ]]; then leader=$comm; fi
+  local listed pid state comm answered= leader=
+  listed=$(steady_ps -o pid=,stat=,comm= -p 1,$1) || true
+  while read -r pid state comm; do
+    if [[ $pid == 1 ]]; then answered=1; elif [[ $pid == $1 && $state != Z* ]]; then leader=$comm; fi
   done <<< "$listed"
   [[ -n $answered ]] || { echo "ps failed three times, so $exe may still be running" >&2; return 1; }
-  [[ -z $leader || $leader == "<defunct>" || ${leader:t} == $exe ]]
+  [[ -z $leader || ${leader:t} == $exe ]]
 }
 # stops the program's process group: SIGTERM, then SIGKILL for one that ignores it; never the script's or the server's
 # group, nor one whose number was reused by another program. shortcut: a child that leaves the group (setsid or
