@@ -68,6 +68,69 @@ def test_a_late_reading_does_not_turn_a_few_bytes_into_a_burst():
     assert rates((5000, 0), (3000, 10), (4000, 20)) == [(4000.0, 10)]
 
 
+def sampled_rates(tmp_path, ticks, args=("game",)):
+    """Runs the sampler over `ticks`, one {pid: bytes read or None} per second (None: ps failed), and returns its rows'
+    seconds and the MiB/s between them."""
+    out, now = tmp_path / "run.disk.csv", [0]
+
+    def each_second(*_):
+        for now[0] in range(len(ticks)):
+            yield now[0]
+
+    def count(pid):
+        value = (ticks[now[0]] or {}).get(pid)
+        return None if value is None else value * 2**20
+    with (mock.patch.object(disk_io, "ticks", each_second), mock.patch.object(disk_io.signal, "signal"),
+          mock.patch.object(disk_io, "read_bytes", count),
+          mock.patch.object(disk_io, "matching_pids", lambda _: None if ticks[now[0]] is None else list(ticks[now[0]]))):
+        assert disk_io.main([str(out), "1", *args]) == 0
+    rows = disk_io.read_samples(out)
+    return [t for t, _, _ in rows], [round(rate) for _, rate in disk_io.rates([(t, total) for t, _, total in rows])]
+
+
+def test_a_failed_disk_reading_is_no_burst(tmp_path):
+    """A second whose reading failed adds no reads: 516 MiB/s were reported of an idle program when ps failed once. Reads
+    that did happen stay, also in the second a helper process ends."""
+    for name, ticks, args, expected in (
+        ("ps failed", [{1: 500}, None, {1: 500}, {1: 500}], ("game",), ([0, 2, 3], [0, 0])),
+        ("read while ps failed", [{1: 500}, None, {1: 700}], ("game",), ([0, 2], [100])),
+        ("one process unread", [{1: 500, 2: 300}, {1: 500, 2: None}, {1: 500, 2: 300}], ("game",), ([0, 2], [0])),
+        ("read while unread", [{7: 500}, {7: None}, {7: 580}], ("game", "7"), ([0, 2], [40])),
+        ("first reading of one failed", [{1: 500, 2: None}, {1: 500, 2: 300}, {1: 500, 2: 310}], ("game",), ([1, 2], [10])),
+        ("a zombie stays listed", [{1: 500, 2: 300}, {1: 500, 2: None}, {1: 520, 2: None}, {1: 550, 2: None}], ("game",),
+         ([0, 2, 3], [10, 30])),
+        ("pid of an ended one used again", [{1: 100}, {}, {1: 600}], ("game",), ([0, 1, 2], [0, 600])),
+        ("a helper ended", [{1: 500, 2: 300}, {1: 600}, {1: 600}], ("game",), ([0, 1, 2], [100, 0])),
+        ("program ended", [{1: 500}, {}, {}], ("game",), ([0, 1, 2], [0, 0])),
+        ("not started yet", [{}, {1: 80}, {1: 80}], ("game",), ([0, 1, 2], [80, 0])),
+        ("pid used again", [{1: 500}, {1: 20}], ("game",), ([0, 1], [20])),
+        ("attached, first reading failed", [{7: None}, {7: 500}, {7: 500}], ("game", "7"), ([1, 2], [0])),
+        ("attached, never readable", [{7: None}, {7: None}], ("game", "7"), ([], [])),
+    ):
+        assert sampled_rates(tmp_path, ticks, args) == expected, (name, sampled_rates(tmp_path, ticks, args))
+
+
+def test_a_hitch_in_a_second_without_a_reading_finds_its_rate():
+    """Readings at 10 s and 13 s with 600 MiB between them give each of those seconds 200 MiB/s: one rate at 13 s left a hitch
+    at 11.2 s with none. A clock set years ahead fills nothing."""
+    mib = 2**20
+
+    def rates(*rows):
+        return [(round(t), round(rate)) for t, rate in disk_io.rates(disk_io.on_trace_clock(
+            [(0, ms, total * mib) for ms, total in rows], 0, None))]
+    assert rates((10_000, 0), (13_000, 600), (14_020, 600)) == [(11000, 200), (12000, 200), (13000, 200), (14020, 0)]
+    assert rates((10_000, 0), (11_400, 140)) == [(11400, 100)]
+    assert len(rates((10_000, 0), (1_800_000_000_000, 10), (1_800_000_001_000, 20))) == 2
+
+
+def test_matching_pids_tells_a_failed_ps_from_no_program():
+    listed = "  12 /x/game.exe -w\n  13 zsh perf_record.sh game.exe\n"
+    for answer, expected in ((listed, [12]), ("  5 /bin/other\n", []), (OSError("fork"), None),
+                             (subprocess.CalledProcessError(1, "ps"), None)):
+        with mock.patch.object(disk_io.subprocess, "check_output", side_effect=[answer]):
+            assert disk_io.matching_pids("game.exe") == expected, answer
+
+
 @slow
 @posix_only("a #!/bin/zsh stub")
 def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):

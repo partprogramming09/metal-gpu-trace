@@ -61,6 +61,18 @@ def test_main_stamps_the_wall_clock_and_skips_failed_snapshots(tmp_path):
     assert window_state.main([str(out)]) == 2
 
 
+def test_a_failed_ps_is_not_a_missing_window(tmp_path):
+    """A second whose ps failed writes no row; one where no process matches is still no_window."""
+    for pids, rows in ((None, []), ([], ["100000,no_window,"])):
+        out = tmp_path / "run.window.csv"
+        with (mock.patch.object(window_state.disk_io, "ticks", lambda *_: iter([0])),
+              mock.patch.object(window_state.time, "time", lambda: 100.0),
+              mock.patch.object(window_state.disk_io, "matching_pids", lambda exe, pids=pids: pids),
+              mock.patch.object(window_state.signal, "signal", lambda *a: None)):
+            assert window_state.main([str(out), "0", "game.exe"]) == 0
+        assert out.read_text().splitlines()[1:] == rows, pids
+
+
 def test_attribute_hitches_window_label():
     """attribute_hitches labels each hitch with the worst window state over (lo - 1000, hi + 1000] without changing
     its cause, None with no sample there, and leaves the field out with no samples."""
