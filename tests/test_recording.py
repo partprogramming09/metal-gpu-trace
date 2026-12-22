@@ -2481,11 +2481,16 @@ def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
 def test_watch_keeps_a_window_and_stops_on_the_programs_watchdog_row(tmp_path):
     """watch=true records with xctrace's ring buffer (--window 30s) and, once the program writes a `watchdog` row to
     METAL_TRACE_APP_EVENTS, stops xctrace with SIGINT about 1 s later instead of waiting out `seconds`; the disk guard
-    counts the window, not the 600 s wait. Without watch, no window and no early stop."""
-    from metal_gpu_trace import config, paths, recording
+    counts the window, not the 600 s wait. Without watch, no window and no early stop. The disk is a stub with 30 GB
+    free: enough for the 30 s window (26 GB), far short of the wait (482 GB), on any Mac the suite runs on."""
+    from metal_gpu_trace import config, paths, preflight, recording
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
     out.mkdir()
+    # perf_record.sh reads `df -k`, preflight free_gb(): both see the same 30 GB
+    (stubs / "df").write_text('#!/bin/sh\nprintf "Filesystem 1024-blocks Used Available\\nstub 0 0 %d\\n" $((30 * 1048576))\n')
+    (stubs / "df").chmod(0o755)
+    saved_free = preflight.free_gb
     calls = tmp_path / "calls"
     # an xctrace that notes its arguments, starts what follows --launch -- with the --env pairs, and records until
     # SIGINT (a watched run) or its --time-limit; Python, because a shell's background job cannot trap SIGINT
@@ -2520,6 +2525,7 @@ except subprocess.TimeoutExpired:
     os.environ.pop("PERF_MIN_FREE_GB", None)
     took = {}
     try:
+        preflight.free_gb = lambda folder: 30
         for name, run, seconds, watch in (("watch", program, 600, True), ("plain", program, 3, False),
                                           ("headless", headless, 3, True)):
             started = time.monotonic()
@@ -2530,6 +2536,7 @@ except subprocess.TimeoutExpired:
             took[name] = time.monotonic() - started
     finally:
         config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        preflight.free_gb = saved_free
         if saved[3] is not None:
             os.environ["PERF_MIN_FREE_GB"] = saved[3]
     lines = calls.read_text().splitlines()
