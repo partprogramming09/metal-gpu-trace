@@ -43,6 +43,8 @@ else:
 # one recording at a time whatever folder it goes to (each project has its own): the lock every recording takes
 LOCK = pathlib.Path(os.environ.get("METAL_TRACE_LOCK") or CACHE / "recording.lock").expanduser().resolve()
 MAX_LIMIT = 500
+# where macOS writes crash reports (.ips); a recording reads the ones of its program into `crash`
+CRASH_REPORTS = pathlib.Path(os.environ.get("METAL_TRACE_CRASH_REPORTS") or "~/Library/Logs/DiagnosticReports").expanduser()
 # results stay under Claude Code's 50 000-character limit, above which it saves them to a file
 MAX_TEXT = 40_000
 

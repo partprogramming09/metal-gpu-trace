@@ -72,8 +72,8 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
-  rm -rf $lock
+  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} ${wine_lines:-} 2>/dev/null || true
+  rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
   if (( rc )); then rm -rf $out/$name.*(N); fi
@@ -145,7 +145,7 @@ agx_sample() {
   echo "time_s,rss_kib" > $out/$name.rss.csv
   echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
   # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
-  # tick takes longer than its sleep): the summary subtracts .t0 to match it to hitches
+  # tick takes longer than its sleep): the summary subtracts started_unix_ms to match it to hitches
   echo "unix_ms,level" > $out/$name.pressure.csv
   # each tick is the whole second it starts in, as disk_io.ticks counts: a slow tick (ps, ioreg) skips a second instead
   # of pushing every later sample off the clock
@@ -191,6 +191,16 @@ if (( validate && ! dyld )) && [[ $wine != attach ]]; then
 elif (( validate && dyld )); then
   # /bin/sh is protected by SIP and drops DYLD_* variables before the program starts
   echo "validation messages are not kept: a DYLD_ variable would not reach the program through the shell that collects them" >&2
+elif (( ! dyld )) && [[ $wine != (attach|native) ]]; then
+  # under Wine a crash leaves no macOS report: Wine says what it caught on the program's stderr (`wine: Unhandled ...`).
+  # Only Wine's own lines reach $name.wine.log, for the summary's wine_crash, so a chatty program cannot fill the disk;
+  # line-buffered, so stopping the filter loses no line it read (a validation run reads its .validation.log instead)
+  # the pipe goes in the temporary folder: an exFAT or network runs folder holds none
+  pipe=${tmp%/}/$name.stderr
+  mkfifo $pipe
+  grep -a --line-buffered 'wine: ' < $pipe > $out/$name.wine.log &
+  wine_lines=$!
+  launcher=(/bin/sh -c 'exec "$@" 2>"$0"' $pipe $launcher)
 fi
 # xctrace has LaunchServices start the program, and LaunchServices can start another app registered under the same
 # name instead (a Wine wrapper bundle named after an .exe did: the program never ran and the run had no GPU work).
@@ -234,6 +244,12 @@ else
     --launch -- $launcher $wine/bin/wine "$@" || true
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
+  if [[ -n ${wine_lines:-} ]]; then
+    # the filter ends when the last Wine process closes the pipe; one that outlived wineserver -k gets 5 s
+    for _ in {1..20}; do kill -0 $wine_lines 2>/dev/null || break; sleep 0.25; done
+    kill $wine_lines 2>/dev/null || true
+    rm -f $pipe
+  fi
 fi
 kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
@@ -242,7 +258,7 @@ report=(--label $name --out $out)
 [[ ${PERF_MEMORY:-1} == 0 ]] && report+=(--no-memory)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
 "$py" -I $here/perf_report.py $out/$name.trace $report
-rm -f $out/$name.validation.log
+rm -f $out/$name.validation.log $out/$name.wine.log
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);
 # KEEP_TRACE=1 keeps it for Instruments and for trace_tables, trace_count and trace_query on the raw export
 [[ ${KEEP_TRACE:-0} == 1 ]] || rm -rf $out/$name.trace

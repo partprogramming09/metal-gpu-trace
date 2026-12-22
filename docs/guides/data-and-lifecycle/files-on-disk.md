@@ -39,7 +39,7 @@ The two defaults for the runs folder differ: a server recording and a hand recor
 | `.metal-gpu-trace-runs` | The folder's mark: a plain file with the project's name | `project.py::adopt` | 8 bytes | `project.mark_owner`, `project.py::mark_owner` |
 | `panel.json` | Left by 0.24.0, whose panel was removed ([ADR-0005](../../adr/0005-remove-the-panel.md)) | nobody now | none here | only skipped: `paths.py::LAYOUT_FILE`, `analysis.py::_recordings` |
 
-Files that exist only while recording: `<run>.validation.log` (Metal validation on; removed at `perf_record.sh:161`) and leftovers of an interrupted table write (`<table>.csv.gz.<hex>.tmp`, see [When it fails](./when-it-fails.md)).
+Files that exist only while recording: `<run>.validation.log` (Metal validation on) and `<run>.wine.log` with the pipe `<run>.stderr` in the temporary folder that fills it (a Wine launch without validation: only the lines of the program's stderr that hold `wine: `, read for `wine_crash`), all removed by `perf_record.sh` once the summary is written, and leftovers of an interrupted table write (`<table>.csv.gz.<hex>.tmp`, see [When it fails](./when-it-fails.md)).
 
 ![A table with one row per kind of file in a run and four columns: who writes it, what happens at the end of a run, what KEEP_RUNS does and what METAL_TRACE_MAX_DISK_MB does. Only KEEP_RUNS ever removes a summary, and only the quota removes a .trace; baselines.json and the folder mark are never removed.](./img/data-files-per-run.png)
 *Figure 1. The files of one run and what each pruning removes. HTML source: `docs/guides/data-and-lifecycle/img/data-files-per-run.html`.*
@@ -52,7 +52,7 @@ Files that exist only while recording: `<run>.validation.log` (Metal validation 
 | `metal_memory.csv(.gz)` | `time_ms,metal_allocated_bytes` | One row per sample of the program's Metal allocations (`perf_report.py::summarize`) |
 | `rss.csv` | `time_s,rss_kib` | Background shell loop in `perf_record.sh`, one tick per second up to `seconds + 5`; `time_s` is the whole second since the loop started that the tick began in (a tick slower than a second skips one, so the column keeps to the clock, as `disk_io.ticks` counts for `disk.csv`); plain text, never compressed |
 | `agx.csv` | `time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib` | Same loops (`perf_record.sh:105-106`) |
-| `pressure.csv` | `unix_ms,level` | Same loop; `level` is `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical, empty when sysctl answers nothing) and `unix_ms` the wall clock (each tick takes longer than its sleep, so a tick count drifts); the summary subtracts `.t0` |
+| `pressure.csv` | `unix_ms,level` | Same loop; `level` is `sysctl kern.memorystatus_vm_pressure_level` (1 normal, 2 warning, 4 critical, empty when sysctl answers nothing) and `unix_ms` the wall clock (each tick takes longer than its sleep, so a tick count drifts); the summary subtracts `started_unix_ms` |
 | `window.csv` | `unix_ms,state,covered_share` | `window_state.py`, its own process: `state` is `no_window`, `onscreen`, `covered` or `offscreen`, `covered_share` the share (0 to 1) of the window under other programs' windows, empty unless on screen; `unix_ms` is the wall clock, as in `pressure.csv`. Each sample runs `osascript` (about 130 ms of a separate process) |
 
 **How a table is written and read** (`tables.py`):

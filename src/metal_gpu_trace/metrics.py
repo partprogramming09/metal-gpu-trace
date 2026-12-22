@@ -237,7 +237,8 @@ def public_arguments(arguments):
 
 
 # the shells perf_record.sh starts a program through (exec keeps the pid, so the trace follows the program)
-LAUNCH_SHELLS = ('-c exec "$@" sh ', '-c exec "$@" 2>&1 sh ')
+# a Wine launch sends stderr to the pipe <run>.stderr, whose path takes the place of `sh` and may hold spaces
+LAUNCH_SHELL = re.compile(r'-c exec "\$@" (?:(?:2>&1 )?sh|2>"\$0" .*?\.stderr) ')
 
 
 def launched_program(name, arguments):
@@ -246,10 +247,10 @@ def launched_program(name, arguments):
     own arguments, up to the next argument that starts with `-`, a quote or `/` (a file name with spaces stays whole;
     a plain word right after it is read as part of the name)."""
     arguments = arguments or ""
-    shell = next((prefix for prefix in LAUNCH_SHELLS if name == "sh" and arguments.startswith(prefix)), None)
+    shell = LAUNCH_SHELL.match(arguments) if name == "sh" else None
     if shell is None:
         return name, public_arguments(arguments)
-    program, *rest = re.split(r" (?=[-/\"'])", arguments[len(shell):], maxsplit=1)
+    program, *rest = re.split(r" (?=[-/\"'])", arguments[shell.end():], maxsplit=1)
     return program.rsplit("/", 1)[-1], public_arguments(rest[0] if rest else "")
 
 
