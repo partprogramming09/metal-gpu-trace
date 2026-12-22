@@ -107,15 +107,18 @@ class ReadTotal:
     def add(self, pids):
         """Returns the total after reading `pids`, or None for a second that could not be read: ps failed (`pids` is None), a
         process could not be read for the first time in a row (from the second on it counts as ended, as a zombie ps
-        still lists) or none has been read yet. A process first read after a failure adds nothing until its next reading:
-        when it read what it had is unknown."""
+        still lists) or none has been read yet. A process first read after a failure, or readable again after two or more,
+        adds nothing until its next reading: when it read what it had is unknown."""
         if pids is None:
             return None
         failed = False
         for pid in pids:
             count = read_bytes(pid)
             if count is None:
-                failed = failed or pid not in self.unread
+                if pid in self.unread:
+                    self.last.pop(pid, None)  # its later reads would all land in the second it is readable again
+                else:
+                    failed = True
                 self.unread.add(pid)
                 continue
             if pid in self.last:

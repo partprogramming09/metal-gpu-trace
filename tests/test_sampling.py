@@ -99,6 +99,8 @@ def test_a_failed_disk_reading_is_no_burst(tmp_path):
         ("first reading of one failed", [{1: 500, 2: None}, {1: 500, 2: 300}, {1: 500, 2: 310}], ("game",), ([1, 2], [10])),
         ("a zombie stays listed", [{1: 500, 2: 300}, {1: 500, 2: None}, {1: 520, 2: None}, {1: 550, 2: None}], ("game",),
          ([0, 2, 3], [10, 30])),
+        ("readable again after two seconds", [{1: 500}, {1: None}, {1: None}, {1: 620}, {1: 660}], ("game",),
+         ([0, 2, 3, 4], [0, 0, 40])),
         ("pid of an ended one used again", [{1: 100}, {}, {1: 600}], ("game",), ([0, 1, 2], [0, 600])),
         ("a helper ended", [{1: 500, 2: 300}, {1: 600}, {1: 600}], ("game",), ([0, 1, 2], [100, 0])),
         ("program ended", [{1: 500}, {}, {}], ("game",), ([0, 1, 2], [0, 0])),
