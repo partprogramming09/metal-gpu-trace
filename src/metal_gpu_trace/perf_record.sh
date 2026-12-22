@@ -21,7 +21,7 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 # disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
-helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |metal_gpu_trace[/.](disk_io|window_state|perf_report)'
+helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](disk_io|window_state|perf_report)'
 if [[ $wine == attach ]]; then
   # an empty name is found in every command line: it would attach to the newest process of the Mac
   [[ -n ${1// /} ]] || { echo "name a pid or a word of the program's command line to attach to" >&2; exit 2; }

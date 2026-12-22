@@ -134,6 +134,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
+Version 0.43.1 fixes macOS recordings:
+
+- 🐛 **Program names.** A program whose name or folder holds `awk` or `zsh`, such as `Blackhawk.exe`, is found again: its disk reads, resident memory and window are measured and `perf_attach` finds it by name. Proof: [program names](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#program-names)
+- 🐛 **Disk reads on the right hitch.** `disk_read` names the hitch that read, not a later pause. Proof: [disk reads on the right hitch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#disk-reads-on-the-right-hitch)
+- 🐛 **No false bursts.** A second whose disk reading failed no longer shows as a burst of everything read so far. Proof: [no false bursts](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#no-false-bursts)
+
 Version 0.43.0 can wait for a rare bug: a watched recording runs as long as you allow and keeps only the frames just before the program says something went wrong; a macOS recording now says how the program crashed, under Wine too; references can now be deleted; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 - ✨ **Watched recording.** `perf_record` with `watch=true` waits up to `seconds` and stops 1 s after the program writes a `watchdog` row to its events file; the summary's `watch` says when, and the trace keeps the frames just before it (about 5 s on macOS). Proof: [watch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#watch)
