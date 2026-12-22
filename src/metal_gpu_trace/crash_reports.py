@@ -1,6 +1,7 @@
-"""macOS crash reports (.ips) of a recorded program and its children, read into the summary's `crash` block. Only the
-kind of fault, the second, the Rosetta flag and the first library outside the system leave this module: no path, no
-address, no user name."""
+"""How a recorded program crashed: macOS crash reports (.ips) of the program and its children, read into the summary's
+`crash` block, and the exceptions Wine caught in the program's output, read into `wine_crash`. Only the kind of fault,
+the second, the Rosetta flag and the first library outside the system leave this module: no path, no address, no user
+name."""
 import datetime
 import json
 import os
@@ -17,6 +18,53 @@ SYSTEM = ("/usr/lib/", "/usr/libexec/", "/System/", "/Library/Apple/")  # Rosett
 # only a fault or an abort sends these; the recording ends a program with SIGKILL
 CRASH_SIGNALS = {"SIGSEGV", "SIGBUS", "SIGABRT", "SIGILL", "SIGFPE", "SIGTRAP", "SIGSYS"}
 SUBTYPE = re.compile(r"[A-Z][A-Z0-9_]+")
+# Wine's kernelbase start_debugger writes this even with WINEDEBUG=-all, then its debugger keeps the program frozen
+# (it may follow a program's own text that had no newline yet: only the last `wine: ` of a line is read)
+WINE_UNHANDLED = re.compile(r"(.+) at address [0-9A-Fa-f]+ \(thread [0-9A-Fa-f]+\), starting debugger\.\.\.")
+WINE_PAGE_FAULT = re.compile(r"Unhandled page fault(?: on (read|write|execute) access to [0-9A-Fa-f]+)?")
+WINE_STUB = re.compile(r"Unimplemented function (\S+) called")
+WINE_CODE = re.compile(r"Unhandled exception (0x[0-9a-f]{8}) in thread [0-9a-f]+")
+WINE_LOCK = re.compile(r"Critical section [0-9A-Fa-f]+ wait failed")
+WINE_PLAIN = re.compile(r"(?:Unhandled )?([a-z][a-z ]*[a-z])", re.IGNORECASE)  # "Unhandled stack overflow", "Assertion failed"
+WINE_CTRL_C = "Unhandled ^C"
+MAX_LINE = 2000  # a longer line is cut before it is read; Wine's own message is under 256 bytes
+
+
+def wine_unhandled(lines):
+    """Returns the `wine_crash` block of a Wine program's output (stdout and stderr, as lines): `count` of the exceptions
+    Wine caught with no handler of the program's own, and the first MAX_REPORTS of them in order, or None without one.
+    Wine's line carries no time, so the entries have none."""
+    count, reports = 0, []
+    for line in lines:
+        line = line[:MAX_LINE].rstrip("\r\n")
+        at = line.rfind("wine: ")
+        found = WINE_UNHANDLED.fullmatch(line, at + len("wine: ")) if at >= 0 else None
+        if not found:
+            continue
+        entry = wine_entry(found.group(1))
+        count += 1
+        if len(reports) < MAX_REPORTS:
+            reports.append(entry)
+    return {"source": "wine_log", "count": count, "reports": reports} if count else None
+
+
+def wine_entry(what):
+    """The entry of one of Wine's messages (kernelbase format_exception_msg) without its addresses; `other` for a message
+    this Wine does not write, so a caught exception is never dropped."""
+    if found := WINE_PAGE_FAULT.fullmatch(what):
+        return {"exception": "page fault", **({"access": found.group(1)} if found.group(1) else {})}
+    if found := WINE_STUB.fullmatch(what):
+        name = clean(found.group(1))
+        return {"exception": "unimplemented function", **({"function": name} if name else {})}
+    if found := WINE_CODE.fullmatch(what):
+        return {"exception": "exception", "code": found.group(1)}
+    if WINE_LOCK.fullmatch(what):
+        return {"exception": "critical section wait failed"}
+    if what == WINE_CTRL_C:
+        return {"exception": "control-c"}
+    if found := WINE_PLAIN.fullmatch(what):
+        return {"exception": found.group(1).lower()}
+    return {"exception": "other"}
 
 
 def crashed(reason):

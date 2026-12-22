@@ -1785,3 +1785,37 @@ def test_start_date_ms_reads_only_a_date_with_its_offset():
                            (" 2026-12-02T19:08:54.545-05:00\n", 1796256534545), ("2026-12-02T19:08:54.545", None),
                            ("yesterday", None), ("", None), ("   ", None), (None, None)):
         assert perf_report.start_date_ms(text) == expected, (text, perf_report.start_date_ms(text))
+
+
+def test_wine_crash_is_read_from_the_programs_output(tmp_path):
+    """summarize() reads what Wine caught from <run>.wine.log (or <run>.validation.log in a validation run), even when
+    the program crashed before any GPU work, and writes no wine_crash without such a line."""
+    def table(columns):
+        cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
+        return f"<trace-query-result><node><schema>{cols}</schema></node></trace-query-result>"
+
+    toc = ET.fromstring('<trace-toc><run><info><target><process type="launched" pid="7" name="x"/></target>'
+                        '</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+
+    def fake(trace, schemas, optional=()):
+        files = {}
+        for name, columns in (("metal-gpu-intervals", ("start", "duration", "process")), ("gpu-performance-state-intervals", ("start",))):
+            files[name] = str(tmp_path / f"{name}.xml")
+            pathlib.Path(files[name]).write_text(table(columns))
+        return toc, files
+
+    crashed = ("before\nwine: Unhandled page fault on write access to 0000000000000010 at address 00000001400014D5 "
+               "(thread 0024), starting debugger...\nWineDbg attached to pid 0020\n")
+    saved = perf_report.toc_and_tables
+    perf_report.toc_and_tables = fake
+    try:
+        found = {}
+        for log, text in (("wine", crashed), ("validation", crashed), ("wine", "before\nafter\n")):
+            for old in tmp_path.glob("x.*.log"):
+                old.unlink()
+            (tmp_path / f"x.{log}.log").write_text(text)
+            found[log, text] = perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, memory=False).get("wine_crash")
+    finally:
+        perf_report.toc_and_tables = saved
+    caught = {"source": "wine_log", "count": 1, "reports": [{"exception": "page fault", "access": "write"}]}
+    assert found == {("wine", crashed): caught, ("validation", crashed): caught, ("wine", "before\nafter\n"): None}, found

@@ -690,7 +690,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         ended = (summary.get("process") or {}).get("termination-reason") or "unknown"
         kept = f"; {run}.trace is kept (KEEP_RUNS does not remove it; METAL_TRACE_MAX_DISK_MB, when set, prunes it at the next recording)" if keep and (config.OUT / f"{run}.trace").exists() else ""
         hint_text = f"; validation: {'; '.join(hints)}" if hints else ""
-        hint_text += crash_text(crash)
+        hint_text += crash_text(crash) + wine_crash_text(summary.get("wine_crash"))
         raise paths.ToolError(f"the program did no GPU work: it ended ({ended}) after {summary.get('duration_s', 0):.1f} s "
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
                               f"the Wine build, the prefix and the program's own log){hint_text}")
@@ -726,6 +726,18 @@ def crash_text(crash):
     where = f" in {first['image']}" + (f" ({first['symbol']})" if first.get("symbol") else "") if first.get("image") else ""
     return (f"; {first.get('process', 'the program')} crashed at {first['at_s']} s: {first.get('exception', 'unknown')}"
             f" ({first.get('signal', 'no signal')}){where}")
+
+
+def wine_crash_text(caught):
+    """A clause naming the first exception of a `wine_crash` block for an error message, or "" without one."""
+    if not isinstance(caught, dict) or not caught.get("reports"):
+        return ""
+    first = caught["reports"][0]
+    detail = first.get("access") or first.get("function") or first.get("code")
+    what = f"{first.get('exception', 'other')}" + (f" ({detail})" if detail else "")
+    # Wine's line names a thread, not a process: a helper of the prefix (winedevice, explorer) writes the same line
+    return (f"; Wine reported an unhandled exception in the program or another process of its Wine: {what}; its"
+            " debugger keeps that process frozen until the recording ends")
 
 
 def _validation_hints(validation, limit=5):

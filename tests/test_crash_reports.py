@@ -181,3 +181,60 @@ def test_a_folder_or_report_that_cannot_be_read_never_breaks_the_recording(tmp_p
                                     {"imageIndex": 2, "symbol": "main"}]
     write(rosetta, "x.ips", json.dumps({"bug_type": "309"}) + "\n" + json.dumps(body))
     assert find(rosetta)["reports"][0]["image"] == "game"
+
+
+def unhandled(what, address="00000001400014D5", thread="0024"):
+    """The line Wine writes to the program's stderr when no handler takes an exception (kernelbase start_debugger)."""
+    return f"wine: {what} at address {address} (thread {thread}), starting debugger...\n"
+
+
+WINE_CASES = [  # what Wine says → the entry kept; every message format_exception_msg writes
+    ("Unhandled page fault on write access to 0000000000000010", {"exception": "page fault", "access": "write"}),
+    ("Unhandled page fault on read access to FFFFFFFFFFFFFFFF", {"exception": "page fault", "access": "read"}),
+    ("Unhandled page fault on execute access to 0000000000000000", {"exception": "page fault", "access": "execute"}),
+    ("Unhandled page fault", {"exception": "page fault"}),
+    ("Unhandled division by zero", {"exception": "division by zero"}),
+    ("Unhandled stack overflow", {"exception": "stack overflow"}),
+    ("Unhandled illegal instruction", {"exception": "illegal instruction"}),
+    ("Unimplemented function ucrtbase.dll._get_heap_handle called",
+     {"exception": "unimplemented function", "function": "ucrtbase.dll._get_heap_handle"}),
+    ("Unimplemented function d3d12.dll.6 called", {"exception": "unimplemented function", "function": "d3d12.dll.6"}),
+    ("Unhandled exception 0xc0000409 in thread 24", {"exception": "exception", "code": "0xc0000409"}),
+    ("Critical section 000000007BC4A2C0 wait failed", {"exception": "critical section wait failed"}),
+    ("Assertion failed", {"exception": "assertion failed"}),
+    ("Unhandled ^C", {"exception": "control-c"}),
+    ("Unhandled #something a later Wine writes#", {"exception": "other"}),  # counted, never dropped
+]
+
+
+def test_wine_says_what_it_caught_without_addresses():
+    for what, entry in WINE_CASES:
+        block = crash_reports.wine_unhandled(["before\n", unhandled(what), "WineDbg attached to pid 0020\n"])
+        assert block == {"source": "wine_log", "count": 1, "reports": [entry]}, what
+    # the program's own text with no newline yet, then Wine's line
+    glued = crash_reports.wine_unhandled(["Loading level 3... " + unhandled("Unhandled stack overflow")])
+    assert glued == {"source": "wine_log", "count": 1, "reports": [{"exception": "stack overflow"}]}, glued
+
+
+def test_wine_lines_that_are_not_a_caught_exception():
+    others = ["wine: created the configuration directory '/tmp/prefix'\n",
+              'wine: failed to start L"C:\\\\windows\\\\syswow64\\\\rundll32.exe": c0000135\n',
+              "0144:err:seh:dispatch_exception unhandled exception code c0000005\n",
+              "Unhandled page fault on write access to 0000000000000010 at address 1 (thread 0024), starting debugger...\n",
+              unhandled("Unhandled page fault").replace("starting debugger...", "starting"),
+              "wine: " + "Unhandled " * 400 + " at address 1 (thread 1), starting debugger...\n",
+              "", "\n"]
+    assert crash_reports.wine_unhandled(others) is None
+    assert crash_reports.wine_unhandled([]) is None
+
+
+def test_many_wine_crashes_keep_the_first_five():
+    lines = [unhandled(f"Unimplemented function lib.dll.f{i} called") for i in range(7)]
+    block = crash_reports.wine_unhandled(lines)
+    assert block["count"] == 7
+    assert [entry["function"] for entry in block["reports"]] == [f"lib.dll.f{i}" for i in range(5)]
+
+
+def test_a_wine_function_name_is_cleaned():
+    block = crash_reports.wine_unhandled([unhandled("Unimplemented function " + "x" * 300 + " called")])
+    assert block["reports"][0]["function"] == "x" * crash_reports.MAX_TEXT

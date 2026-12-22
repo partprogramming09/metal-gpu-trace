@@ -39,7 +39,7 @@ The two defaults for the runs folder differ: a server recording and a hand recor
 | `.metal-gpu-trace-runs` | The folder's mark: a plain file with the project's name | `project.py::adopt` | 8 bytes | `project.mark_owner`, `project.py::mark_owner` |
 | `panel.json` | Left by 0.24.0, whose panel was removed ([ADR-0005](../../adr/0005-remove-the-panel.md)) | nobody now | none here | only skipped: `paths.py::LAYOUT_FILE`, `analysis.py::_recordings` |
 
-Files that exist only while recording: `<run>.validation.log` (Metal validation on; removed at `perf_record.sh:161`) and leftovers of an interrupted table write (`<table>.csv.gz.<hex>.tmp`, see [When it fails](./when-it-fails.md)).
+Files that exist only while recording: `<run>.validation.log` (Metal validation on) and `<run>.wine.log` with the pipe `<run>.stderr` that fills it (a Wine launch without validation: only the lines of the program's stderr that hold `wine: `, read for `wine_crash`), all removed by `perf_record.sh` once the summary is written, and leftovers of an interrupted table write (`<table>.csv.gz.<hex>.tmp`, see [When it fails](./when-it-fails.md)).
 
 ![A table with one row per kind of file in a run and four columns: who writes it, what happens at the end of a run, what KEEP_RUNS does and what METAL_TRACE_MAX_DISK_MB does. Only KEEP_RUNS ever removes a summary, and only the quota removes a .trace; baselines.json and the folder mark are never removed.](./img/data-files-per-run.png)
 *Figure 1. The files of one run and what each pruning removes. HTML source: `docs/guides/data-and-lifecycle/img/data-files-per-run.html`.*

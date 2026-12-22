@@ -2574,3 +2574,71 @@ def test_crash_block_reads_the_programs_reports(tmp_path):
         assert recording.crash_text(None) == "" and recording.crash_text({"count": 0, "reports": []}) == ""
     finally:
         config.CRASH_REPORTS, recording.CRASH_WAIT_S = saved
+
+
+def test_wine_crash_text_names_the_first_exception():
+    """wine_crash_text turns the summary's wine_crash block into the clause of the no-GPU-work error, and gives "" without
+    a block it can read."""
+    from metal_gpu_trace import recording
+
+    def block(*entries):
+        return {"source": "wine_log", "count": len(entries), "reports": list(entries)}
+
+    said = "; Wine reported an unhandled exception in the program or another process of its Wine: "
+    frozen = "; its debugger keeps that process frozen until the recording ends"
+    cases = [(block({"exception": "page fault", "access": "write"}), said + "page fault (write)" + frozen),
+             (block({"exception": "unimplemented function", "function": "d3d12.dll.6"}, {"exception": "page fault"}),
+              said + "unimplemented function (d3d12.dll.6)" + frozen),
+             (block({"exception": "exception", "code": "0xc0000409"}), said + "exception (0xc0000409)" + frozen),
+             (block({"exception": "stack overflow"}), said + "stack overflow" + frozen),
+             (None, ""), (block(), ""), ("page fault", ""), ({"reports": None}, "")]
+    for caught, text in cases:
+        assert recording.wine_crash_text(caught) == text, (caught, recording.wine_crash_text(caught))
+
+
+@slow
+@macos_only
+def test_a_wine_launch_keeps_wines_own_lines_for_wine_crash(tmp_path):
+    """Under Wine perf_record.sh passes the program's stderr through a filter that keeps only Wine's own lines, in
+    <run>.wine.log, so a program that prints a lot cannot fill the disk; a validation run keeps its .validation.log
+    instead, and a native launch keeps neither. A failed run leaves no file behind, the pipe included."""
+    from metal_gpu_trace import config
+    stubs, out, wine = tmp_path / "stubs", tmp_path / "runs", tmp_path / "wine"
+    for folder in (stubs, out, wine / "bin"):
+        folder.mkdir(parents=True)
+    seen = tmp_path / "seen"
+    # an xctrace that, like the real one, sends what it launches to --target-stdout when told to, then notes what the
+    # run kept (the filter writes as it reads: polled for up to 5 s)
+    (stubs / "xcrun").write_text(f"""#!{sys.executable}
+import glob, subprocess, sys, time
+args = sys.argv[1:]
+if args[0] == "--find":
+    print(sys.argv[0]); sys.exit(0)
+if args[1] == "record":
+    target = args[args.index("--target-stdout") + 1] if "--target-stdout" in args else None
+    with open(target or "/dev/null", "w") as sink:
+        subprocess.run(args[args.index("--launch") + 2:], stdout=sink, stderr=subprocess.DEVNULL if target else None)
+    kept = target or (glob.glob({str(out)!r} + "/*.wine.log") or [None])[0]
+    for _ in range(50):
+        if kept is None or open(kept).read():
+            break
+        time.sleep(0.1)
+    with open({str(seen)!r}, "a") as note:
+        note.write(f"{{kept.rsplit('.', 2)[-2] if kept else 'none'}} {{open(kept).read() if kept else ''}}|")
+""")
+    crash = "wine: Unhandled page fault at address 1 (thread 0024), starting debugger..."
+    (wine / "bin" / "wine").write_text(f"#!/bin/sh\necho chatty\necho 'err:chatty' >&2\nprintf 'loading... {crash}\\n' >&2\n")
+    (wine / "bin" / "wineserver").write_text("#!/bin/sh\nexit 0\n")
+    program = unique_program(tmp_path, "native")
+    for stub in (stubs / "xcrun", wine / "bin" / "wine", wine / "bin" / "wineserver"):
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "PERF_OUT": str(out), "PERF_MIN_FREE_GB": "0",
+           "PERF_LOCK": str(tmp_path / "recording.lock"), "METAL_TRACE_PYTHON": sys.executable}
+    script = str(config.PACKAGE_DIR / "perf_record.sh")
+    for mode, extra in ((str(wine), ""), (str(wine), "MTL_SHADER_VALIDATION=1"), ("native", "")):
+        target = "game.exe" if mode != "native" else str(program)
+        subprocess.run(["zsh", script, "w", "1", mode, str(tmp_path), str(tmp_path), target],
+                       env={**env, "PERF_ENV": extra}, capture_output=True, timeout=60)
+    assert seen.read_text().split("|")[:3] == [f"wine loading... {crash}\n", f"validation chatty\nerr:chatty\nloading... {crash}\n",
+                                               "none "], seen.read_text()
+    assert not list(out.iterdir()), "a run without a trace leaves no file behind"

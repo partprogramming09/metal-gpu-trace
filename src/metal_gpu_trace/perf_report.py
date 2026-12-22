@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, crash_reports, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -807,6 +807,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             with log.open(errors="replace") as handle:
                 found = validation_summary(handle)
             summary["validation"] = found or {"messages": 0}
+        for log in (out / f"{label}.wine.log", out / f"{label}.validation.log"):  # perf_record.sh writes one at most
+            if log.is_file():
+                with log.open(errors="replace") as handle:
+                    # in pieces of MAX_LINE: a program's output may hold one line of gigabytes
+                    if caught := crash_reports.wine_unhandled(iter(lambda: handle.readline(crash_reports.MAX_LINE), "")):
+                        summary["wine_crash"] = caught
         counter_series = None
         if all(schema in tables for schema in COUNTER_TABLES):
             # the tables file keeps gpu-counter-info only: the samples are millions of rows (229 MB of a 233 MB file for 6 s,
