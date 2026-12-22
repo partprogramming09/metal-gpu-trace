@@ -786,9 +786,9 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved[:3]
         recording.RUN.cancel = recording.RUN.progress = None
         stop_all(program, bystander)
-    config.PACKAGE_DIR = tmp_path / "package"
+    config.PACKAGE_DIR, config.OUT = tmp_path / "package", out
     config.PACKAGE_DIR.mkdir()
-    config.OUT = out
+    os.environ["PATH"] = f"{stubs}:{saved[2]}"  # its xctrace: preflight looks for one
     try:
         for label, said, expected in (("unsure", note, note), ("sure", "xctrace said something", None)):
             (config.PACKAGE_DIR / "perf_record.sh").write_text(
@@ -796,7 +796,7 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
             assert recording.tool_perf_record(label, str(program), seconds=1, wine="native").get(
                 "program_left_running") == expected, label
     finally:
-        config.OUT, config.PACKAGE_DIR = saved[0], saved[3]
+        config.OUT, os.environ["PATH"], config.PACKAGE_DIR = saved[0], *saved[2:]
 
 
 @slow
