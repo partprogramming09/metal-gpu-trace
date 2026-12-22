@@ -378,7 +378,7 @@ LEFT_RUNNING = "ps failed three times, so {} may still be running"  # perf_recor
 def holds_program(group, name):
     """Returns whether process group `group` is still the one of the program `name`: its leader runs that program, or
     the leader is gone while the group lives on (a pid is not reused while a process group holds its number; a
-    <defunct> leader ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
+    <defunct> leader, "sh <defunct>" on Linux, ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
     always runs, so a failure is not taken for a leader that is gone."""
     for _ in range(3):
         try:
@@ -389,7 +389,7 @@ def holds_program(group, name):
         rows = dict(line.split(None, 1) for line in listed.splitlines() if len(line.split(None, 1)) == 2)
         if "1" in rows:
             leader = rows.get(str(group), "").strip()
-            return leader in ("", "<defunct>") or pathlib.PurePath(leader).name == name
+            return not leader or leader.endswith("<defunct>") or pathlib.PurePath(leader).name == name
         time.sleep(0.2)
     return None
 
