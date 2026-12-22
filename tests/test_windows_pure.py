@@ -138,3 +138,17 @@ def test_windows_disk_read_stats_from_samples():
     rates = disk_io.rates([(0, 0), (1, 80 * mib), (2, 120 * mib)])
     got = metrics.stats([rate for _, rate in rates])
     assert got["count"] == 2 and got["mean"] == 60.0 and got["max"] == 80.0, got
+
+
+def test_keep_last_trims_a_watched_run_to_its_window():
+    """A watched Windows run keeps only the frames that start in the last `window_s` seconds before it stopped, with
+    their numbers and times unchanged; an empty run or one shorter than the window stays whole."""
+    frames = [{"frame": n, "start_ms": n * 500.0} for n in range(1, 101)]  # 0.5 s apart, 50 s in all
+    cases = [
+        (frames, 10, list(range(80, 101))),
+        (frames, 60, list(range(1, 101))),
+        ([], 30, []),
+        (frames[:1], 30, [1]),
+    ]
+    for rows, window, kept in cases:
+        assert [f["frame"] for f in prw.keep_last(rows, window)] == kept, (window, kept)

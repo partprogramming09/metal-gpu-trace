@@ -95,3 +95,39 @@ its end) onto each entry of `hitches.worst`.
 **Not reproduced:** the real bgfx run that writes this file was not made for this guide (the shipped examples do not
 write it); `tests/test_app_metrics.py::test_phase_column_groups_the_other_columns_and_a_file_without_it_is_unchanged`
 reads a file of this shape and the C++ above was not compiled.
+
+## Stopping a watched recording (`watchdog`)
+
+`perf_record` with `watch=true` records for up to `seconds` and keeps only the latest frames. When the program notices
+the bug it is waiting for, it writes one row of kind `watchdog` to the same file, and the recording stops about 1 s
+later (1 to 2 s on Windows, which checks once a second), so the frames just before and during the bug are kept:
+
+```csv
+unix_ms,kind,label
+1765656001200,load,level_03.pak
+1765659603950,watchdog,frame_over_100ms
+```
+
+- The header line has to be there, and the time is plain digits (`1765659603950` or `1765659603950.5`; no exponent).
+  A file without the header or a row in another shape does not stop the run, and the summary says `triggered: false`.
+- The first `watchdog` row counts; later ones are ignored. Rows past the 10 000-row cap of `app_events` still count.
+- The summary's `watch` block gives `triggered`, the row's `label`, `at_s` (seconds from the start) and `kept_s`, the
+  seconds of frames kept: about 5 s on macOS (xctrace keeps that little however long it waits), up to 30 s on Windows.
+- Write the row before the program exits or crashes on purpose: on Windows a program that exits right after the row
+  still stops the recording through the row, but a program that never writes it waits out all of `seconds`.
+
+```cpp
+// in the frame loop: stop the recording when a frame takes over 100 ms
+const char* events = std::getenv("METAL_TRACE_APP_EVENTS");  // unset outside a recording
+if (events && frameMs > 100.0 && !watchdogSent) {
+    if (std::FILE* f = std::fopen(events, "a")) {
+        std::fprintf(f, "%lld,watchdog,frame_over_100ms\n", nowUnixMs());  // header written at start-up
+        std::fclose(f);
+    }
+    watchdogSent = true;
+}
+```
+
+**Reproduced on macOS** (drawstress `--mtl`, a helper writing the row at about 40 s): `triggered: true`, `at_s` 40.2,
+`kept_s` 6.0 and 6.5 s. Windows: `tests/test_perf_record_windows.py` with a stub program and a stub PresentMon; the
+real run with PresentMon is pending. The C++ above was not compiled.

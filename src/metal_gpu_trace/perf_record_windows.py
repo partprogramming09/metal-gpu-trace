@@ -19,7 +19,7 @@ import time
 
 if __package__ in (None, ""):  # run by path: make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import disk_io, metrics, paths, perf_record_windows_presentmon, perf_record_windows_processes  # noqa: E402
+from metal_gpu_trace import app_events, disk_io, metrics, paths, perf_record_windows_presentmon, perf_record_windows_processes  # noqa: E402
 from metal_gpu_trace import perf_record_windows_system, tables  # noqa: E402
 
 # the numbers shared with perf_report live in metrics, so Mac and Windows summaries keep one schema
@@ -247,9 +247,18 @@ def clean_runs(out_dir, keep_runs):
                 pass
 
 
+def keep_last(frames, window_s):
+    """Returns the frames that start in the last `window_s` seconds before the last one: a watched run's ring buffer."""
+    if not frames:
+        return frames
+    cut = frames[-1]["start_ms"] - window_s * 1000
+    return [row for row in frames if row["start_ms"] >= cut]
+
+
 def record_windows(label, seconds, wine, prefix, workdir, command, program_env="", out_dir=None, timeout=None,
-                   cancelled=None, progress=None, lock_path=None):
-    """Records a native Windows program, drawstress workload, or attached process.
+                   cancelled=None, progress=None, lock_path=None, watch=None, watch_s=30):
+    """Records a native Windows program, drawstress workload, or attached process. With `watch` (the program's events
+    file) it stops one tick after a `watchdog` row (app_events.watch_row) and keeps the frames of the last `watch_s`.
 
     Returns (summary_dict, json_path).
     """
@@ -345,12 +354,13 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
         presentmon_exe = find_presentmon()
         presentmon_csv = out_dir / f"{name}.presentmon.csv"
         presentmon_err = out_dir / f"{name}.presentmon.err"
+        session = f"metal-gpu-trace-{os.getpid()}"  # a watched run stops its PresentMon early by this name
         if presentmon_exe:
             with open(presentmon_err, "w", encoding="utf-8") as err_file:
                 presentmon_proc = subprocess.Popen(
                     [presentmon_exe, "--process_id", str(pid), "--output_file", str(presentmon_csv),
                      "--timed", str(int(seconds)), "--terminate_after_timed", "--no_console_stats",
-                     "--stop_existing_session"],
+                     "--stop_existing_session", *(["--session_name", session] if watch else [])],
                     stdout=subprocess.DEVNULL, stderr=err_file,
                 )
         else:
@@ -377,6 +387,7 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
         rss_samples = []
         disk_samples = []
         timed_out = was_cancelled = False
+        stop_at = None  # the tick a watched run ends at: one after the tick that saw the watchdog row
 
         while t <= seconds:
             now_mono = time.monotonic()
@@ -397,8 +408,13 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
             with open(rss_csv_path, "a", newline="", encoding="utf-8") as f_rss:
                 f_rss.write(f"{t},{rss_kib}\n")
 
+            # before the exit check: a program that writes the row and then crashes still gets the early stop
+            if stop_at is None and watch and app_events.watch_row(pathlib.Path(watch)):
+                stop_at = t + 1
             if not is_attach and proc.poll() is not None:
                 # Process exited naturally before duration expired
+                break
+            if stop_at is not None and t >= stop_at:
                 break
 
             t += 1
@@ -419,6 +435,13 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
             dwm_thread.join(timeout=1.0)
 
         presentmon_error = ""
+        if stop_at is not None and presentmon_proc is not None and presentmon_proc.poll() is None:
+            # stopping its ETW session ends PresentMon cleanly, so the CSV keeps the frames just before the stop
+            try:
+                subprocess.run([presentmon_exe, "--session_name", session, "--terminate_existing_session"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+            except (subprocess.TimeoutExpired, OSError):
+                pass  # the wait below kills PresentMon and says it did not stop
         if presentmon_proc is not None:
             try:
                 presentmon_proc.wait(timeout=15)
@@ -553,6 +576,10 @@ def record_windows(label, seconds, wine, prefix, workdir, command, program_env="
                 "(DwmGetCompositionTimingInfo needs the interactive desktop session, not SSH or a service)"
             )
 
+        if watch:
+            frames_data = keep_last(frames_data, watch_s)
+            first = frames_data[0]["frame"] if frames_data else 0
+            spans = [span for span in spans if span[0] >= first]
         # Write the frames table (frames.csv.gz)
         tables.write(out_dir, f"{name}.frames", ["frame", "start_ms", "gpu_ms_draw", "gpu_ms_total"],
                      ([row["frame"], round(row["start_ms"], 3),

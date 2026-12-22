@@ -133,24 +133,31 @@ def attach(summary, parsed):
             hitch["events"] = matched
 
 
-def watch(path, t0, frames_csv):
-    """Returns the `watch` block of a watched recording: `triggered` when the events file at `path` has the row that
-    stopped it (WATCH_HEADER, then the first WATCH_ROW, read past MAX_EVENTS as the script's grep does), with that
-    row's `label`, and `at_s` from the start when the row is at or after it; `kept_s`, how many seconds of frames the
-    ring buffer kept (from the run's frames.csv.gz)."""
-    block = {"triggered": False}
+def watch_row(path):
+    """Returns (unix_ms, label) of the first row that stops a watched recording in the events file at `path`
+    (WATCH_HEADER, then WATCH_ROW, read past MAX_EVENTS as the macOS script's grep does), or None; no symlinks."""
     try:
         if path and not path.is_symlink() and path.is_file():
             with open(path, encoding="utf-8-sig", errors="replace", newline="") as handle:
                 if WATCH_HEADER.fullmatch(handle.readline().rstrip("\r\n")):
                     row = next(filter(None, (WATCH_ROW.fullmatch(line.rstrip("\r\n")) for line in handle)), None)
                     if row:
-                        ms = float(row[1])
-                        block.update(triggered=True, label=clean_label(row[2] or ""))
-                        if t0 is not None and ms >= t0:
-                            block["at_s"] = round((ms - t0) / 1000, 3)
+                        return float(row[1]), clean_label(row[2] or "")
     except OSError:
         pass
+    return None
+
+
+def watch(path, t0, frames_csv):
+    """Returns the `watch` block of a watched recording: `triggered` when the events file at `path` has the row that
+    stopped it (watch_row), with that row's `label`, and `at_s` from the start when the row is at or after it;
+    `kept_s`, how many seconds of frames the recording kept (from the run's frames.csv.gz)."""
+    block = {"triggered": False}
+    row = watch_row(path)
+    if row:
+        block.update(triggered=True, label=row[1])
+        if t0 is not None and row[0] >= t0:
+            block["at_s"] = round((row[0] - t0) / 1000, 3)
     try:
         with gzip.open(frames_csv, "rt", encoding="utf-8") as handle:
             starts = [float(row["start_ms"]) for row in csv.DictReader(handle)]
