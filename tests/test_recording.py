@@ -2601,12 +2601,17 @@ def test_wine_crash_text_names_the_first_exception():
 def test_a_wine_launch_keeps_wines_own_lines_for_wine_crash(tmp_path):
     """Under Wine perf_record.sh passes the program's stderr through a filter that keeps only Wine's own lines, in
     <run>.wine.log, so a program that prints a lot cannot fill the disk; a validation run keeps its .validation.log
-    instead, and a native launch keeps neither. A failed run leaves no file behind, the pipe included."""
+    instead, and a native launch keeps neither. A failed run leaves no file behind, the pipe included. The pipe is
+    made in the temporary folder: the runs folder may be on a disk that holds none (exFAT refuses mkfifo)."""
     from metal_gpu_trace import config
-    stubs, out, wine = tmp_path / "stubs", tmp_path / "runs", tmp_path / "wine"
-    for folder in (stubs, out, wine / "bin"):
+    stubs, out, wine, temp = tmp_path / "stubs", tmp_path / "runs", tmp_path / "wine", tmp_path / "temp"
+    for folder in (stubs, out, wine / "bin", temp):
         folder.mkdir(parents=True)
     seen = tmp_path / "seen"
+    (stubs / "mkfifo").write_text(f"""#!/bin/sh
+case "$1" in {out}/*) echo "mkfifo: $1: Operation not supported" >&2; exit 1;; esac
+exec /usr/bin/mkfifo "$@"
+""")
     # an xctrace that, like the real one, sends what it launches to --target-stdout when told to, then notes what the
     # run kept (the filter writes as it reads: polled for up to 5 s)
     (stubs / "xcrun").write_text(f"""#!{sys.executable}
@@ -2630,10 +2635,10 @@ if args[1] == "record":
     (wine / "bin" / "wine").write_text(f"#!/bin/sh\necho chatty\necho 'err:chatty' >&2\nprintf 'loading... {crash}\\n' >&2\n")
     (wine / "bin" / "wineserver").write_text("#!/bin/sh\nexit 0\n")
     program = unique_program(tmp_path, "native")
-    for stub in (stubs / "xcrun", wine / "bin" / "wine", wine / "bin" / "wineserver"):
+    for stub in (stubs / "xcrun", stubs / "mkfifo", wine / "bin" / "wine", wine / "bin" / "wineserver"):
         stub.chmod(0o755)
     env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "PERF_OUT": str(out), "PERF_MIN_FREE_GB": "0",
-           "PERF_LOCK": str(tmp_path / "recording.lock"), "METAL_TRACE_PYTHON": sys.executable}
+           "PERF_LOCK": str(tmp_path / "recording.lock"), "METAL_TRACE_PYTHON": sys.executable, "TMPDIR": f"{temp}/"}
     script = str(config.PACKAGE_DIR / "perf_record.sh")
     for mode, extra in ((str(wine), ""), (str(wine), "MTL_SHADER_VALIDATION=1"), ("native", "")):
         target = "game.exe" if mode != "native" else str(program)
@@ -2642,3 +2647,4 @@ if args[1] == "record":
     assert seen.read_text().split("|")[:3] == [f"wine loading... {crash}\n", f"validation chatty\nerr:chatty\nloading... {crash}\n",
                                                "none "], seen.read_text()
     assert not list(out.iterdir()), "a run without a trace leaves no file behind"
+    assert not list(temp.glob("*.stderr")), "nor its pipe"

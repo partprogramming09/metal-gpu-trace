@@ -30,6 +30,19 @@ WINE_CTRL_C = "Unhandled ^C"
 MAX_LINE = 2000  # a longer line is cut before it is read; Wine's own message is under 256 bytes
 
 
+def last_of_lines(handle):
+    """Yields each line of `handle`, only its last MAX_LINE characters: a program's output may hold one line of gigabytes,
+    and Wine's message ends the line it is on."""
+    tail = ""
+    while piece := handle.readline(MAX_LINE):
+        tail = (tail + piece)[-MAX_LINE:]
+        if tail.endswith("\n"):
+            yield tail
+            tail = ""
+    if tail:
+        yield tail
+
+
 def wine_unhandled(lines):
     """Returns the `wine_crash` block of a Wine program's output (stdout and stderr, as lines): `count` of the exceptions
     Wine caught with no handler of the program's own, and the first MAX_REPORTS of them in order, or None without one.
@@ -77,13 +90,14 @@ def find(folder, pid, start_ms, end_ms, wait_s=0, sleep=time.sleep):
     `count` of its crash reports and its direct children's, up to MAX_REPORTS of them by time, and `unreadable` when some
     report could not be read; None when `folder` does not exist (not checked). Only the pid decides: the summary's name
     carries the program's arguments, and another process may share a name. macOS writes a report about 5 s after
-    the crash, so with `wait_s` the folder is read again each second until a match appears or the time runs out."""
+    the crash, so with `wait_s` the folder is read again each second until the program's own report
+    appears (a child's may be there first) or the time runs out."""
     if not os.path.isdir(folder):
         return None
     try:
         found, unreadable = scan(folder, pid, start_ms, end_ms)
         for _ in range(int(wait_s)):
-            if found:
+            if any(r["relation"] == "program" for r in found):
                 break
             sleep(1)
             found, unreadable = scan(folder, pid, start_ms, end_ms)

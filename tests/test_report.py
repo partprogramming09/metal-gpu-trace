@@ -1739,6 +1739,9 @@ def test_launched_program_names_the_program_the_shell_ran():
         ("sh", '-c exec "$@" sh /opt/w/bin/wine /home/a/game.exe -w 1', ("wine", "game.exe -w 1")),
         ("sh", '-c exec "$@" sh /usr/sbin/taskpolicy -b /opt/x/prog', ("taskpolicy", "-b prog")),
         ("sh", '-c exec "$@" sh /opt/My Game/my game --x', ("my game", "--x")),
+        ("sh", '-c exec "$@" 2>"$0" /r/a_1.stderr /opt/w/bin/wine /home/a/game.exe -w 1', ("wine", "game.exe -w 1")),
+        ("sh", '-c exec "$@" 2>"$0" /my runs/a_1.stderr /opt/w/bin/wine /home/a/game.exe', ("wine", "game.exe")),
+        ("sh", '-c exec "$@" 2>"$0" /r/a_1.log /opt/x/p', ("sh", '-c exec "$@" 2>"$0" a_1.log p')),
         ("drawstress", "--mtl", ("drawstress", "--mtl")),
         ("sh", "-c true", ("sh", "-c true")),
         ("zsh", '-c exec "$@" sh /opt/x/p', ("zsh", '-c exec "$@" sh p')),
@@ -1790,6 +1793,8 @@ def test_start_date_ms_reads_only_a_date_with_its_offset():
 def test_wine_crash_is_read_from_the_programs_output(tmp_path):
     """summarize() reads what Wine caught from <run>.wine.log (or <run>.validation.log in a validation run), even when
     the program crashed before any GPU work, and writes no wine_crash without such a line."""
+    from metal_gpu_trace import crash_reports
+
     def table(columns):
         cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
         return f"<trace-query-result><node><schema>{cols}</schema></node></trace-query-result>"
@@ -1810,7 +1815,9 @@ def test_wine_crash_is_read_from_the_programs_output(tmp_path):
     perf_report.toc_and_tables = fake
     try:
         found = {}
-        for log, text in (("wine", crashed), ("validation", crashed), ("wine", "before\nafter\n")):
+        # a program's text with no newline before Wine's message, longer than one piece of the read
+        joined = "a" * (crash_reports.MAX_LINE - 50) + crashed.split("\n")[1]
+        for log, text in (("wine", crashed), ("validation", crashed), ("wine", joined), ("wine", "before\nafter\n")):
             for old in tmp_path.glob("x.*.log"):
                 old.unlink()
             (tmp_path / f"x.{log}.log").write_text(text)
@@ -1818,4 +1825,5 @@ def test_wine_crash_is_read_from_the_programs_output(tmp_path):
     finally:
         perf_report.toc_and_tables = saved
     caught = {"source": "wine_log", "count": 1, "reports": [{"exception": "page fault", "access": "write"}]}
-    assert found == {("wine", crashed): caught, ("validation", crashed): caught, ("wine", "before\nafter\n"): None}, found
+    assert found == {("wine", crashed): caught, ("validation", crashed): caught, ("wine", joined): caught,
+                     ("wine", "before\nafter\n"): None}, found

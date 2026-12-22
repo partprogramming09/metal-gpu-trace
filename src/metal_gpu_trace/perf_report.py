@@ -810,8 +810,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         for log in (out / f"{label}.wine.log", out / f"{label}.validation.log"):  # perf_record.sh writes one at most
             if log.is_file():
                 with log.open(errors="replace") as handle:
-                    # in pieces of MAX_LINE: a program's output may hold one line of gigabytes
-                    if caught := crash_reports.wine_unhandled(iter(lambda: handle.readline(crash_reports.MAX_LINE), "")):
+                    if caught := crash_reports.wine_unhandled(crash_reports.last_of_lines(handle)):
                         summary["wine_crash"] = caught
         counter_series = None
         if all(schema in tables for schema in COUNTER_TABLES):

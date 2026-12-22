@@ -139,6 +139,18 @@ def test_waits_for_a_report_written_late(tmp_path):
     naps.clear()
     crash_reports.find(tmp_path, pid=PID, start_ms=START_MS, end_ms=START_MS + 30_000, wait_s=10, sleep=nap)
     assert naps == [], naps
+    # a child's earlier report does not end the wait for the program's own
+    both = tmp_path / "both"
+    both.mkdir()
+    write(both, "child.ips", report(pid=PID + 1, parent=PID, offset_ms=1000))
+
+    def nap_both(seconds):
+        naps.append(seconds)
+        if len(naps) == 2:
+            write(both, "late.ips", report())
+
+    block = crash_reports.find(both, pid=PID, start_ms=START_MS, end_ms=START_MS + 30_000, wait_s=10, sleep=nap_both)
+    assert [r["relation"] for r in block["reports"]] == ["child", "program"] and naps == [1, 1], (block, naps)
     assert find(tmp_path / "empty_not_there") is None
 
 

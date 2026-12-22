@@ -73,7 +73,7 @@ before=(${tmp%/}/instruments*.ktrace(N))
 cleanup() {
   local rc=$?
   kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} ${wine_lines:-} 2>/dev/null || true
-  rm -rf $lock
+  rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
   if (( rc )); then rm -rf $out/$name.*(N); fi
@@ -195,10 +195,12 @@ elif (( ! dyld )) && [[ $wine != (attach|native) ]]; then
   # under Wine a crash leaves no macOS report: Wine says what it caught on the program's stderr (`wine: Unhandled ...`).
   # Only Wine's own lines reach $name.wine.log, for the summary's wine_crash, so a chatty program cannot fill the disk;
   # line-buffered, so stopping the filter loses no line it read (a validation run reads its .validation.log instead)
-  mkfifo $out/$name.stderr
-  grep -a --line-buffered 'wine: ' < $out/$name.stderr > $out/$name.wine.log &
+  # the pipe goes in the temporary folder: an exFAT or network runs folder holds none
+  pipe=${tmp%/}/$name.stderr
+  mkfifo $pipe
+  grep -a --line-buffered 'wine: ' < $pipe > $out/$name.wine.log &
   wine_lines=$!
-  launcher=(/bin/sh -c 'exec "$@" 2>"$0"' $out/$name.stderr $launcher)
+  launcher=(/bin/sh -c 'exec "$@" 2>"$0"' $pipe $launcher)
 fi
 # xctrace has LaunchServices start the program, and LaunchServices can start another app registered under the same
 # name instead (a Wine wrapper bundle named after an .exe did: the program never ran and the run had no GPU work).
@@ -246,7 +248,7 @@ else
     # the filter ends when the last Wine process closes the pipe; one that outlived wineserver -k gets 5 s
     for _ in {1..20}; do kill -0 $wine_lines 2>/dev/null || break; sleep 0.25; done
     kill $wine_lines 2>/dev/null || true
-    rm -f $out/$name.stderr
+    rm -f $pipe
   fi
 fi
 kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
