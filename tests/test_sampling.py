@@ -2,6 +2,7 @@
 import os
 import subprocess
 import time
+from unittest import mock
 
 from support import PKG, hang_stubs, posix_only, slow  # also puts src/ on sys.path
 
@@ -34,6 +35,37 @@ def test_no_sleep_after_the_last_tick_and_none_when_stopped():
     _, spent = run_ticks(3, 0.2)
     assert abs(spent - 3.2) < 1e-9, spent  # ticks at 0, 1, 2, 3 and that last one's work: no extra second
     assert list(disk_io.ticks(5, stopped=lambda: True, clock=lambda: 0.0, sleep=lambda s: None)) == []
+
+
+def test_the_disk_sampler_stamps_each_reading_with_the_wall_clock(tmp_path):
+    """disk.csv keeps time_s and read_bytes and adds the wall clock of each reading, taken after it: a slow reading is
+    stamped when its number was true, not when its tick began."""
+    now = [1000.0]
+
+    def slow_read(_pid):
+        now[0] += 0.75
+        return 4096
+    out = tmp_path / "run.disk.csv"
+    with (mock.patch.object(disk_io, "read_bytes", slow_read), mock.patch.object(disk_io, "ticks", lambda *_: iter([0, 1])),
+          mock.patch.object(disk_io.time, "time", lambda: now[0]), mock.patch.object(disk_io.signal, "signal")):
+        assert disk_io.main([str(out), "1", "game", "42"]) == 0
+    assert out.read_text() == "time_s,read_bytes,unix_ms\n0,4096,1000750\n1,4096,1001500\n"
+    assert disk_io.read_samples(out) == [(0, 1000750, 4096), (1, 1001500, 4096)]
+    out.write_text("time_s,read_bytes,unix_ms\n0,1,x\n1,,5\nz,1,5\n2,3\n")  # a cut or malformed row is left out
+    assert disk_io.read_samples(out) == [(0, None, 1), (2, None, 3)]
+
+
+def test_a_late_reading_does_not_turn_a_few_bytes_into_a_burst():
+    """Two readings 30 ms apart (the first one's tick overran) count as one, so 6 MiB between them stay near 6 MiB/s and
+    not 200; a real burst read over that same stretch is kept whole, and a clock set back drops one interval, not the rest."""
+    mib, zero = 2**20, 1_000_000
+
+    def rates(*rows):
+        return [(t, round(rate)) for t, rate in disk_io.rates(disk_io.on_trace_clock(
+            [(i, zero + ms, total * mib) for i, (ms, total) in enumerate(rows)], zero, None))]
+    assert rates((1950, 0), (1980, 6), (2950, 6), (3950, 6)) == [(2950.0, 6), (3950.0, 0)]
+    assert rates((1950, 0), (1980, 100), (2950, 900), (3950, 900)) == [(2950.0, 900), (3950.0, 0)]
+    assert rates((5000, 0), (3000, 10), (4000, 20)) == [(4000.0, 10)]
 
 
 @slow

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 from support import PKG, golden, unique_program, slow  # also puts src/ on sys.path
 from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
@@ -1574,6 +1575,49 @@ def test_attribute_hitches_disk_read_and_rates():
     assert low["causes"] == {"cpu_or_wait": 1} and low["worst"][0]["disk_read_mib_s"] == 1.0, low
     none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
     assert none["causes"] == {"cpu_or_wait": 1} and "disk_read_mib_s" not in none["worst"][0], none
+
+
+def test_disk_samples_reach_hitches_on_the_trace_clock(tmp_path):
+    """summarize() hands attribute_hitches the disk rates on the clock of the hitch windows, the trace's own start, not
+    the sampler's (3 184 ms earlier in a real run on 2026-12-21): a burst read at 5 s of the trace is the cause of the hitch
+    there and never of a healthy pause 3 s later. A file without unix_ms counts from <run>.t0, and with no .t0 either
+    it names no hitch, while the run's own stats stay."""
+    fixture, mib, early = pathlib.Path(__file__).parent / "data" / "mac_trace", 2**20, 3184
+    start_ms = 1796256534545  # the fixture's <start-date>
+    toc_text = (fixture / "toc.xml").read_text()
+    undated = re.sub(r"<start-date>[^<]*</start-date>", "", toc_text)
+    totals = [0 if t < 9 else 1000 * mib for t in range(16)]  # all read between the sampler's seconds 8 and 9
+    old = "time_s,read_bytes\n" + "".join(f"{t},{b}\n" for t, b in enumerate(totals))
+    new = "time_s,read_bytes,unix_ms\n" + "".join(f"{t},{b},{start_ms - early + t * 1000}\n" for t, b in enumerate(totals))
+    starts = [0.0, 10.0, 20.0, 5200.0, 5700.0, 5710.0, 8700.0, 9300.0, 9310.0]  # the burst's window and a later pause
+    for name, toc, rows, t0, at_ms in (("new", toc_text, new, start_ms - early, 9000 - early),
+                                       ("new, no .t0", toc_text, new, None, 9000 - early),
+                                       ("old", toc_text, old, start_ms - early, 9000 - early),
+                                       ("old, no .t0", toc_text, old, None, None),
+                                       ("old, no start date", undated, old, start_ms - early, 9000)):
+        folder = tmp_path / re.sub(r"\W+", "_", name)
+        folder.mkdir()
+        (folder / "drawstress.disk.csv").write_text(rows)
+        if t0 is not None:
+            (folder / "drawstress.t0").write_text(f"{t0}\n")
+
+        def fake(trace, schemas, optional=(), toc=toc, folder=folder):
+            copied = {}
+            for schema in schemas:
+                if (source := fixture / f"{schema}.xml").is_file():
+                    shutil.copyfile(source, copied.setdefault(schema, folder / source.name))
+            return ET.fromstring(toc), copied
+
+        with (mock.patch.object(perf_report, "toc_and_tables", fake),
+              mock.patch.object(perf_report, "attribute_hitches", wraps=perf_report.attribute_hitches) as attribute):
+            summary = perf_report.summarize(folder / "drawstress.trace", "drawstress", folder, tables_db=False)
+        disk = attribute.call_args.kwargs["disk"]
+        assert [t for t, rate in disk if rate] == ([] if at_ms is None else [at_ms]), (name, disk)
+        assert summary["process_disk_read_mib_s"]["max"] == 1000, (name, summary["process_disk_read_mib_s"])
+        if at_ms == 9000 - early:
+            found = perf_report.attribute_hitches(list(range(len(starts))), starts, [4.0] * len(starts), [], [], [], disk=disk)
+            causes = {round(h["window_ms"][0]): h["cause"] for h in found["worst"] if h["interval_ms"] < 1000}
+            assert causes == {5200: "disk_read", 8700: "cpu_or_wait"}, (name, causes)
 
 
 def test_attribute_hitches_system_pressure_and_reading(tmp_path):
