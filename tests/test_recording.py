@@ -718,36 +718,153 @@ def test_kill_program_checks_the_group_before_signalling(tmp_path):
 
 
 @slow
+@macos_only
+def test_kill_program_signals_nothing_when_ps_does_not_answer(tmp_path):
+    """A ps that fails does not say whose the group is: another program that got the number was stopped. One failure is
+    tried again, so the program is still stopped, also when only its children are left, with a leader that ended (gone, or
+    <defunct> until its parent reaps it)."""
+    from metal_gpu_trace import recording
+    from support import pids_named, wait_until
+    program, bystander = stubborn_pair(tmp_path)
+    other = subprocess.Popen(["sleep", "30"], start_new_session=True)  # a group led by another program
+    led = subprocess.Popen([str(program)], start_new_session=True)
+    orphaned = subprocess.Popen(["sh", "-c", f"{program} & exit 0"], start_new_session=True)  # its leader exits
+    defunct = subprocess.Popen(["sh", "-c", f"{program} & exit 0"], start_new_session=True)  # not reaped until the end
+    saved = os.environ["PATH"]
+    try:
+        orphaned.wait()
+        wait_until(lambda: len(pids_named(program.name)) == 4)
+        for name, group, times in (("never", other.pid, 99), ("once", other.pid, 1), ("never-own", led.pid, 99)):
+            os.environ["PATH"] = failing_ps(tmp_path / name, "*comm=*-p*", times)[0]["PATH"]
+            said = recording.kill_program(group, program.name)
+            assert ("may still be running" in said) == (times == 99), (name, said)
+            time.sleep(0.3)
+            assert other.poll() is None, (name, "another program's group must not be signalled")
+        assert led.poll() is None, "it cannot be told from another program's"
+        for name, group in (("once-led", led.pid), ("once-orphaned", orphaned.pid), ("once-defunct", defunct.pid)):
+            os.environ["PATH"] = failing_ps(tmp_path / name, "*comm=*-p*", 1)[0]["PATH"]
+            assert recording.kill_program(group, program.name) == "", name
+            time.sleep(0.5)
+            listed = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,comm="], capture_output=True, text=True).stdout
+            left = [line.split() for line in listed.splitlines() if line.split()[2] == str(group)]
+            assert all(row[3].startswith("Z") for row in left), (name, left)
+        led.wait(timeout=10)
+        os.environ["PATH"] = failing_ps(tmp_path / "never-gone", "*comm=*-p*", 99)[0]["PATH"]
+        assert recording.kill_program(led.pid, program.name) == "", "a program that ended is not told as running"
+        try:
+            wait_until(lambda: pids_named(program.name) == [bystander.pid])
+        except AssertionError as error:
+            raise AssertionError([line for line in listed.splitlines() if program.name in line or " Z" in line]) from error
+    finally:
+        os.environ["PATH"] = saved
+        stop_all(program, bystander, other, led, defunct)
+
+
+@slow
+@macos_only
+def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
+    """When ps fails as a recording is cancelled, the tool's answer says the program may still be running; when it fails as
+    one ends well, the summary does (program_left_running). No other recording carries the note."""
+    import threading
+    from metal_gpu_trace import config, paths, recording
+    stubs, out, _ = hang_stubs(tmp_path)
+    program, bystander = stubborn_pair(tmp_path)
+    (stubs / "ps").symlink_to(failing_ps(tmp_path / "ps", '*"comm= -p"*', 99)[0]["PATH"].split(":")[0] + "/ps")
+    cancel = threading.Event()
+    saved = config.OUT, config.PROGRESS_TICKS, os.environ["PATH"], config.PACKAGE_DIR
+    config.OUT, config.PROGRESS_TICKS = out, 1
+    os.environ["PATH"] = f"{stubs}:{saved[2]}"
+    note = f"ps failed three times, so {program.name} may still be running"
+    recording.RUN.cancel = cancel
+    recording.RUN.progress = lambda *_: cancel.set() if (config.LOCK / "program").is_file() else None
+    try:
+        recording.tool_perf_record("cancel", str(program), seconds=20, wine="native")
+        raise AssertionError("a cancelled recording must fail")
+    except paths.ToolError as error:
+        assert str(error).endswith(f"nothing was saved; {note}"), error
+    finally:
+        config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved[:3]
+        recording.RUN.cancel = recording.RUN.progress = None
+        stop_all(program, bystander)
+    config.PACKAGE_DIR, config.OUT = tmp_path / "package", out
+    config.PACKAGE_DIR.mkdir()
+    os.environ["PATH"] = f"{stubs}:{saved[2]}"  # its xctrace: preflight looks for one
+    try:
+        for label, said, expected in (("unsure", note, note), ("sure", "xctrace said something", None)):
+            (config.PACKAGE_DIR / "perf_record.sh").write_text(
+                f"echo '{said}' >&2\necho '{{\"gpu\": {{\"intervals\": 1}}}}' > $PERF_OUT/$1_20260101-000000.json\n")
+            assert recording.tool_perf_record(label, str(program), seconds=1, wine="native").get(
+                "program_left_running") == expected, label
+    finally:
+        config.OUT, os.environ["PATH"], config.PACKAGE_DIR = saved[0], *saved[2:]
+
+
+@slow
+@macos_only
+def test_the_watchdog_stops_the_program_of_a_script_that_was_killed(tmp_path):
+    """The script is killed (no trap runs) and then its server dies: the watchdog left behind still stops the program."""
+    from support import pids_named, wait_until
+    stubs, out, _ = hang_stubs(tmp_path)
+    program, bystander = stubborn_pair(tmp_path)
+    parent = subprocess.Popen(["sleep", "60"])
+    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_PARENT_PID=str(parent.pid),
+               PERF_MIN_FREE_GB="0", PATH=f"{stubs}:{os.environ['PATH']}")
+    script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "killed", "30", "native", "-", str(tmp_path),
+                               str(program)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              start_new_session=True)
+    try:
+        wait_until((out / ".recording" / "program").is_file, timeout=20)
+        script.kill()
+        script.wait()
+        parent.kill()
+        parent.wait()
+        wait_until(lambda: pids_named(program.name) == [bystander.pid], timeout=15)
+    finally:
+        try:
+            os.killpg(script.pid, signal.SIGKILL)  # what the script left behind: its samplers and the stub's sleep
+        except (ProcessLookupError, PermissionError):
+            pass
+        stop_all(program, script, parent, bystander)
+
+
+@slow
 def test_recording_end_spares_a_group_whose_leader_runs_another_program(tmp_path):
     """perf_record.sh does not signal the kept group when its leader no longer runs the launched program, as when
-    that number now belongs to another process."""
-    import secrets
-    stubs, out, _ = hang_stubs(tmp_path)
-    xcrun = stubs / "xcrun"
-    xcrun.write_text(xcrun.read_text().replace("sleep 60", "sleep 4"))
-    # found under its own name, then it becomes /bin/sleep: the group's leader runs another program
-    program = tmp_path / f"ex-{secrets.token_hex(4)}"
-    source = tmp_path / "ex.c"
-    source.write_text("#include <unistd.h>\nint main(void) {\n  sleep(2);\n"
-                      "  execl(\"/bin/sleep\", \"sleep\", \"30\", (char *)0);\n  return 1;\n}\n")
-    subprocess.run(["cc", "-o", str(program), str(source)], check=True)
-    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
-               PATH=f"{stubs}:{os.environ['PATH']}")
-    script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "spare", "1", "native", "-", str(tmp_path),
-                               str(program)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    group = None
-    try:
-        from support import wait_until
-        wait_until(lambda: (out / ".recording" / "program").is_file(), timeout=20)
-        group = int((out / ".recording" / "program").read_text())
-        script.wait(timeout=60)
-        leader = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True).stdout
-        assert leader.strip().endswith("sleep"), f"the group's leader must be left running: {leader!r}"
-    finally:
-        if script.poll() is None:
-            script.kill()
-        if group:
-            subprocess.run(["kill", "-KILL", f"-{group}"], capture_output=True)
+    that number now belongs to another process, nor when ps fails and cannot say who leads it."""
+    from support import wait_until
+    for name, times in (("answers", 0), ("fails", 99)):
+        folder = tmp_path / name
+        folder.mkdir()
+        stubs, out, _ = hang_stubs(folder)
+        xcrun = stubs / "xcrun"
+        xcrun.write_text(xcrun.read_text().replace("sleep 60", "sleep 4"))
+        failing = failing_ps(folder / "ps", '*"comm= -p"*', times)[0]["PATH"].split(":")[0]
+        (stubs / "ps").symlink_to(f"{failing}/ps")
+        # found under its own name, then it becomes /bin/sleep: the group's leader runs another program
+        program = folder / f"ex-{secrets.token_hex(4)}"
+        source = folder / "ex.c"
+        source.write_text("#include <unistd.h>\nint main(void) {\n  sleep(2);\n"
+                          "  execl(\"/bin/sleep\", \"sleep\", \"30\", (char *)0);\n  return 1;\n}\n")
+        subprocess.run(["cc", "-o", str(program), str(source)], check=True)
+        env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
+                   PATH=f"{stubs}:{os.environ['PATH']}")
+        log = folder / "script.log"  # a file, not a pipe: a sleep left behind would hold a pipe open
+        with log.open("w") as stderr:
+            script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "spare", "1", "native", "-", str(folder),
+                                       str(program)], env=env, stdout=subprocess.DEVNULL, stderr=stderr)
+        group = None
+        try:
+            wait_until((out / ".recording" / "program").is_file, timeout=20)
+            group = int((out / ".recording" / "program").read_text())
+            script.wait(timeout=60)
+            leader = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True).stdout
+            assert leader.strip().endswith("sleep"), f"{name}: the group's leader must be left running: {leader!r}"
+            assert ("may still be running" in log.read_text()) == bool(times), (name, log.read_text())
+        finally:
+            if script.poll() is None:
+                script.kill()
+            if group:
+                subprocess.run(["kill", "-KILL", f"-{group}"], capture_output=True)
 
 
 @slow

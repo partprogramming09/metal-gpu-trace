@@ -126,16 +126,26 @@ if [[ $wine == native ]]; then
   finder=$!
 fi
 # whether group $1 is still the program's: its leader runs the program, or the leader is gone while the group lives on
-# (a pid is not reused while a process group holds its number)
-holds_program() { local leader=$(ps -o comm= -p $1 2>/dev/null); [[ -z $leader || ${leader:t} == $exe ]] }
+# (a pid is not reused while a process group holds its number). ps is asked for launchd (pid 1) too, which
+# always runs: a ps that fails is not taken for a leader that is gone, and the group, which may be another program's by
+# now, is left alone. A leader in state Z ended and still holds its number. recording.py looks for the message
+holds_program() {
+  local listed pid state comm answered= leader=
+  listed=$(steady_ps -o pid=,stat=,comm= -p 1,$1) || true
+  while read -r pid state comm; do
+    if [[ $pid == 1 ]]; then answered=1; elif [[ $pid == $1 && $state != Z* ]]; then leader=$comm; fi
+  done <<< "$listed"
+  [[ -n $answered ]] || { echo "ps failed three times, so $exe may still be running" >&2; return 1; }
+  [[ -z $leader || ${leader:t} == $exe ]]
+}
 # stops the program's process group: SIGTERM, then SIGKILL for one that ignores it; never the script's or the server's
 # group, nor one whose number was reused by another program. shortcut: a child that leaves the group (setsid or
 # setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that
 stop_program() {
   local group=$(cat $lock/program 2>/dev/null)
-  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) && holds_program $group || return 0
+  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) && kill -0 -$group 2>/dev/null && holds_program $group || return 0
   kill -TERM -$group 2>/dev/null &&
-    { sleep 1; holds_program $group && kill -0 -$group 2>/dev/null && kill -KILL -$group 2>/dev/null; }
+    { sleep 1; kill -0 -$group 2>/dev/null && holds_program $group && kill -KILL -$group 2>/dev/null; }
   return 0
 }
 # PERF_PARENT_PID is the server that started this recording: when it dies the recording and its program are stopped

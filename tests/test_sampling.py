@@ -214,9 +214,10 @@ def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):
 
 
 def flaky_ps(tmp_path):
-    """Returns a ps that fails the second reading of resident memory and the first search for the program's group."""
+    """Returns a ps that fails the second reading of resident memory, the first search for the program's group and the
+    first check of who leads it."""
     return f"""case "$*" in
-*rss=*) n=rss at=2 ;; *ppid=*) n=group at=1 ;; *) exec /bin/ps "$@" ;;
+*rss=*) n=rss at=2 ;; *ppid=*) n=group at=1 ;; *"comm= -p"*) n=leader at=1 ;; *) exec /bin/ps "$@" ;;
 esac
 echo >> {tmp_path}/$n.calls
 [ $(wc -l < {tmp_path}/$n.calls) -eq $at ] && exit 1
