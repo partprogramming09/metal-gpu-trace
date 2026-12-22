@@ -98,7 +98,7 @@ if [[ $wine == native ]]; then
     while true; do
       group=$(ps -axo pid=,ppid=,pgid=,comm= | awk -v top=$$ -v own=$own -v exe=$exe '
         {pp[$1] = $2; pg[$1] = $3; c = $0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +/, "", c); n = split(c, part, "/"); name[$1] = part[n]}
-        END {for (p in pp) if (name[p] == exe && pg[p] != own) for (q = pp[p]; q > 1; q = pp[q]) if (q == top) {print pg[p]; exit}}')
+        END {for (p in pp) if (name[p] == exe && pg[p] != own) for (q = pp[p]; q > 1; q = pp[q]) if (q == top) {print pg[p]; exit}}') || group=
       # written whole or not at all: a reader never sees an empty file
       [[ -n $group ]] && { echo $group > $lock/program.tmp && mv -f $lock/program.tmp $lock/program; break; }
       sleep 0.2
@@ -153,12 +153,13 @@ agx_sample() {
   # of pushing every later sample off the clock
   start=$EPOCHREALTIME t=0
   while (( t <= seconds + 5 )); do
+    # a ps that fails (`|| rss=`) leaves this second without a row; under `set -e` it would end the sampler
     if [[ $wine == attach ]]; then
-      rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}')
+      rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}') || rss=
     else
-      rss=$(ps -axo rss=,command= | awk -v helpers="$helpers" -v exe="$exe" 'index($0, exe) && $0 !~ helpers {sum += $1} END {print sum + 0}')
+      rss=$(ps -axo rss=,command= | awk -v helpers="$helpers" -v exe="$exe" 'index($0, exe) && $0 !~ helpers {sum += $1} END {print sum + 0}') || rss=
     fi
-    echo "$t,$rss" >> $out/$name.rss.csv
+    [[ -z $rss ]] || echo "$t,$rss" >> $out/$name.rss.csv
     echo "$t,$(agx_sample)" >> $out/$name.agx.csv
     echo "$(( int(EPOCHREALTIME * 1000) )),$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
     (( t >= seconds + 5 )) && break

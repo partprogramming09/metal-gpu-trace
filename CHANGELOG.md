@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 On macOS, a `ps` that fails once while recording costs one sample of resident memory. It ended the sampler, so `<run>.rss.csv`, `<run>.agx.csv` and `<run>.pressure.csv` stopped there, and `process_rss_mib`, `gpu_activity` and `system_memory_pressure` described only the first part of the recording. The same failure while looking for a launched program's process group ended the search, and the recording then left the program running. In a real recording of a small Metal program whose sixth memory reading failed, `rss.csv` has 13 of 14 samples and the other two files all 14; in 0.43.1 a recording with such a failure kept 13 of 24 in all three.
+
 ## 0.43.1 — 2026-12-22
 
 (Fixes for macOS recordings: programs whose name holds `awk` or `zsh` are found, and disk reads land on the hitch they caused. Proof: [docs/evidence/v0.43.1.md](docs/evidence/v0.43.1.md).)

@@ -1,10 +1,11 @@
 """The samplers' seconds keep to the clock, whatever each tick's own work costs: disk_io.ticks and perf_record.sh."""
 import os
+import secrets
 import subprocess
 import time
 from unittest import mock
 
-from support import PKG, hang_stubs, posix_only, slow  # also puts src/ on sys.path
+from support import PKG, hang_stubs, pids_named, posix_only, slow, stubborn_program  # also puts src/ on sys.path
 
 from metal_gpu_trace import disk_io
 
@@ -169,21 +170,21 @@ def test_the_script_skips_the_same_processes(tmp_path):
     assert [int(pid) for pid in kept] == [pid for pid, (helper, _) in enumerate(HELPER_LINES) if not helper], kept
 
 
-@slow
-@posix_only("a #!/bin/zsh stub")
-def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):
-    """perf_record.sh's sampler stamps rss.csv and agx.csv with the second each tick starts in, read against the wall
-    clock the same tick writes into pressure.csv: with an ioreg that takes 0.9 s, a tick count falls behind by the third
-    row. The files are read while the recording runs (a failed one leaves none)."""
-    stubs, out, program = hang_stubs(tmp_path)
+def rows_while_recording(tmp_path, stubs_extra, program=None, pid=None):
+    """Returns the first column of rss.csv, agx.csv and pressure.csv, read while perf_record.sh records a stub (a failed
+    recording leaves none) until pressure.csv has four rows. `stubs_extra` maps more command names to their #!/bin/sh
+    text; `program` replaces the stub's, which ends at once; `pid` is attached to instead."""
+    stubs, out, stub_program = hang_stubs(tmp_path)
     xcrun = stubs / "xcrun"
     xcrun.write_text(xcrun.read_text().replace("sleep 60", "sleep 8"))
-    (stubs / "ioreg").write_text("#!/bin/sh\nsleep 0.9\n")
-    (stubs / "ioreg").chmod(0o755)
+    for name, text in stubs_extra.items():
+        (stubs / name).write_text("#!/bin/sh\n" + text)
+        (stubs / name).chmod(0o755)
     env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
                PATH=f"{stubs}:{os.environ['PATH']}")
-    script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "clock", "1", "native", "-", str(tmp_path),
-                               str(program)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    target = ["attach", "-", "-", str(pid)] if pid else ["native", "-", str(tmp_path), str(program or stub_program)]
+    script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "clock", "1", *target], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     rows = {}
     try:
         deadline = time.monotonic() + 8
@@ -194,9 +195,61 @@ def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):
                 rows[kind] = [line.split(",")[0] for line in found[0].read_text().splitlines()[1:]] if found else []
     finally:
         script.wait(timeout=60)
+    return rows
+
+
+@slow
+@posix_only("a #!/bin/zsh stub")
+def test_the_recording_script_stamps_the_second_each_sample_ran_in(tmp_path):
+    """perf_record.sh's sampler stamps rss.csv and agx.csv with the second each tick starts in, read against the wall
+    clock the same tick writes into pressure.csv: with an ioreg that takes 0.9 s, a tick count falls behind by the third
+    row."""
+    rows = rows_while_recording(tmp_path, {"ioreg": "sleep 0.9\n"})
     wall = [int(ms) for ms in rows.get("pressure", [])]
     assert len(wall) >= 4, rows
     for kind in ("rss", "agx"):
         for t, ms in zip(rows[kind], wall):
             elapsed = (ms - wall[0]) / 1000
             assert elapsed - 1.3 < int(t) <= elapsed + 0.3, (kind, rows[kind], wall)
+
+
+def flaky_ps(tmp_path):
+    """Returns a ps that fails the second reading of resident memory and the first search for the program's group."""
+    return f"""case "$*" in
+*rss=*) n=rss at=2 ;; *ppid=*) n=group at=1 ;; *) exec /bin/ps "$@" ;;
+esac
+echo >> {tmp_path}/$n.calls
+[ $(wc -l < {tmp_path}/$n.calls) -eq $at ] && exit 1
+exec /bin/ps "$@"
+"""
+
+
+def check_one_sample_is_missing(rows):
+    assert len(rows["pressure"]) >= 4 and rows["agx"][:4] == ["0", "1", "2", "3"], rows
+    assert rows["rss"][:3] == ["0", "2", "3"], rows
+
+
+@slow
+@posix_only("a #!/bin/zsh stub")
+def test_one_failed_ps_costs_one_sample(tmp_path):
+    """A ps that fails once leaves that second out of rss.csv only: it ended the sampler, and with it the GPU and memory
+    pressure rows of the rest of the recording. The search for the program's process group goes on too, so the program is
+    stopped at the end."""
+    program = stubborn_program(tmp_path / f"ps-{secrets.token_hex(4)}")
+    try:
+        rows, left = rows_while_recording(tmp_path, {"ps": flaky_ps(tmp_path)}, program), pids_named(program.name)
+    finally:
+        subprocess.run(["pkill", "-KILL", "-x", program.name], capture_output=True)
+    check_one_sample_is_missing(rows)
+    assert left == [], "the program was left running"
+
+
+@slow
+@posix_only("a #!/bin/zsh stub")
+def test_one_failed_ps_costs_one_sample_when_attached(tmp_path):
+    with subprocess.Popen(["sleep", "60"]) as program:
+        try:
+            rows = rows_while_recording(tmp_path, {"ps": flaky_ps(tmp_path)}, pid=program.pid)
+        finally:
+            program.kill()
+    check_one_sample_is_missing(rows)
