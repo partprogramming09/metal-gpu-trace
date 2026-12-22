@@ -225,8 +225,9 @@ exec /bin/ps "$@"
 
 
 def check_one_sample_is_missing(rows):
-    assert len(rows["pressure"]) >= 4 and rows["agx"][:4] == ["0", "1", "2", "3"], rows
-    assert rows["rss"][:3] == ["0", "2", "3"], rows
+    # which seconds they are depends on the machine: a slow tick skips one in both files
+    assert len(rows["pressure"]) >= 4 and len(rows["agx"]) >= 4, rows
+    assert rows["rss"][:3] == rows["agx"][:1] + rows["agx"][2:4], rows
 
 
 @slow
