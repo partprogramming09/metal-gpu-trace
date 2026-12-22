@@ -134,11 +134,14 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.0 can wait for a rare bug: a watched recording runs as long as you allow and keeps only the frames just before the program says something went wrong; references can now be deleted; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Version 0.43.0 can wait for a rare bug: a watched recording runs as long as you allow and keeps only the frames just before the program says something went wrong; a macOS recording now says how the program crashed, under Wine too; references can now be deleted; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 - ✨ **Watched recording.** `perf_record` with `watch=true` waits up to `seconds` and stops 1 s after the program writes a `watchdog` row to its events file; the summary's `watch` says when, and the trace keeps the frames just before it (about 5 s on macOS). Proof: [watch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#watch)
 - 🧪 **Watched recording on Windows.** The same on Windows with PresentMon, keeping the last 30 s of frames; tried only with stubs so far. Proof: [watch on Windows](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#watch-on-windows)
 - ✨ **Reference delete.** `perf_baseline` with `action=delete` removes a reference and keeps its runs, so `perf_runs_delete` can remove them next. Proof: [reference delete](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#reference-delete)
+- ✨ **Crash reports.** A macOS recording reads the crash reports macOS writes for the program and its children: the summary's `crash` says the exception, the signal, the second and the library it crashed in, with no path or address. Proof: [crash reports](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#crash-reports)
+- ✨ **Crashes under Wine.** Where macOS writes no report, the summary's `wine_crash` says what Wine caught, such as a `page fault` on `write`. Proof: [crashes under Wine](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#crashes-under-wine)
+- 🐛 **Event clock.** On macOS, the program's events and the samples of memory pressure and window state are matched to hitches from the trace's own start; until now they landed about 2 s off.
 
 ## For developers
 

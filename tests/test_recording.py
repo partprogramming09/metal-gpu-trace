@@ -2481,11 +2481,16 @@ def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
 def test_watch_keeps_a_window_and_stops_on_the_programs_watchdog_row(tmp_path):
     """watch=true records with xctrace's ring buffer (--window 30s) and, once the program writes a `watchdog` row to
     METAL_TRACE_APP_EVENTS, stops xctrace with SIGINT about 1 s later instead of waiting out `seconds`; the disk guard
-    counts the window, not the 600 s wait. Without watch, no window and no early stop."""
-    from metal_gpu_trace import config, paths, recording
+    counts the window, not the 600 s wait. Without watch, no window and no early stop. The disk is a stub with 30 GB
+    free: enough for the 30 s window (26 GB), far short of the wait (482 GB), on any Mac the suite runs on."""
+    from metal_gpu_trace import config, paths, preflight, recording
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
     out.mkdir()
+    # perf_record.sh reads `df -k`, preflight free_gb(): both see the same 30 GB
+    (stubs / "df").write_text('#!/bin/sh\nprintf "Filesystem 1024-blocks Used Available\\nstub 0 0 %d\\n" $((30 * 1048576))\n')
+    (stubs / "df").chmod(0o755)
+    saved_free = preflight.free_gb
     calls = tmp_path / "calls"
     # an xctrace that notes its arguments, starts what follows --launch -- with the --env pairs, and records until
     # SIGINT (a watched run) or its --time-limit; Python, because a shell's background job cannot trap SIGINT
@@ -2520,6 +2525,7 @@ except subprocess.TimeoutExpired:
     os.environ.pop("PERF_MIN_FREE_GB", None)
     took = {}
     try:
+        preflight.free_gb = lambda folder: 30
         for name, run, seconds, watch in (("watch", program, 600, True), ("plain", program, 3, False),
                                           ("headless", headless, 3, True)):
             started = time.monotonic()
@@ -2530,6 +2536,7 @@ except subprocess.TimeoutExpired:
             took[name] = time.monotonic() - started
     finally:
         config.OUT, os.environ["PATH"], config.LOCK = saved[:3]
+        preflight.free_gb = saved_free
         if saved[3] is not None:
             os.environ["PERF_MIN_FREE_GB"] = saved[3]
     lines = calls.read_text().splitlines()
@@ -2542,3 +2549,96 @@ except subprocess.TimeoutExpired:
             raise AssertionError(bad)
         except paths.ToolError as error:
             assert "true or false" in str(error)
+
+
+def test_crash_block_reads_the_programs_reports(tmp_path):
+    """crash_block finds the program's crash report in config.CRASH_REPORTS from the summary's pid and recording
+    time, waits for a late report only when the program ended on a crash signal, and gives None when the summary lacks
+    a pid it can trust; crash_text names the first crash for an error message."""
+    import test_crash_reports as ips
+    from metal_gpu_trace import config, recording
+    saved = config.CRASH_REPORTS, recording.CRASH_WAIT_S
+    config.CRASH_REPORTS, recording.CRASH_WAIT_S = tmp_path, 0
+    try:
+        summary = {"process": {"name": "game", "pid": str(ips.PID), "termination-reason": "SIGSEGV"},
+                   "started_unix_ms": ips.START_MS, "duration_s": 30.0}
+        ips.write(tmp_path, "game.ips", ips.report())
+        block = recording.crash_block(summary)
+        assert block["count"] == 1 and block["reports"][0]["image"] == "libdxmt.dylib", block
+        assert recording.crash_text(block) == ("; game crashed at 3.0 s: EXC_BAD_ACCESS (SIGSEGV) in libdxmt.dylib"
+                                               " (dxmt::Present)"), recording.crash_text(block)
+        for bad in ({"pid": None}, {"pid": "12x"}, {"pid": "1" * 11}, {"pid": 4100}):
+            broken = summary | {"process": summary["process"] | bad}
+            assert recording.crash_block(broken) is None, bad
+        assert recording.crash_block(summary | {"started_unix_ms": None}) is None
+        assert recording.crash_text(None) == "" and recording.crash_text({"count": 0, "reports": []}) == ""
+    finally:
+        config.CRASH_REPORTS, recording.CRASH_WAIT_S = saved
+
+
+def test_wine_crash_text_names_the_first_exception():
+    """wine_crash_text turns the summary's wine_crash block into the clause of the no-GPU-work error, and gives "" without
+    a block it can read."""
+    from metal_gpu_trace import recording
+
+    def block(*entries):
+        return {"source": "wine_log", "count": len(entries), "reports": list(entries)}
+
+    said = "; Wine reported an unhandled exception in the program or another process of its Wine: "
+    frozen = "; its debugger keeps that process frozen until the recording ends"
+    cases = [(block({"exception": "page fault", "access": "write"}), said + "page fault (write)" + frozen),
+             (block({"exception": "unimplemented function", "function": "d3d12.dll.6"}, {"exception": "page fault"}),
+              said + "unimplemented function (d3d12.dll.6)" + frozen),
+             (block({"exception": "exception", "code": "0xc0000409"}), said + "exception (0xc0000409)" + frozen),
+             (block({"exception": "stack overflow"}), said + "stack overflow" + frozen),
+             (None, ""), (block(), ""), ("page fault", ""), ({"reports": None}, "")]
+    for caught, text in cases:
+        assert recording.wine_crash_text(caught) == text, (caught, recording.wine_crash_text(caught))
+
+
+@slow
+@macos_only
+def test_a_wine_launch_keeps_wines_own_lines_for_wine_crash(tmp_path):
+    """Under Wine perf_record.sh passes the program's stderr through a filter that keeps only Wine's own lines, in
+    <run>.wine.log, so a program that prints a lot cannot fill the disk; a validation run keeps its .validation.log
+    instead, and a native launch keeps neither. A failed run leaves no file behind, the pipe included."""
+    from metal_gpu_trace import config
+    stubs, out, wine = tmp_path / "stubs", tmp_path / "runs", tmp_path / "wine"
+    for folder in (stubs, out, wine / "bin"):
+        folder.mkdir(parents=True)
+    seen = tmp_path / "seen"
+    # an xctrace that, like the real one, sends what it launches to --target-stdout when told to, then notes what the
+    # run kept (the filter writes as it reads: polled for up to 5 s)
+    (stubs / "xcrun").write_text(f"""#!{sys.executable}
+import glob, subprocess, sys, time
+args = sys.argv[1:]
+if args[0] == "--find":
+    print(sys.argv[0]); sys.exit(0)
+if args[1] == "record":
+    target = args[args.index("--target-stdout") + 1] if "--target-stdout" in args else None
+    with open(target or "/dev/null", "w") as sink:
+        subprocess.run(args[args.index("--launch") + 2:], stdout=sink, stderr=subprocess.DEVNULL if target else None)
+    kept = target or (glob.glob({str(out)!r} + "/*.wine.log") or [None])[0]
+    for _ in range(50):
+        if kept is None or open(kept).read():
+            break
+        time.sleep(0.1)
+    with open({str(seen)!r}, "a") as note:
+        note.write(f"{{kept.rsplit('.', 2)[-2] if kept else 'none'}} {{open(kept).read() if kept else ''}}|")
+""")
+    crash = "wine: Unhandled page fault at address 1 (thread 0024), starting debugger..."
+    (wine / "bin" / "wine").write_text(f"#!/bin/sh\necho chatty\necho 'err:chatty' >&2\nprintf 'loading... {crash}\\n' >&2\n")
+    (wine / "bin" / "wineserver").write_text("#!/bin/sh\nexit 0\n")
+    program = unique_program(tmp_path, "native")
+    for stub in (stubs / "xcrun", wine / "bin" / "wine", wine / "bin" / "wineserver"):
+        stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "PERF_OUT": str(out), "PERF_MIN_FREE_GB": "0",
+           "PERF_LOCK": str(tmp_path / "recording.lock"), "METAL_TRACE_PYTHON": sys.executable}
+    script = str(config.PACKAGE_DIR / "perf_record.sh")
+    for mode, extra in ((str(wine), ""), (str(wine), "MTL_SHADER_VALIDATION=1"), ("native", "")):
+        target = "game.exe" if mode != "native" else str(program)
+        subprocess.run(["zsh", script, "w", "1", mode, str(tmp_path), str(tmp_path), target],
+                       env={**env, "PERF_ENV": extra}, capture_output=True, timeout=60)
+    assert seen.read_text().split("|")[:3] == [f"wine loading... {crash}\n", f"validation chatty\nerr:chatty\nloading... {crash}\n",
+                                               "none "], seen.read_text()
+    assert not list(out.iterdir()), "a run without a trace leaves no file behind"

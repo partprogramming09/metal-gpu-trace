@@ -92,7 +92,7 @@ def summary(samples):
 
 def main(argv=None):
     """Samples the program's window state once per second for `seconds + 5` seconds into `out_csv`, each row stamped
-    with the wall clock in Unix ms (the summary matches it to hitches through .t0)."""
+    with the wall clock in Unix ms (the summary matches it to hitches from started_unix_ms)."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) < 3:
         print("usage: window_state <out_csv> <seconds> <exe> [pid]", file=sys.stderr)

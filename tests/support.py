@@ -22,6 +22,8 @@ os.environ.pop("METAL_TRACE_PROJECT", None)
 # the servers, recordings and scripts the tests start take a lock of their own, never the user's
 os.environ["METAL_TRACE_LOCK"] = os.environ["PERF_LOCK"] = os.path.join(
     tempfile.mkdtemp(prefix="metal-gpu-trace-tests-"), "recording.lock")
+# the recordings the tests make never read the developer's crash reports
+os.environ["METAL_TRACE_CRASH_REPORTS"] = os.path.join(os.path.dirname(os.environ["METAL_TRACE_LOCK"]), "crash-reports")
 # the recording tests must not depend on whether the developer's screen is locked (preflight refuses a locked one)
 os.environ["METAL_TRACE_ALLOW_LOCKED"] = "1"
 # no test reads PyPI: perf_doctor's update notice is checked with a fake fetch

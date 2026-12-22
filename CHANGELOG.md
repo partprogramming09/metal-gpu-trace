@@ -3,15 +3,25 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## 0.43.0 — 2026-12-20
+## 0.43.0 — 2026-12-21
 
-(Watched recordings that wait for the program to say a bug happened and keep the frames just before it, and deleting a reference. Proof: [docs/evidence/v0.43.0.md](docs/evidence/v0.43.0.md).)
+(Watched recordings that wait for the program to say a bug happened and keep the frames just before it, how a program crashed on macOS and under Wine, deleting a reference, and a fix to the clock that matches events to hitches. Proof: [docs/evidence/v0.43.0.md](docs/evidence/v0.43.0.md).)
 
 ### Added
 
 - ✨ `perf_record` takes `watch=true`: it records for up to `seconds`, keeping only the latest frames, and stops 1 s after the program writes a `watchdog` row (after the file's `unix_ms,kind,label` header) to its `METAL_TRACE_APP_EVENTS` file, so a rare bug is caught with the frames just before it instead of hours of trace. The summary gets `watch` (`triggered`, `label`, `at_s`, `kept_s`). Metal frames keep about 5 s however long the window: 4.9 s and 5.0 s with 30 s and 60 s windows in a probe, and 6.5 s and 6.0 s in two drawstress runs stopped by a row at 40 s. The macOS disk check counts the 30 s window, not the wait. `label` and attach's `seconds` now share perf_record's descriptions, which pays for the argument in the `tools/list` budget. [proof](docs/evidence/v0.43.0.md#watch)
 - 🧪 `watch=true` on Windows: the engine checks the events file every second, ends one tick after the row (also when the program exits right after writing it), stops PresentMon through its session name and keeps the frames of the last 30 s. Not tried on a real program with the real PresentMon yet, only with stubs in CI. [proof](docs/evidence/v0.43.0.md#watch-on-windows)
 - ✨ `perf_baseline` takes `action=delete` with `name`: it removes that reference and keeps its runs, which `perf_runs_delete` refuses to remove while a reference uses them. Until now the only way was to edit `baselines.json` by hand. When the actions of a tool share an argument with the same meaning, `tools/list` now says it once for all of them, which pays for the new action. [proof](docs/evidence/v0.43.0.md#reference-delete)
+- ✨ macOS recordings read the crash reports macOS writes for the program and its children: the summary gets `crash` (each crash's exception, signal, second, whether it ran under Rosetta and the first library outside the system on the crashed thread, such as a translation layer, with no path or address), and `perf_record`'s error for a program that did no GPU work names the crash. A report lands about 5 s after the crash; a run that ended on a crash signal waits up to 10 s for it. Recorded on an Apple silicon Mac, a program that segfaults after 4 s of GPU work gave `EXC_BAD_ACCESS`, `SIGSEGV`, `KERN_INVALID_ADDRESS` in its own `main`, 70 ms from the trace's end. Under Wine a crash usually leaves no report (Wine catches it and its debugger keeps the process alive), so `crash` stays at 0 there. [proof](docs/evidence/v0.43.0.md#crash-reports)
+- ✨ Under Wine, where a crash leaves no macOS report, the summary gets `wine_crash`: what Wine caught with no handler in the program or another process of its Wine (`page fault` with `read`, `write` or `execute`, `unimplemented function` with its name, `stack overflow`, an exception code). A Wine launch now passes the program's stderr through a filter that keeps only Wine's own lines, so a program that prints a lot cannot fill the disk. The error for a program that did no GPU work names the exception and says that Wine's debugger keeps that process frozen until the recording ends. Recorded with Wine on an Apple silicon Mac, a program that writes to a null pointer gave `page fault` (`write`), and the 10 s run left no Wine process, pipe or log behind; a run without a crash got no `wine_crash` and took as long as before (55 s against 57 s for 5 s of recording). [proof](docs/evidence/v0.43.0.md#crashes-under-wine)
+
+### Changed
+
+- 🛠️ For contributors: the `watch=true` test no longer depends on the Mac's free disk: it gives `df` and `preflight.free_gb` a stub with 30 GB, enough for the 30 s window (26 GB) and far short of the 600 s wait. On a Mac with 20 GB free it failed on `main` although nothing was wrong.
+
+### Fixed
+
+- 🐛 On macOS, program events (`METAL_TRACE_APP_EVENTS`), the memory pressure and window samples and `watch`'s `at_s` were matched to hitches from `<run>.t0`, which `perf_record.sh` writes before xctrace starts: 1.9 s to 2.5 s before the trace's own start in four runs on an Apple silicon Mac (about 2.9 s in a fifth, derived from a crash time), so an event landed seconds off its hitch, and with the 1 s lead on a later hitch it had nothing to do with. `started_unix_ms` is now the trace's `<start-date>` (`.t0` only when the trace has none). In a probe that writes an event and pauses 600 ms, the event now lands 13 ms into that 616 ms hitch; from `.t0` it fell 1.9 s later, beside another one. A `watch=true` run whose ring buffer dropped 35 of its 46 s keeps the same zero: the event landed 14 ms into its 617 ms hitch at 42.8 s. Runs summarized before keep their matches.
 
 ## 0.42.0 — 2026-12-19
 

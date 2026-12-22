@@ -9,6 +9,7 @@ import array
 import collections
 import concurrent.futures
 import csv
+import datetime
 import html
 import json
 import os
@@ -22,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, crash_reports, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -530,6 +531,18 @@ def unattributed(items):
     }
 
 
+def start_date_ms(text):
+    """The Unix ms of a trace's <start-date> ("2026-12-02T19:08:54.545-05:00"), or None when it is missing or not a
+    date with its UTC offset."""
+    if not isinstance(text, str):
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(text.strip())
+    except ValueError:
+        return None
+    return round(when.timestamp() * 1000) if when.tzinfo is not None else None
+
+
 def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True):
     """Summarizes `trace`, writes the JSON and CSV files into `out` (default: beside it) and returns the summary.
     With `memory` false the Metal memory table, the slowest to read, is skipped: no metal_memory_mib and no CSV.
@@ -695,8 +708,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             with open(rss_csv) as f:
                 rss = [int(r["rss_kib"]) / 1024 for r in csv.DictReader(f) if r["rss_kib"].isdigit()]
             summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
+        # the trace's own start is the zero of its timestamps; .t0 is stamped before xctrace starts (about 2 s earlier)
+        trace_start = start_date_ms(toc.findtext(".//summary/start-date"))
         t0_path = trace.with_suffix(".t0")
-        if t0_path.is_file():
+        if trace_start is not None:
+            summary["started_unix_ms"] = trace_start
+        elif t0_path.is_file():
             t0_text = t0_path.read_text(encoding="utf-8", errors="replace").strip()
             if t0_text.isascii() and t0_text.isdigit():
                 summary["started_unix_ms"] = int(t0_text)
@@ -709,7 +726,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                              if (r.get("time_s") or "").isdigit() and (r.get("read_bytes") or "").isdigit()]
             disk_rates = disk_io.rates(disk_rows)
             summary["process_disk_read_mib_s"] = stats([rate for _, rate in disk_rates]) if disk_rates else {"count": 0}
-        # both samplers stamp the wall clock; hitches are matched to them on the .t0 clock, as app_events are
+        # both samplers stamp the wall clock; hitches are matched to them from started_unix_ms, as app_events are
         pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
         pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
         if pressure_csv.is_file():
@@ -790,6 +807,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             with log.open(errors="replace") as handle:
                 found = validation_summary(handle)
             summary["validation"] = found or {"messages": 0}
+        for log in (out / f"{label}.wine.log", out / f"{label}.validation.log"):  # perf_record.sh writes one at most
+            if log.is_file():
+                with log.open(errors="replace") as handle:
+                    # in pieces of MAX_LINE: a program's output may hold one line of gigabytes
+                    if caught := crash_reports.wine_unhandled(iter(lambda: handle.readline(crash_reports.MAX_LINE), "")):
+                        summary["wine_crash"] = caught
         counter_series = None
         if all(schema in tables for schema in COUNTER_TABLES):
             # the tables file keeps gpu-counter-info only: the samples are millions of rows (229 MB of a 233 MB file for 6 s,

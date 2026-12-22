@@ -1579,7 +1579,7 @@ def test_attribute_hitches_disk_read_and_rates():
 def test_attribute_hitches_system_pressure_and_reading(tmp_path):
     """attribute_hitches labels each hitch with the worst memory pressure level over (lo - 1000, hi + 1000] without
     changing its cause, None when no sample falls there, and omits the field with no samples; read_pressure keeps the
-    rows sysctl answered with a known level, since puts their wall clock on the .t0 clock and pressure_summary shares
+    rows sysctl answered with a known level, since puts their wall clock on the started_unix_ms clock and pressure_summary shares
     them out."""
     from metal_gpu_trace import perf_report_frames
     starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
@@ -1747,3 +1747,75 @@ def test_launched_program_names_the_program_the_shell_ran():
     for name, arguments, want in cases:
         got = metrics.launched_program(name, arguments)
         assert got == want, (name, arguments, got)
+
+
+def test_started_unix_ms_is_the_traces_own_start(tmp_path):
+    """started_unix_ms is the trace's <start-date>, the zero of every trace timestamp hitches use, not <run>.t0, which
+    perf_record.sh writes before xctrace starts (1 889 ms to 2 517 ms earlier in four real runs on 2026-12-21):
+    matched on .t0, app events and samples landed seconds off their hitch. Without a start date, .t0 is still used."""
+    fixture = pathlib.Path(__file__).parent / "data" / "mac_trace"
+    start_ms = 1796256534545  # 2026-12-02T19:08:54.545-05:00, the fixture's <start-date>
+    toc_text = (fixture / "toc.xml").read_text()
+    for name, toc, expected in (("start date", toc_text, start_ms),
+                                ("no start date", re.sub(r"<start-date>[^<]*</start-date>", "", toc_text), start_ms - 1979)):
+        folder = tmp_path / name.replace(" ", "_")
+        folder.mkdir()
+        (folder / "drawstress.t0").write_text(f"{start_ms - 1979}\n")
+
+        def fake(trace, schemas, optional=(), toc=toc, folder=folder):
+            copied = {}
+            for schema in schemas:
+                if (source := fixture / f"{schema}.xml").is_file():
+                    shutil.copyfile(source, copied.setdefault(schema, folder / source.name))
+            return ET.fromstring(toc), copied
+
+        saved = perf_report.toc_and_tables
+        perf_report.toc_and_tables = fake
+        try:
+            summary = perf_report.summarize(folder / "drawstress.trace", "drawstress", folder, tables_db=False)
+        finally:
+            perf_report.toc_and_tables = saved
+        assert summary["started_unix_ms"] == expected, (name, summary.get("started_unix_ms"))
+
+
+def test_start_date_ms_reads_only_a_date_with_its_offset():
+    """start_date_ms reads xctrace's <start-date> with its UTC offset (also `Z`) and gives None for a date without one
+    (it would be read in the Mac's time zone, hours off), a malformed or empty one and a missing tag."""
+    for text, expected in (("2026-12-02T19:08:54.545-05:00", 1796256534545), ("2026-12-03T00:08:54.545Z", 1796256534545),
+                           (" 2026-12-02T19:08:54.545-05:00\n", 1796256534545), ("2026-12-02T19:08:54.545", None),
+                           ("yesterday", None), ("", None), ("   ", None), (None, None)):
+        assert perf_report.start_date_ms(text) == expected, (text, perf_report.start_date_ms(text))
+
+
+def test_wine_crash_is_read_from_the_programs_output(tmp_path):
+    """summarize() reads what Wine caught from <run>.wine.log (or <run>.validation.log in a validation run), even when
+    the program crashed before any GPU work, and writes no wine_crash without such a line."""
+    def table(columns):
+        cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
+        return f"<trace-query-result><node><schema>{cols}</schema></node></trace-query-result>"
+
+    toc = ET.fromstring('<trace-toc><run><info><target><process type="launched" pid="7" name="x"/></target>'
+                        '</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+
+    def fake(trace, schemas, optional=()):
+        files = {}
+        for name, columns in (("metal-gpu-intervals", ("start", "duration", "process")), ("gpu-performance-state-intervals", ("start",))):
+            files[name] = str(tmp_path / f"{name}.xml")
+            pathlib.Path(files[name]).write_text(table(columns))
+        return toc, files
+
+    crashed = ("before\nwine: Unhandled page fault on write access to 0000000000000010 at address 00000001400014D5 "
+               "(thread 0024), starting debugger...\nWineDbg attached to pid 0020\n")
+    saved = perf_report.toc_and_tables
+    perf_report.toc_and_tables = fake
+    try:
+        found = {}
+        for log, text in (("wine", crashed), ("validation", crashed), ("wine", "before\nafter\n")):
+            for old in tmp_path.glob("x.*.log"):
+                old.unlink()
+            (tmp_path / f"x.{log}.log").write_text(text)
+            found[log, text] = perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, memory=False).get("wine_crash")
+    finally:
+        perf_report.toc_and_tables = saved
+    caught = {"source": "wine_log", "count": 1, "reports": [{"exception": "page fault", "access": "write"}]}
+    assert found == {("wine", crashed): caught, ("validation", crashed): caught, ("wine", "before\nafter\n"): None}, found
