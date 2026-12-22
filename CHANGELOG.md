@@ -14,6 +14,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 - 🛠️ For contributors: the `watch=true` test no longer depends on the Mac's free disk: it gives `df` and `preflight.free_gb` a stub with 30 GB, enough for the 30 s window (26 GB) and far short of the 600 s wait. On a Mac with 20 GB free it failed on `main` although nothing was wrong.
 
+### Fixed
+
+- 🐛 On macOS, program events (`METAL_TRACE_APP_EVENTS`), the memory pressure and window samples and `watch`'s `at_s` were matched to hitches from `<run>.t0`, which `perf_record.sh` writes before xctrace starts: 1.9 s to 2.5 s before the trace's own start in four runs on an Apple silicon Mac (about 2.9 s in a fifth, derived from a crash time), so an event landed seconds off its hitch, and with the 1 s lead on a later hitch it had nothing to do with. `started_unix_ms` is now the trace's `<start-date>` (`.t0` only when the trace has none). In a probe that writes an event and pauses 600 ms, the event now lands 13 ms into that 616 ms hitch; from `.t0` it fell 1.9 s later, beside another one. A `watch=true` run whose ring buffer dropped 35 of its 46 s keeps the same zero: the event landed 14 ms into its 617 ms hitch at 42.8 s. Runs summarized before keep their matches.
+
 ## 0.42.0 — 2026-12-19
 
 (Memory pressure and window visibility sampled during macOS recordings, a noise band in `perf_check`, and two fixes: sampler timestamps and programs started by name. Proof: [docs/evidence/v0.42.0.md](docs/evidence/v0.42.0.md).)

@@ -145,7 +145,7 @@ agx_sample() {
   echo "time_s,rss_kib" > $out/$name.rss.csv
   echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
   # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
-  # tick takes longer than its sleep): the summary subtracts .t0 to match it to hitches
+  # tick takes longer than its sleep): the summary subtracts started_unix_ms to match it to hitches
   echo "unix_ms,level" > $out/$name.pressure.csv
   # each tick is the whole second it starts in, as disk_io.ticks counts: a slow tick (ps, ioreg) skips a second instead
   # of pushing every later sample off the clock
