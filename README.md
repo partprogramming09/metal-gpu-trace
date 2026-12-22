@@ -134,6 +134,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
+Version 0.43.2 fixes macOS recordings:
+
+- 🐛 **One failed reading, one lost sample.** When the system's process list fails once, the recording misses that second of resident memory only; memory, GPU activity and memory pressure stopped there for the rest of it. A launched program is also stopped at the end when that failure came as it started. Proof: [one failed reading](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#one-failed-reading)
+- 🐛 **The lock stays with its owner.** A second recording no longer takes the lock of the one that is running when the process list fails as it checks. Proof: [the lock and the start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#the-lock-and-the-start)
+- 🐛 **A start that tries again.** A process list that fails as a recording starts is asked up to three times; one failure ended the recording with no message. Proof: [the lock and the start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#the-lock-and-the-start)
+
 Version 0.43.1 fixes macOS recordings:
 
 - 🐛 **Program names.** A program whose name or folder holds `awk` or `zsh`, such as `Blackhawk.exe`, is found again: its disk reads, resident memory and window are measured and `perf_attach` finds it by name. Proof: [program names](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#program-names)

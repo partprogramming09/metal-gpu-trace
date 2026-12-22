@@ -24,7 +24,7 @@ files of each release. Status as of 2026-11-26.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.43.1, 2026-12-22 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.43.2, 2026-12-22 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |
@@ -33,6 +33,7 @@ files of each release. Status as of 2026-11-26.
 | Works, run on a real recording (macOS), 0.36.0 | A real 24.5 s hung recording of a D3D12 game: 24.16 s of GPU work with no process counted and named `GPU_STUCK_NO_PRESENT`, no false flag on 59 saved recordings; `perf_matrix` `status` and `env_diff` on three real runs | [0.36.0](evidence/v0.36.0.md) |
 | Works, run against the server (macOS), 0.37.1 | `tools/list` with 15 tools, each naming a neighbour, every `action` and its return (39 696 characters); `wine_log_census` and `perf_setup action=gpu_family` answer as their descriptions say | [0.37.1](evidence/v0.37.1.md) |
 | Works, run against the server (macOS), 0.38.0 | `screenshots_check` with `reference` on real bgfx screenshots (SSIM 1.0 between two runs, 0.3752 flagged for another frame); a real `perf_record` with `screenshots` on an unpatched build names the missing frames; Windows prune proven in CI | [0.38.0](evidence/v0.38.0.md) |
+| Works, run on a real recording (macOS), 0.43.2 | A native and a Wine recording whose sixth memory reading failed: each misses that one sample and keeps every GPU activity and memory pressure row. A second recording whose process list fails is refused and the first one ends whole | [0.43.2](evidence/v0.43.2.md) |
 | Works, run on a real recording (macOS), 0.43.1 | A program named `Blackhawk.exe` in a folder `ps games`, launched and attached to by name: its 1 GiB read named `disk_read` on the hitch it caused, its two pauses `idle_wait`, and no false burst when the process list failed for 2 s | [0.43.1](evidence/v0.43.1.md) |
 | Works, run on a real recording (macOS), 0.43.0 | A watched `drawstress` run allowed 120 s and stopped by a `watchdog` row at 36.1 s, with 4.2 s of frames kept; a program's own row placed 10 ms into the hitch it caused; a native program's `SIGSEGV` and a Direct3D 11 program's `page fault` under Wine named in their summaries; a deleted reference freed its two runs | [0.43.0](evidence/v0.43.0.md) |
 | Works, run on a real recording (macOS), 0.40.0 | A real `drawstress` run with `memory_faults` (27 958 faults counted, no compressor wait) flagged as a `machine.macos` `mismatch` against a November run under macOS 27.0.1; `memory_free_pct` 25 refused with the reason after 53 s | [0.40.0](evidence/v0.40.0.md) |
