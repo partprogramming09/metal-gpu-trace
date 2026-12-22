@@ -744,10 +744,17 @@ def test_kill_program_signals_nothing_when_ps_does_not_answer(tmp_path):
         for name, group in (("once-led", led.pid), ("once-orphaned", orphaned.pid), ("once-defunct", defunct.pid)):
             os.environ["PATH"] = failing_ps(tmp_path / name, "*comm=*-p*", 1)[0]["PATH"]
             assert recording.kill_program(group, program.name) == "", name
+            time.sleep(0.5)
+            listed = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,comm="], capture_output=True, text=True).stdout
+            left = [line.split() for line in listed.splitlines() if line.split()[2] == str(group)]
+            assert all(row[3].startswith("Z") for row in left), (name, left)
         led.wait(timeout=10)
         os.environ["PATH"] = failing_ps(tmp_path / "never-gone", "*comm=*-p*", 99)[0]["PATH"]
         assert recording.kill_program(led.pid, program.name) == "", "a program that ended is not told as running"
-        wait_until(lambda: pids_named(program.name) == [bystander.pid])
+        try:
+            wait_until(lambda: pids_named(program.name) == [bystander.pid])
+        except AssertionError as error:
+            raise AssertionError([line for line in listed.splitlines() if program.name in line or " Z" in line]) from error
     finally:
         os.environ["PATH"] = saved
         stop_all(program, bystander, other, led, defunct)
