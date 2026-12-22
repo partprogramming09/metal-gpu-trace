@@ -22,12 +22,23 @@ if [[ $wine == native ]]; then
 fi
 # disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
 helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](disk_io|window_state|perf_report)'
+# ps can fail for a moment on a busy Mac: up to three tries, for the answers a recording cannot start without
+steady_ps() {
+  local try
+  for try in 1 2 3; do
+    ps "$@" 2>/dev/null && return
+    sleep 0.2
+  done
+  return 1
+}
+no_ps() { echo "ps failed three times, so $1; try again" >&2; exit 1; }
 if [[ $wine == attach ]]; then
   # an empty name is found in every command line: it would attach to the newest process of the Mac
   [[ -n ${1// /} ]] || { echo "name a pid or a word of the program's command line to attach to" >&2; exit 2; }
   pid=$1
   # a name matches the newest process whose command line holds it, such as Game.exe under Wine (never the caller: PERF_PARENT_PID)
-  [[ $pid == <-> ]] || pid=$(ps -axo pid=,command= | awk -v helpers="$helpers" -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && $0 !~ helpers {p = $1} END {print p}')
+  [[ $pid == <-> ]] || pid=$(steady_ps -axo pid=,command= | awk -v helpers="$helpers" -v name="$1" -v skip="${PERF_PARENT_PID:-0}" '$1 != skip && index($0, name) && $0 !~ helpers {p = $1} END {print p}') ||
+    no_ps "the program to attach to cannot be looked for"
   [[ -n $pid ]] && kill -0 $pid 2>/dev/null || { echo "no running process matches $1" >&2; exit 2; }
 fi
 name=${label}_$(date +%Y%m%d-%H%M%S)
@@ -58,7 +69,15 @@ busy() {
   echo "another recording is running ($lock); remove it if none is (and $lock.takeover, if it is there)" >&2
   exit 3
 }
-dead_owner() { local owner=$(cat $lock/pid 2>/dev/null || true); [[ $owner == <-> ]] && ! ps -p $owner >/dev/null 2>&1; }
+# dead only when ps answers, listing this script, and leaves the owner out: a ps that fails says nothing about the owner.
+# macOS pids have five digits at most, and ps refuses a longer one
+dead_owner() {
+  local owner=$(cat $lock/pid 2>/dev/null || true) self=$$ listed
+  [[ $owner == <-> ]] || return 1
+  (( $#owner <= 5 )) || return 0
+  listed=($(steady_ps -o pid= -p $self,$owner)) || return 1
+  (( ${listed[(Ie)$self]} && ! ${listed[(Ie)$owner]} ))
+}
 if ! mkdir $lock 2>/dev/null; then
   dead_owner && mkdir $lock.takeover 2>/dev/null || busy
   trap 'rmdir $lock.takeover 2>/dev/null' EXIT  # ours now: never leave it behind
@@ -90,8 +109,8 @@ exe=${1:t}
 # looks for it by name among this script's descendants only and keeps its group in the lock, where the stops below and
 # the server's cancel read it, so that they end the program and its children and no other process of that name
 # the script's own group and the server's, which no stop may signal
-mine=($(ps -o pgid= -p $$))
-if [[ -n ${PERF_PARENT_PID:-} ]]; then mine+=($(ps -o pgid= -p $PERF_PARENT_PID 2>/dev/null || true)); fi
+mine=($(steady_ps -o pgid= -p $$)) || no_ps "the recorder cannot tell its own processes from the program's"
+if [[ -n ${PERF_PARENT_PID:-} ]]; then mine+=($(steady_ps -o pgid= -p $PERF_PARENT_PID || true)); fi
 if [[ $wine == native ]]; then
   (
     own=$mine[1]

@@ -487,6 +487,71 @@ def test_stale_lock_macos(tmp_path):
     assert (lock / "pid").read_text().strip() == str(dead.pid), "only one recording takes a dead lock over"
     assert ".recording.takeover" in proc.stderr, "a takeover lock left by a killed recording is named, to remove"
 
+def failing_ps(tmp_path, pattern, times):
+    """Returns the environment and the xctrace mark of a recording of a stub whose ps fails the first `times` calls whose
+    arguments match the sh `pattern`."""
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    for folder in (stubs, out):
+        folder.mkdir(parents=True)
+    ran = tmp_path / "xctrace-ran"
+    (stubs / "xcrun").write_text(f"#!/bin/zsh\ntouch {ran}\nwhile [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n")
+    (stubs / "ps").write_text(f'#!/bin/sh\ncase "$*" in {pattern}) echo >> {tmp_path}/calls\n'
+                              f'[ $(wc -l < {tmp_path}/calls) -le {times} ] && exit 1 ;; esac\nexec /bin/ps "$@"\n')
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    return dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
+                PATH=f"{stubs}:{os.environ['PATH']}"), ran
+
+
+def record_stub(env, tmp_path, *target):
+    return subprocess.run(["zsh", str(PKG / "perf_record.sh"), "ps", "1", *target], env=env, cwd=tmp_path,
+                          capture_output=True, text=True, timeout=60)
+
+
+@slow
+@macos_only
+def test_a_failed_ps_does_not_take_a_live_lock(tmp_path):
+    """A ps that fails says nothing about the lock's owner: the second recording took the lock of the first. One failure
+    does not keep a dead owner's lock either, and a number no process can have is a dead owner."""
+    with subprocess.Popen(["true"]) as gone:
+        pass
+    for name, owner, times, taken in (("alive", os.getpid(), 99, False), ("alive once", os.getpid(), 1, False),
+                                      ("alive twice", os.getpid(), 2, False), ("dead", gone.pid, 1, True),
+                                      ("dead unknown", gone.pid, 99, False), ("no such number", 123456789, 0, True)):
+        folder = tmp_path / name.replace(" ", "-")
+        env, ran = failing_ps(folder, "*-p*", times)
+        lock = folder / "runs" / ".recording"
+        lock.mkdir()
+        (lock / "pid").write_text(f"{owner}\n")
+        done = record_stub(env, folder, "native", "-", str(folder), str(unique_program(folder, "lock")))
+        assert ran.exists() == taken, (name, done)
+        if not taken:
+            assert done.returncode == 3 and "another recording is running" in done.stderr, (name, done)
+            assert (lock / "pid").read_text().strip() == str(owner), name
+            assert not (folder / "runs" / ".recording.takeover").exists(), name
+
+
+@slow
+@macos_only
+def test_a_failed_ps_at_the_start_is_tried_again_or_named(tmp_path):
+    """The script's own process group and the program to attach to come from ps: one failure ended the recording with no
+    message. It is tried again, and one that keeps failing is named, not told as a program that is not running."""
+    seconds = f"60.{os.getpid()}"  # the name to attach to: no other process holds it
+    with subprocess.Popen(["sleep", seconds]) as program:
+        try:
+            for name, pattern, target in (("group", "*pgid=*-p*", None), ("attach", "*-axo*pid=,command=*", seconds)):
+                for times, recorded in ((1, True), (99, False)):
+                    folder = tmp_path / f"{name}{times}"
+                    env, ran = failing_ps(folder, pattern, times)
+                    done = record_stub(env, folder, *(["attach", "-", "-", target] if target else
+                                                      ["native", "-", str(folder), str(unique_program(folder, "own"))]))
+                    assert ran.exists() == recorded, (name, times, done)
+                    assert recorded or done.returncode == 1 and "ps failed" in done.stderr, (name, times, done)
+                    assert not (folder / "runs" / ".recording").exists(), "the lock is freed"
+        finally:
+            program.kill()
+
+
 def test_dir_in_args_quotes_the_folder_and_the_path_after_it_as_one_argument():
     """On Windows "C:\\a b"/project split in two (the folder and /project): the quotes must cover the whole path."""
     from metal_gpu_trace import recording, workloads

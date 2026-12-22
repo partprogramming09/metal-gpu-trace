@@ -5,11 +5,13 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## 0.43.2 — 2026-12-22
 
-(A fix for macOS recordings: a process list that fails once costs one memory sample, not the rest of the recording's memory, GPU activity and memory pressure samples. Proof: [docs/evidence/v0.43.2.md](docs/evidence/v0.43.2.md).)
+(Fixes for macOS recordings on a Mac whose process list, `ps`, fails for a moment: it costs one memory sample and not the rest of them, a second recording no longer takes the lock of the first, and the start is tried again. Proof: [docs/evidence/v0.43.2.md](docs/evidence/v0.43.2.md).)
 
 ### Fixed
 
 - 🐛 On macOS, a `ps` that fails once while recording costs one sample of resident memory. It ended the sampler, so `<run>.rss.csv`, `<run>.agx.csv` and `<run>.pressure.csv` stopped there, and `process_rss_mib`, `gpu_activity` and `system_memory_pressure` described only the first part of the recording. The same failure while looking for a launched program's process group ended the search, and the recording then left the program running. In a real recording of a small Metal program whose sixth memory reading failed, `rss.csv` has 13 of 14 samples and the other two files all 14; in 0.43.1 a recording with such a failure kept 13 of 24 in all three.
+- 🐛 On macOS, a `ps` that fails while a second recording checks the lock no longer makes it take the lock of the one that is running, which let two recordings run at once and spoil each other. The lock is taken over only when `ps` answers and does not list its owner; when it keeps failing, the second recording is refused (exit 3) as for a live owner.
+- 🐛 On macOS, a `ps` that fails as a recording starts, or while `perf_attach` looks for a program by name, is tried up to three times. One failure ended the recording with no message; three now end it with one that says so.
 
 ## 0.43.1 — 2026-12-22
 
