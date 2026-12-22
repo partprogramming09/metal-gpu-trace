@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, config, crash_reports, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
@@ -678,6 +678,9 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
         raise paths.ToolError(f"recording failed (exit {proc.returncode}): {reason}")
     summary = json.loads(new[-1].read_text(encoding="utf-8"))
+    crash = crash_block(summary)
+    if crash:
+        summary["crash"] = crash
     if not (summary.get("gpu") or {}).get("intervals"):
         run, keep = new[-1].stem, keep_trace or os.environ.get("KEEP_TRACE") == "1"
         hints = _validation_hints(summary.get("validation"))
@@ -687,6 +690,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         ended = (summary.get("process") or {}).get("termination-reason") or "unknown"
         kept = f"; {run}.trace is kept (KEEP_RUNS does not remove it; METAL_TRACE_MAX_DISK_MB, when set, prunes it at the next recording)" if keep and (config.OUT / f"{run}.trace").exists() else ""
         hint_text = f"; validation: {'; '.join(hints)}" if hints else ""
+        hint_text += crash_text(crash)
         raise paths.ToolError(f"the program did no GPU work: it ended ({ended}) after {summary.get('duration_s', 0):.1f} s "
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
                               f"the Wine build, the prefix and the program's own log){hint_text}")
@@ -694,6 +698,34 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
     return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load,
                   watch=watch)
+
+
+CRASH_WAIT_S = 10  # macOS writes a crash report about 5 s after the crash
+
+
+def crash_block(summary):
+    """The `crash` block of a macOS summary from the crash reports of its program and direct children, or None when the summary
+    does not say the program's pid and recording time, or there is no report folder."""
+    process = summary.get("process") if isinstance(summary.get("process"), dict) else {}
+    pid = process.get("pid")
+    start, duration = summary.get("started_unix_ms"), summary.get("duration_s")
+    if not (isinstance(pid, str) and pid.isascii() and pid.isdigit() and len(pid) <= 10
+            and isinstance(start, int) and isinstance(duration, (int, float)) and duration >= 0):
+        return None
+    # only the launched process's own crash is waited for; summarizing usually takes longer than macOS's ~5 s anyway
+    wait = CRASH_WAIT_S if crash_reports.crashed(process.get("termination-reason")) else 0
+    return crash_reports.find(config.CRASH_REPORTS, int(pid), start, start + int(duration * 1000), wait_s=wait,
+                              sleep=lambda s: None if cancelled() else time.sleep(s))
+
+
+def crash_text(crash):
+    """A clause naming the first crash of a `crash` block for an error message, or "" without one."""
+    if not crash or not crash.get("reports"):
+        return ""
+    first = crash["reports"][0]
+    where = f" in {first['image']}" + (f" ({first['symbol']})" if first.get("symbol") else "") if first.get("image") else ""
+    return (f"; {first.get('process', 'the program')} crashed at {first['at_s']} s: {first.get('exception', 'unknown')}"
+            f" ({first.get('signal', 'no signal')}){where}")
 
 
 def _validation_hints(validation, limit=5):

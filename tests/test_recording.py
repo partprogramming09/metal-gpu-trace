@@ -2549,3 +2549,28 @@ except subprocess.TimeoutExpired:
             raise AssertionError(bad)
         except paths.ToolError as error:
             assert "true or false" in str(error)
+
+
+def test_crash_block_reads_the_programs_reports(tmp_path):
+    """crash_block finds the program's crash report in config.CRASH_REPORTS from the summary's pid and recording
+    time, waits for a late report only when the program ended on a crash signal, and gives None when the summary lacks
+    a pid it can trust; crash_text names the first crash for an error message."""
+    import test_crash_reports as ips
+    from metal_gpu_trace import config, recording
+    saved = config.CRASH_REPORTS, recording.CRASH_WAIT_S
+    config.CRASH_REPORTS, recording.CRASH_WAIT_S = tmp_path, 0
+    try:
+        summary = {"process": {"name": "game", "pid": str(ips.PID), "termination-reason": "SIGSEGV"},
+                   "started_unix_ms": ips.START_MS, "duration_s": 30.0}
+        ips.write(tmp_path, "game.ips", ips.report())
+        block = recording.crash_block(summary)
+        assert block["count"] == 1 and block["reports"][0]["image"] == "libdxmt.dylib", block
+        assert recording.crash_text(block) == ("; game crashed at 3.0 s: EXC_BAD_ACCESS (SIGSEGV) in libdxmt.dylib"
+                                               " (dxmt::Present)"), recording.crash_text(block)
+        for bad in ({"pid": None}, {"pid": "12x"}, {"pid": "1" * 11}, {"pid": 4100}):
+            broken = summary | {"process": summary["process"] | bad}
+            assert recording.crash_block(broken) is None, bad
+        assert recording.crash_block(summary | {"started_unix_ms": None}) is None
+        assert recording.crash_text(None) == "" and recording.crash_text({"count": 0, "reports": []}) == ""
+    finally:
+        config.CRASH_REPORTS, recording.CRASH_WAIT_S = saved
