@@ -3,7 +3,9 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.1 — 2026-12-22
+
+(Fixes for macOS recordings: programs whose name holds `awk` or `zsh` are found, and disk reads land on the hitch they caused. Proof: [docs/evidence/v0.43.1.md](docs/evidence/v0.43.1.md).)
 
 ### Changed
 
