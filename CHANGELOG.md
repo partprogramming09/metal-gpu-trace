@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Changed
+
+- 🛠️ For contributors: the cleanup of `test_kill_program_and_watchdog` ends its own recording only. It ended every `perf_record.sh` of the clone, so a recording made meanwhile, or a test group running beside it, stopped with exit 143.
+
 ### Fixed
 
 - 🐛 On macOS, disk reads were matched to hitches on the sampler's clock, which starts seconds before the trace's, so `disk_read` could name a later pause that read nothing and miss the hitch that did read. `<run>.disk.csv` gains `unix_ms`, the wall clock of each reading, and the summary matches it from `started_unix_ms`. In a probe on an Apple silicon Mac that reads 2.3 GiB from disk at 5.1 s and only sleeps at 8.1 s and 10.1 s, the 618 ms pause at 8.1 s was named `disk_read` (1156 MiB/s) and the reading hitch `idle_wait`; read again from the same trace, the reading hitch is `disk_read` (771 MiB/s) and both pauses `idle_wait`, and a new recording agrees. A `disk.csv` from 0.43.0 or earlier is counted from `<run>.t0`. `process_disk_read_mib_s` does not change, and runs summarized before keep their causes.
