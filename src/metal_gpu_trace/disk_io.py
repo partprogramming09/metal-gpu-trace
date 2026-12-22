@@ -20,8 +20,9 @@ MIN_INTERVAL_S = 0.5
 MAX_FILLED_S = 60  # a longer gap is the clock being set, not missed readings
 # the recorder's own processes in `ps -axo pid=,command=` lines: their arguments hold the program's name too. A helper's
 # name counts only as the command itself, bare or from a bin folder (Blackhawk.exe holds "awk", a folder may be called
-# "ps games"), or where a shell runs the recorder. perf_record.sh has the same text for awk
-HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |metal_gpu_trace[/.](disk_io|window_state|perf_report)"
+# "ps games"), or where a shell runs the recorder. A client whose command names the tool and the program is not the
+# program either. perf_record.sh has the same text for awk
+HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](disk_io|window_state|perf_report)"
 _LIBPROC = None
 
 
