@@ -112,6 +112,8 @@ def main(argv=None):
         handle.flush()
         for _ in disk_io.ticks(seconds + 5, lambda: stop):
             pids = [fixed_pid] if fixed_pid is not None else disk_io.matching_pids(exe)
+            if pids is None:  # ps failed: no row, rather than a no_window nobody saw
+                continue
             found = snapshot(pids) if pids else {"on": [], "own": []}
             if found is not None:
                 state, share = classify(found, set(pids))

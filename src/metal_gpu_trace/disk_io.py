@@ -17,6 +17,7 @@ RUSAGE_INFO_V2 = 2
 RI_DISKIO_BYTESREAD_OFFSET = 144  # 16-byte uuid + 16 uint64 fields before ri_diskio_bytesread in rusage_info_v2
 _RUSAGE_BUF_SIZE = 512
 MIN_INTERVAL_S = 0.5
+MAX_FILLED_S = 60  # a longer gap is the clock being set, not missed readings
 _SKIP_CMD = re.compile(r"xctrace|awk|zsh|perf_record|ps -axo|disk_io|window_state")
 _LIBPROC = None
 
@@ -74,7 +75,8 @@ def on_trace_clock(samples, started_unix_ms, sampler_unix_ms):
     A row without unix_ms counts from `sampler_unix_ms`, when the sampler started (<run>.t0 is stamped right after); with
     neither, its place in the trace is unknown and it is left out. A reading less than MIN_INTERVAL_S after the last kept
     one is left out too (its bytes stay in the next total): after a late tick the next one runs at once, and a few MiB over
-    30 ms would pass for a burst."""
+    30 ms would pass for a burst. Seconds without a reading get their even share of what was read across them, so a hitch
+    there finds a rate."""
     if started_unix_ms is None:
         return []
     walls = [(unix_ms if unix_ms is not None else sampler_unix_ms + t * 1000 if sampler_unix_ms is not None else None, total)
@@ -83,16 +85,55 @@ def on_trace_clock(samples, started_unix_ms, sampler_unix_ms):
     for wall, total in walls:
         if wall is None or (kept and 0 <= wall - kept[-1][0] < MIN_INTERVAL_S * 1000):
             continue
+        if kept:
+            (wall0, total0), missing = kept[-1], round((wall - kept[-1][0]) / 1000)
+            if missing <= MAX_FILLED_S:
+                kept += [(wall0 + (wall - wall0) * i / missing, total0 + (total - total0) * i / missing) for i in range(1, missing)]
         kept.append((wall, total))
     return [((wall - started_unix_ms) / 1000, total) for wall, total in kept]
 
 
+class ReadTotal:
+    """The bytes a program's processes have read from disk, a total that never falls: a process that ended keeps its last
+    count. Summing only the live ones turned a failed reading into a drop to 0 and then a false burst of everything read
+    so far, and hid what the others read in the second a helper ended."""
+
+    def __init__(self):
+        self.total, self.known, self.last, self.unread = 0, False, {}, set()
+
+    def add(self, pids):
+        """Returns the total after reading `pids`, or None for a second that could not be read: ps failed (`pids` is None), a
+        process could not be read for the first time in a row (from the second on it counts as ended, as a zombie ps
+        still lists) or none has been read yet. A process first read after a failure adds nothing until its next reading:
+        when it read what it had is unknown."""
+        if pids is None:
+            return None
+        failed = False
+        for pid in pids:
+            count = read_bytes(pid)
+            if count is None:
+                failed = failed or pid not in self.unread
+                self.unread.add(pid)
+                continue
+            if pid in self.last:
+                self.total += count - self.last[pid] if count >= self.last[pid] else count  # lower: the pid was reused
+            elif pid not in self.unread:
+                self.total += count
+            self.last[pid], self.known = count, True
+            self.unread.discard(pid)
+        # a pid ps no longer lists may come back as another process
+        self.last = {pid: count for pid, count in self.last.items() if pid in pids}
+        self.unread &= set(pids)
+        return None if failed or (pids and not self.known) else self.total
+
+
 def matching_pids(exe):
-    """Returns PIDs whose command line contains `exe`, excluding the recorder and shell helpers."""
+    """Returns PIDs whose command line contains `exe`, excluding the recorder and shell helpers, or None when ps failed: the
+    program may well be running."""
     try:
         raw = subprocess.check_output(["ps", "-axo", "pid=,command="], text=True, errors="replace")
     except (OSError, subprocess.SubprocessError):
-        return []
+        return None
     pids = []
     for line in raw.splitlines():
         parts = line.strip().split(None, 1)
@@ -126,7 +167,7 @@ def main(argv=None):
         return 2
     out_csv, seconds, exe = args[0], int(args[1]), args[2]
     fixed_pid = int(args[3]) if len(args) >= 4 and args[3].isdigit() else None
-    stop = False
+    stop, reads = False, ReadTotal()
 
     def _on_term(_signum, _frame):
         nonlocal stop
@@ -138,12 +179,9 @@ def main(argv=None):
         handle.write("time_s,read_bytes,unix_ms\n")
         handle.flush()
         for t in ticks(seconds + 5, lambda: stop):
-            pids = [fixed_pid] if fixed_pid is not None else matching_pids(exe)
-            total = 0
-            for pid in pids:
-                val = read_bytes(pid)
-                if val is not None:
-                    total += val
+            total = reads.add([fixed_pid] if fixed_pid is not None else matching_pids(exe))
+            if total is None:  # no row: the next interval spans this second too, instead of a made-up 0
+                continue
             handle.write(f"{t},{total},{int(time.time() * 1000)}\n")
             handle.flush()
     return 0
