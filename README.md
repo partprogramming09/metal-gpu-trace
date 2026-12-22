@@ -134,6 +134,11 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
+Version 0.43.3 fixes how macOS recordings stop their program:
+
+- 🐛 **Only its own program.** A process list that fails as a recording ends or is cancelled can no longer make it stop another program. When it cannot tell, it stops nothing and says so (`program_left_running`). Proof: [stopping the right program](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.3.md#stopping-the-right-program)
+- 🐛 **No child left behind.** A child that ignores the request to end is also stopped when the program that started it has already ended. Proof: [stopping the right program](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.3.md#stopping-the-right-program)
+
 Version 0.43.2 fixes macOS recordings:
 
 - 🐛 **One failed reading, one lost sample.** When the system's process list fails once, the recording misses that second of resident memory only; memory, GPU activity and memory pressure stopped there for the rest of it. A launched program is also stopped at the end when that failure came as it started. Proof: [one failed reading](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#one-failed-reading)
