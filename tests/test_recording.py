@@ -553,7 +553,8 @@ def stop_all(program, *procs):
 def test_kill_program_and_watchdog(tmp_path):
     """kill_program ends a process group that ignores SIGTERM, and is harmless on one that is gone; perf_record.sh
     stops its recording, frees its lock and stops the program it launched (with its child), and no other process of
-    that name, when the server named in PERF_PARENT_PID dies."""
+    that name, when the server named in PERF_PARENT_PID dies. The test's own cleanup leaves another recording alone: it
+    used to end every perf_record.sh of the clone, such as one of a test group running beside it."""
     import time
     from metal_gpu_trace import recording
     from support import pids_named, wait_until
@@ -572,6 +573,7 @@ def test_kill_program_and_watchdog(tmp_path):
                PERF_MIN_FREE_GB="0",
                PATH=f"{stubs}:{os.environ['PATH']}")
     logfile = tmp_path / "script.log"  # a file, not a pipe: the stub's orphaned sleep would hold a pipe open
+    other = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)", str(PKG / "perf_record.sh")])
     script = subprocess.Popen(["zsh", str(PKG / "perf_record.sh"), "orphan", "30", "native", "-", str(tmp_path),
                                str(program), "fork"], env=env, stdout=open(logfile, "w"), stderr=subprocess.STDOUT,
                               start_new_session=True)
@@ -588,8 +590,15 @@ def test_kill_program_and_watchdog(tmp_path):
         script.wait(timeout=30)
         wait_until(lambda: pids_named(program.name) == [bystander.pid], timeout=15)
     finally:
+        try:
+            os.killpg(script.pid, signal.SIGKILL)  # it leads its own group, which its samplers share
+        except (ProcessLookupError, PermissionError):  # ended already (macOS answers EPERM for a zombie)
+            pass
         stop_all(program, script, bystander)
-        subprocess.run(["pkill", "-f", str(PKG / "perf_record.sh")], capture_output=True)
+        spared = other.poll() is None
+        other.kill()
+        other.wait()
+    assert spared, "the cleanup must end this test's recording only"
     assert not list(out.iterdir()), f"the lock and the partial files must go: {list(out.iterdir())} {logfile.read_text()[-400:]!r}"
 
 
