@@ -1,5 +1,5 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, background_load as loadgen, config, experiments, paths, preflight, project, recording, run_delete, screenshots, traces, winelog, workloads
+from metal_gpu_trace import analysis, background_load as loadgen, capture_passes, config, experiments, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
 
 
 OBJECT = {"type": "object"}
@@ -46,7 +46,7 @@ OUTPUTS = {
 }  # the other tools keep the open OBJECT schema
 # optional on every tool; worker.call applies it, so it is added to each inputSchema in tools/list, not to TOOLS
 FIELDS = {"type": "array", "items": {"type": "string"},
-          "description": "result paths to keep, dotted: common.frame_pacing"}
+          "description": "result paths to keep (common.frame_pacing)"}
 PAGED_TOOLS = ("perf_runs", "trace_query", "capture_records")  # the tools that return page()
 
 
@@ -144,7 +144,7 @@ RECORD_PROPS = {"label": NAME,
 SAME = {k: {**{t: v[t] for t in ("type", "enum", "items", "maxItems") if t in v}, "description": "as in perf_record"}
         for k, v in RECORD_PROPS.items() if k not in ("fingerprint_paths", "screenshots", "watch")}
 
-SKIP = "seconds to leave out at the start (shader compiles, loading), default 0; the summary is recomputed without them"
+SKIP = "seconds to leave out at the start (shader compiles, loading), default 0"
 COOLDOWN = {"type": "number", "description": "seconds to rest between recordings, 0-600, default 0; 60 on a laptop"}
 
 BRANCHES = {
@@ -300,16 +300,20 @@ BRANCHES = {
                      hints("Compare two captures")),
     "capture_records": (traces.tool_capture_records, schema({"capture": CAPTURE, **PAGE}, ["capture"]),
                         hints("Read a capture's records")),
-    "screenshots_check": (screenshots.tool_screenshots_check, schema(
+    "capture_passes": (capture_passes.tool_capture_passes, schema({
+        "capture": CAPTURE, "a": {**CAPTURE, "description": "the good .gputrace"},
+        "b": {**CAPTURE, "description": "the faulty .gputrace"}}), hints("Find the pass at fault")),
+    "screenshots_check": (window_watch.tool_screenshots_check, schema(
         {"path": {**S, "description": "a PNG or a folder of PNGs (in a readable folder)"},
-         "sequence": {"type": "boolean", "description": "true: the PNGs, in name order, are frames of one run; adds frozen and flicker"},
+         "process": {**S, "description": "a running program: its pid, or text of its command line"},
+         "seconds": {"type": "number", "description": "how long to watch, 1-600, default 20"},
+         "sequence": {"type": "boolean", "description": "true: the PNGs, in name order, are frames of one run"},
          "ignore_rects": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "maxItems": 8,
                           "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
          "reference": {**S, "description": "PNG or folder to compare by file name"},
          "save_diff": {"type": "boolean", "description": "save FLIP maps under METAL_TRACE_OUT"},
          "min_ssim": {"type": "number", "description": "0-1: a pair with an SSIM under it is changed"},
-         "grid_cells": {"type": "boolean", "description": "true: checks a 16x16 grid"}},
-        ["path"]),
+         "grid_cells": {"type": "boolean", "description": "true: checks a 16x16 grid"}}, []),
                           hints("Flag black, flat, frozen or flickering screenshots", destructive=False, idempotent=True)),
     "wine_log_census": (winelog.tool_wine_log_census, schema(
         {"path": {**S, "description": "a Wine debug log, or a folder of logs (in a readable folder), 50 at most"},
@@ -497,18 +501,20 @@ MERGED = {
         ),
     },
     "capture_read": {
-        "actions": {"summary": "capture_summary", "diff": "capture_diff", "records": "capture_records"},
+        "actions": {"summary": "capture_summary", "diff": "capture_diff", "records": "capture_records",
+                    "passes": "capture_passes"},
         "default": "summary",
         "hints": hints("Inspect or compare .gputrace captures"),
         "doc": (
             "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit "
-            "inside METAL_TRACE_OUT or METAL_TRACE_READ. Use it to see what happens inside one frame; to time many "
-            "frames record with perf_record and compare with perf_compare. action=summary (default): command buffers, "
-            "encoders, draws, debug groups and the 100 most frequent calls of capture, with calls_total. action=diff: "
-            "a against b, totals per Metal call (a, b, delta) and the 100 debug groups that changed most. "
-            "action=records: one page of raw command-stream records (offset, size, id, name), paged with offset "
-            "(default 0) and limit (default 100, max 500). Returns the summary, the diff or {total, offset, rows, "
-            "next_offset}."
+            "inside METAL_TRACE_OUT or METAL_TRACE_READ. To time many "
+            "frames use perf_record and perf_compare. action=summary (default): command buffers, "
+            "encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: "
+            "a against b, totals per Metal call and the 100 debug groups that changed most. "
+            "action=passes (macOS 27): the render pass and draw where a black or magenta area first appears in "
+            "capture, or where good a and faulty b first differ. action=records: raw command-stream records, paged "
+            "with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff, the suspects "
+            "or {total, offset, rows, next_offset}."
         ),
     },
 }
@@ -561,7 +567,7 @@ TOOLS = {
 }
 
 # branches added after the tools merged: reachable only as an action, never as an old name of their own
-ACTION_ONLY = {"perf_incidents", "perf_soak"}
+ACTION_ONLY = {"perf_incidents", "perf_soak", "capture_passes"}
 
 # old tool name -> (public tool name, action) for the 20 old names not in TOOLS
 DEPRECATED = {

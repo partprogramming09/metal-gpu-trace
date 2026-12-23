@@ -161,6 +161,14 @@ def test_bad_pngs_are_refused_with_the_file_name_and_never_a_folder(tmp_path):
             (tmp_path / name).unlink()
 
 
+def test_a_grey_png_is_read_as_rgb():
+    """A one-channel texture (a mask, ambient occlusion) is written as a grey PNG."""
+    data = png(12, 6, lambda x, y: (x * 20, 0), channels=1, color=0, kinds=(0, 1, 2, 3, 4))
+    width, height, channels, rows = screenshots.decode(data)
+    assert (width, height, channels, len(rows[0])) == (12, 6, 3, 36)
+    assert all(tuple(row[9:12]) == (60, 60, 60) for row in rows)
+
+
 def test_a_decompression_bomb_and_a_huge_picture_are_refused_before_they_are_expanded(tmp_path):
     huge = png(8, 8, lambda x, y: (0, 0, 0))
     header = struct.pack(">IIBBBBB", 30000, 30000, 8, 2, 0, 0, 0)

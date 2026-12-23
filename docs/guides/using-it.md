@@ -79,6 +79,25 @@ Each budget holds `min`, `max` or both, for `fps`, `fps_1pct_low`, `gpu_ms_mean`
 
 `metal-gpu-trace import-bench FILE.json...` reads the result file a `bench.ps1` run leaves for a Windows run and saves it in the runs folder as a recording, so `perf_runs`, `perf_compare` and `perf_history` list it. Only the frame-time jitter is the same measurement in both tools; FPS, the 1 % low and the hitches use other formulas under the same names, so they stay empty and the imported values keep their own names under `vegaflow_bench`. Because of that, `gate` says a metric cannot be measured on an imported run instead of judging it. Importing the same file again prints `same`.
 
+### Catching a drawing fault as it happens
+
+`metal-gpu-trace watch-window PROGRAM [--seconds N]` watches the window of a program that is already running (macOS). `PROGRAM` is its pid or text of its command line, such as `Game.exe`; `N` is 20 by default and 600 at most. It prints a line on stderr the moment a fault begins and the whole result on stdout at the end. Exit code 0: nothing seen; 1: something seen; 2: it could not watch.
+
+| It names | What it means |
+|---|---|
+| `black`, `uniform` | the whole window is black, or one flat colour |
+| `magenta` | an area has the colour engines use for a missing texture; `cells` says where, `[column, row]` of a 16x16 grid |
+| `flicker`, `local_flicker` | one picture, or one area of it, differs from the one before and the one after, which agree |
+
+`still` lists stretches of 5 s or more without any change: a menu, or a hang. Only pictures with a fault are saved, 20 at most, in `live/` of the runs folder; delete them when you are done. They show whatever the window showed.
+
+- It takes two pictures a second: a flicker that lasts one frame is seen only if a picture falls on it.
+- Loading screens, fades, cuts and blinking interface look the same as faults: look at the saved picture. From an agent, `ignore_rects` leaves an area out.
+- The first time, macOS asks to allow Screen Recording for the terminal or the app that runs the server. The window may be covered by others, but not minimized or on another Space.
+- It can run beside a recording, but its own work (about 0.2 s of one core per picture) then happens on the same Mac: do not compare that recording with one made without it. Through an agent it waits for the recording to end, because the server runs one such call at a time.
+
+Next, capture the bad frame as a `.gputrace` and ask for `capture_read action=passes`: it names [the pass and the draw where the fault appears](./reading-traces/capture-tools.md#capture_passes).
+
 ## 4. When a recording fails
 
 Most failures are a refusal **before** anything starts, and the message says what to do. Nothing was recorded, so there is nothing to clean up.

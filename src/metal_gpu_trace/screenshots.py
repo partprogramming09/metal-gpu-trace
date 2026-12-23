@@ -35,8 +35,8 @@ MAX_LISTED = 8
 
 
 def decode(data, name="image"):
-    """Returns (width, height, channels, rows) of an 8-bit, non-interlaced RGB or RGBA PNG, `rows` being one bytearray
-    per row. Refuses, naming `name`, a file that is not such a PNG, is cut short, fails its checksums, declares more
+    """Returns (width, height, channels, rows) of an 8-bit, non-interlaced RGB, RGBA or grey PNG, `rows` being one bytearray
+    per row; grey comes back as RGB. Refuses, naming `name`, a file that is not such a PNG, is cut short, fails its checksums, declares more
     than MAX_PIXELS or holds more pixel data than its header says."""
     bad = lambda why: paths.ToolError(f"{name}: {why}")
     if not data.startswith(SIGNATURE):
@@ -66,12 +66,12 @@ def decode(data, name="image"):
     if header is None or not idat:
         raise bad("the PNG has no header or no image data")
     width, height, depth, color, _, _, interlace = header
-    if depth != 8 or interlace or color not in (2, 6):
+    if depth != 8 or interlace or color not in (0, 2, 6):
         raise bad(f"unsupported PNG (bit depth {depth}, colour type {color}, interlace {interlace}); "
-                  "only 8-bit RGB or RGBA without interlacing")
+                  "only 8-bit RGB, RGBA or grey without interlacing")
     if not width or not height or width * height > MAX_PIXELS:
         raise bad(f"the PNG declares {width} x {height} pixels; at most {MAX_PIXELS} are read")
-    channels = 3 if color == 2 else 4
+    channels = {0: 1, 2: 3, 6: 4}[color]
     stride = width * channels
     expected = height * (stride + 1)
     inflater = zlib.decompressobj()
@@ -90,6 +90,8 @@ def decode(data, name="image"):
         unfilter(kind, line, prev, channels)
         rows.append(line)
         prev = line
+    if channels == 1:
+        channels, rows = 3, [bytearray(v for v in row for _ in range(3)) for row in rows]
     return width, height, channels, rows
 
 

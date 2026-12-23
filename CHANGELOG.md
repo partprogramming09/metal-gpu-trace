@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ Drawing faults are named while they are on screen (macOS). `metal-gpu-trace watch-window PROGRAM` takes a picture of a running program's window twice a second and prints a line when it goes black, shows one flat colour or the magenta of a missing texture, or flickers, whole or in one area; only the pictures with a fault are saved, under `live/` in the runs folder. It starts and stops nothing and takes no recording lock, so it can run beside a recording. From an agent: `screenshots_check` with `process` and `seconds` instead of `path`.
+- ✨ `capture_read action=passes` names the render pass and the draw where a fault appears in a `.gputrace`: the first one with the black or magenta area of the last picture, or, given a good capture `a` and a faulty one `b`, the first that differs. It needs `gpudebug`, part of macOS 27.
+
+### Changed
+
+- 🛠️ `screenshots_check` also reads grey 8-bit PNGs.
+- 🛠️ `tools/list` stays within its 40 900 characters: some descriptions of `screenshots_check`, `capture_read`, `skip_s` and `fields` are shorter.
+
 ## 0.43.3 — 2026-12-22
 
 (A fix for macOS recordings: when the process list, `ps`, fails as a recording ends, no other program can be stopped by mistake, and the recording says when its own may still be running. Proof: [docs/evidence/v0.43.3.md](docs/evidence/v0.43.3.md).)

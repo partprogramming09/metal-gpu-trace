@@ -34,7 +34,8 @@ Details for people who change the code: [How it works](https://github.com/partpr
 |---|---|---|
 | Recording engine | Instruments' Metal System Trace through `xctrace` (needs Xcode) | [PresentMon](#windows); without it, DWM composition intervals (`gpu.source` is `dwm-composition`: whole desktop, no GPU time) |
 | Programs | Native Metal apps, and Windows programs under Wine (DXMT, MoltenVK and other translation layers) | Native Windows programs only, no Wine |
-| `.gputrace` captures | Read without Xcode (`capture_read` with `action=summary`, `diff`, `records`) | Not tested: a `.gputrace` is a Metal capture made on a Mac |
+| `.gputrace` captures | Read without Xcode (`capture_read` with `action=summary`, `diff`, `records`); `passes` names the pass and draw where a fault appears (macOS 27) | Not tested: a `.gputrace` is a Metal capture made on a Mac |
+| Drawing faults, live | `watch-window` names a black, magenta or flickering window as it happens | Not available |
 | [CI gate](#ci-gate) | `check` and `gate` on a self-hosted macOS runner | `check` and `gate` read saved runs, and their command-line tests run on Windows CI; no example job |
 
 ## Start in 4 steps
@@ -284,7 +285,7 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 | --- | --- |
 | Record | `perf_record` (`action=launch` default, or `attach` to a running program), `perf_baseline` (`action=save` default, `record` several equal runs as a reference, or `delete` one), `perf_experiment` (`action=sweep`, `ab`, or `cold_warm`) |
 | Judge and compare | `perf_runs` (`action=list` default, or `history` across a prefix), `perf_compare` (`action=pair` default, or `matrix` for 3–8 runs), `perf_check` (`action=baseline` default, or `budgets` against explicit limits), `perf_diagnose` (`action=encoders` default, `memory` for Metal allocations by type, `incidents` for the worst hitches one by one, or `soak` for memory growth and slowdown over a long run), `perf_runs_delete` (removes recordings you no longer need; `dry_run` is true by default, and runs a reference lists are refused) |
-| Dig deeper | `perf_export_trace` (frames for Perfetto or Chrome), `trace_query` (`action=query` default, `tables`, or `count` on a kept `.trace`), `capture_read` (`action=summary` default, `diff`, or `records` on `.gputrace` captures), `screenshots_check` (black, flat, frozen or flickering PNG screenshots; `grid_cells` adds magenta, local flicker and spreading black), `wine_log_census` (what a Wine debug log says is missing or wrong) |
+| Dig deeper | `perf_export_trace` (frames for Perfetto or Chrome), `trace_query` (`action=query` default, `tables`, or `count` on a kept `.trace`), `capture_read` (`action=summary` default, `diff`, `records`, or `passes` for the pass and draw where a fault appears, on `.gputrace` captures), `screenshots_check` (black, flat, frozen or flickering PNG screenshots; `grid_cells` adds magenta, local flicker and spreading black; `process` watches a running window instead), `wine_log_census` (what a Wine debug log says is missing or wrong) |
 | Setup and test programs | `perf_setup` (`action=doctor` default, `project`, `gpu_family`, or `workloads`), `perf_install` (`action=workload` checked by SHA-256, or `presentmon` on Windows; Claude Code asks first) |
 
 The test programs, their arguments (`workload`, `api`, `dim`, `size`, `example`) and the Mac levers are in [Test programs](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/test-programs.md). Reading numbers across runs: [Reading and comparing](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/summarizing/reading-and-comparing.md).

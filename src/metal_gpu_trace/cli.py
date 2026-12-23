@@ -1,11 +1,12 @@
 """The short command line in front of the MCP server: `metal-gpu-trace [COMMAND]`.
 
 With no command it serves MCP on stdin and stdout, which is what MCP clients start; the read-only commands here
-(`doctor`, `runs`, `compare`, `gate`) reuse the functions the tools use, so a shell answer and an MCP answer never differ."""
+(`doctor`, `runs`, `compare`, `gate`, `watch-window`) reuse the functions the tools use, so a shell answer and an MCP
+answer never differ."""
 import json
 import sys
 
-from metal_gpu_trace import analysis, budgets, http_transport, paths, preflight, project, stdio
+from metal_gpu_trace import analysis, budgets, http_transport, paths, preflight, project, stdio, window_watch
 
 
 USAGE = """usage: metal-gpu-trace [COMMAND]
@@ -22,11 +23,15 @@ Commands:
   doctor                  say what a recording needs that is missing here
   runs [--limit N]        list the recordings, newest first
   compare A B             compare two recordings, A the reference and B after the change (--markdown for a table)
+  watch-window PROGRAM [--seconds N]
+                          say when a running program's window goes black, magenta or flickers, as it happens (macOS);
+                          PROGRAM is its pid or text of its command line; exits 0, 1 or 2
   import-bench FILE...    read bench.ps1 results as recordings (only the jitter compares)
   --version               print the version
   --help, -h              print this help
 """
 GATE_USAGE = "usage: metal-gpu-trace gate RUN [--budgets FILE]"
+WATCH_USAGE = "usage: metal-gpu-trace watch-window PROGRAM [--seconds N]"
 
 
 def _usage_error(message):
@@ -202,6 +207,37 @@ def import_bench(args):
     return bench_import.main(args)
 
 
+def watch_window(args):
+    """Runs `watch-window PROGRAM [--seconds N]`: one JSON line on standard error as each finding begins, the whole
+    result on standard output at the end. Exits 0 without findings, 1 with some, 2 when it could not watch. It takes no
+    recording lock, so it can run beside a recording."""
+    rest, seconds = list(args), window_watch.SECONDS
+    if "--seconds" in rest:
+        index = rest.index("--seconds")
+        try:
+            seconds = float(rest[index + 1])
+        except (IndexError, ValueError):
+            return _usage_error(WATCH_USAGE)
+        del rest[index:index + 2]
+    if len(rest) != 1 or rest[0].startswith("--"):
+        return _usage_error(WATCH_USAGE)
+
+    def say(line):
+        print(line, file=sys.stderr, flush=True)
+    project.apply()
+    try:
+        project.check()
+        result = window_watch.watch(rest[0], seconds, tell=lambda finding: say(json.dumps(finding)),
+                                    started=lambda pid, w, h: say(f"watching pid {pid}, a window of {w:g}x{h:g}"))
+    except (paths.ToolError, OSError) as error:
+        print(f"metal-gpu-trace: {error}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        return 130
+    print(json.dumps(result))
+    return 0 if result["ok"] else 1
+
+
 def _http(args):
     """Serves Streamable HTTP on 127.0.0.1 (`--http [--port N]`) and returns `serve_http`'s exit code."""
     if not args:
@@ -225,7 +261,8 @@ def main(args, version):
         print(USAGE, end="")
         return 0
     command, rest = (args[0], args[1:]) if args else (None, [])
-    if command in ("check", "doctor", "runs", "compare", "gate", "import-bench") and rest[:1] in (["--help"], ["-h"]):
+    commands = ("check", "doctor", "runs", "compare", "gate", "import-bench", "watch-window")
+    if command in commands and rest[:1] in (["--help"], ["-h"]):
         print(USAGE, end="")
         return 0
     if command == "init":  # before project.apply(): it only edits client config files
@@ -250,6 +287,8 @@ def main(args, version):
         return runs(rest)
     if command == "compare":
         return compare(rest)
+    if command == "watch-window":
+        return watch_window(rest)
     if command == "import-bench":
         return import_bench(rest)
     return _usage_error(f"unknown command {command!r}")
