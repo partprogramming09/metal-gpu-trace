@@ -135,6 +135,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
+Version 0.43.4 names drawing faults on macOS:
+
+- ✨ **Faults named as they happen.** `metal-gpu-trace watch-window PROGRAM` looks at a running program's window twice a second and says when it goes black, magenta or flickers, with the picture saved. Deformed or missing objects are not detected: it keeps up to four pictures for you to look at. Proof: [watching a window](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#watching-a-window)
+- ✨ **Hung or just still.** The same watch tells a program that stopped drawing (`stopped_drawing`) from a menu that stands still, and says how its window was. Proof: [a stopped program or a still menu](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#a-stopped-program-or-a-still-menu)
+- ✨ **The pass at fault.** `capture_read` with `action=passes` names the render pass and the draw where a fault appears in a `.gputrace`, alone or against a good capture (macOS 27). Proof: [the pass at fault](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#the-pass-at-fault)
+
 Version 0.43.3 fixes how macOS recordings stop their program:
 
 - 🐛 **Only its own program.** A process list that fails as a recording ends or is cancelled can no longer make it stop another program. When it cannot tell, it stops nothing and says so (`program_left_running`). Proof: [stopping the right program](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.3.md#stopping-the-right-program)
