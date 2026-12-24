@@ -83,7 +83,7 @@ same draws. Limits:
 - One capture alone cannot tell a fault from a place that is black on purpose; a good capture beside it can.
 - A pass whose picture cannot be decoded is skipped and says why in `unread`.
 - Only the first colour attachment is read, so a fault in depth, or in a second attachment, shows in the pass that uses it.
-- The last 200 passes are read, the draws of one pass (the last 64 with one capture), and 240 s at most.
+- At most 200 passes are read: the last ones or, with `a` and `b`, those that reach the place where their lists part; `first_passes_left_out` and `last_passes_left_out` count the rest. Of one pass, its draws (the last 64 with one capture). 240 s at most: when they run out while looking for the draw, the pass is still named and `first_draw` holds `why`.
 
 ## What the reader cannot tell you
 

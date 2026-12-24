@@ -35,7 +35,7 @@ Details for people who change the code: [How it works](https://github.com/partpr
 | Recording engine | Instruments' Metal System Trace through `xctrace` (needs Xcode) | [PresentMon](#windows); without it, DWM composition intervals (`gpu.source` is `dwm-composition`: whole desktop, no GPU time) |
 | Programs | Native Metal apps, and Windows programs under Wine (DXMT, MoltenVK and other translation layers) | Native Windows programs only, no Wine |
 | `.gputrace` captures | Read without Xcode (`capture_read` with `action=summary`, `diff`, `records`); `passes` names the pass and draw where a fault appears (macOS 27) | Not tested: a `.gputrace` is a Metal capture made on a Mac |
-| Drawing faults, live | `watch-window` names a black, magenta or flickering window as it happens | Not available |
+| Drawing faults, live | `watch-window` names a black, magenta or flickering window, or a program that stopped drawing, as it happens | Not available |
 | [CI gate](#ci-gate) | `check` and `gate` on a self-hosted macOS runner | `check` and `gate` read saved runs, and their command-line tests run on Windows CI; no example job |
 
 ## Start in 4 steps

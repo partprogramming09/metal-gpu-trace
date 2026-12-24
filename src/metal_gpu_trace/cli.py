@@ -24,7 +24,7 @@ Commands:
   runs [--limit N]        list the recordings, newest first
   compare A B             compare two recordings, A the reference and B after the change (--markdown for a table)
   watch-window PROGRAM [--seconds N]
-                          say when a running program's window goes black, magenta or flickers, as it happens (macOS);
+                          say when a running program goes black, magenta, flickers or stops drawing, as it happens (macOS);
                           PROGRAM is its pid or text of its command line; exits 0, 1 or 2
   import-bench FILE...    read bench.ps1 results as recordings (only the jitter compares)
   --version               print the version

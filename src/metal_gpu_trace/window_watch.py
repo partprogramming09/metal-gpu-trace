@@ -1,5 +1,6 @@
 """Watching the window of a running program (macOS): a picture of it every fraction of a second, judged as it is taken,
-so a drawing fault is named while it is on screen. Only the pictures of a finding are kept."""
+so a drawing fault is named while it is on screen, and so is a program that stops drawing. The pictures of a finding
+are kept, and a few of the whole watch for the faults no rule here can see."""
 import json
 import math
 import os
@@ -10,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from metal_gpu_trace import config, disk_io, paths, recording, screenshots, window_state
+from metal_gpu_trace import config, disk_io, paths, perf_report_host, preflight, recording, screenshots, window_state
 
 EVERY_S = 0.5
 MIN_EVERY_S, MAX_EVERY_S = 0.25, 10  # taking, shrinking and reading one picture costs about 0.2 s
@@ -23,6 +24,10 @@ SIDES = ((0, 0, EDGE, 1), (1 - EDGE, 0, 1, 1), (0, 1 - EDGE, 1, 1))
 STILL_S = 5  # an unchanged picture this long is noted, not a finding: a menu looks the same as a hang
 MAX_FINDINGS = 50
 MAX_KEPT = 20
+STEADY_S = 5  # a program with new GPU work at every reading for this long was drawing by itself, not on demand
+STOPPED_S = 5  # and stopped when it then gives none for this long
+SAMPLES = 4  # pictures kept of every watch, faults or not
+SAMPLE_SIDE = 1280
 LOST = 3  # tries in a row without a picture before the window counts as gone
 # lists the ordinary windows on screen of the given pids; needs no permission
 JXA = """
@@ -36,6 +41,16 @@ function run(argv) {
 """
 NO_PICTURE = ("the window could not be pictured: allow Screen Recording for the app that runs this (System Settings, "
               "Privacy & Security), then start it again")
+NOT_JUDGED = ("deformed, missing or misplaced objects and wrong colours are not detected: look at the pictures in samples, "
+              "best beside those of a good run")
+STATES = {
+    "not_running": "the program is not running",
+    "screen_locked": "the screen is locked",
+    "no_window": "the program is running but has no window",
+    "offscreen": "its window is hidden, minimized or on another Space",
+}
+STOPPED_HINT = ("stopped_drawing: the program gave the GPU no work; window_state says how its window was then. A loading "
+                "screen or a program that draws only when something changes does the same: compare to_s and the picture")
 HINT = ("loading, fades, cuts and blinking interface look the same as faults: look at the saved pictures, and leave "
         "blinking areas out with ignore_rects")
 
@@ -81,6 +96,10 @@ class Judge:
         self.last = [*self.last, (seconds, pixels, cells, set(now))][-3:]
         if len(self.last) == 3 and (flicker := self._flicker()):
             new.append(self._add(flicker[0], self.last[1][0], flicker[1]))
+        return self.add(new)
+
+    def add(self, new):
+        """Keeps the findings of `new` that fit in MAX_FINDINGS, counts the rest and returns those kept."""
         kept = new[:MAX_FINDINGS - len(self.findings)]
         self.findings += kept
         self.dropped += len(new) - len(kept)
@@ -118,6 +137,58 @@ class Judge:
             self.still[-1][1] = seconds
         elif len(self.still) < MAX_FINDINGS:
             self.still.append([self.since, seconds])
+
+
+class Pulse:
+    """Tells a program that stopped drawing from a still picture: a menu that stands still keeps giving the GPU work."""
+
+    def __init__(self, pid=None, pids=()):
+        self.pid, self.pids, self.own = pid, set(pids), False
+        self._forget()
+
+    def _forget(self):
+        self.last = self.at = self.steady_from = None  # the last time stamp, when it was read, since when at every reading
+        self.paused = True
+        self.finding = None
+
+    def read(self):
+        """Returns last_gpu_work of the window's own `pid` or, until it has any, of all of `pids`: a helper may draw for
+        the program, but a launcher that matches the same text must not hide that the program stopped."""
+        own = perf_report_host.last_gpu_work({self.pid})
+        if own is not None and not self.own:
+            self.own = True
+            self._forget()
+        return own if self.own else perf_report_host.last_gpu_work(self.pids)
+
+    def feed(self, seconds, stamp):
+        """Takes what read() answers (None: unknown); returns the finding when one begins."""
+        if stamp is None:
+            return None
+        if self.last is None:
+            self.last = stamp
+            return None
+        if stamp > self.last:  # it falls when the program lets its newest queue go, which is no work
+            if self.paused:
+                self.steady_from = seconds
+            self.last, self.at, self.finding, self.paused = stamp, seconds, None, False
+            return None
+        self.paused = True
+        if self.finding:
+            self.finding["to_s"] = seconds
+        elif self.at is not None and seconds - self.at >= STOPPED_S and self.at - self.steady_from >= STEADY_S:
+            self.finding = {"problem": "stopped_drawing", "from_s": self.at, "to_s": seconds}
+            return self.finding
+        return None
+
+
+def state_of(pids):
+    """Returns how the program and its window are now: a key of STATES, `covered`, `onscreen`, or None when unknown."""
+    if not any(map(preflight.process_alive, pids)):
+        return "not_running"
+    if perf_report_host.screen_locked():
+        return "screen_locked"
+    found = window_state.snapshot(pids)
+    return window_state.classify(found, set(pids))[0] if found else None
 
 
 def window_of(pids):
@@ -178,13 +249,35 @@ def check(program, seconds, every_s):
             raise paths.ToolError(f"{name} is a number from {low} to {high}")
 
 
+def _ready(folder):
+    """Makes `folder`, unless it would be written through a link."""
+    if os.path.islink(folder.parent):
+        raise paths.ToolError(f"METAL_TRACE_OUT/{folder.parent.name} is a link; remove it to save pictures")
+    folder.mkdir(parents=True, exist_ok=True)
+
+
+def _sample(picture, seconds, folder):
+    """Saves `picture` in `folder`, shrunk when it is longer than SAMPLE_SIDE, and returns its name under the runs
+    folder, None when sips fails."""
+    _ready(folder)
+    target = folder / f"{seconds:07.2f}-sample.png"
+    head = picture.read_bytes()[16:24]
+    if max(int.from_bytes(head[:4], "big"), int.from_bytes(head[4:], "big")) <= SAMPLE_SIDE:  # sips would enlarge it
+        shutil.copyfile(picture, target)
+        return f"{folder.parent.name}/{folder.name}/{target.name}"
+    try:
+        subprocess.run(["sips", "-Z", str(SAMPLE_SIDE), str(picture), "--out", str(target)], capture_output=True,
+                       timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return f"{folder.parent.name}/{folder.name}/{target.name}" if target.is_file() else None
+
+
 def _keep(finding, picture, folder, kept):
     """Copies the picture of `finding` into `folder` and names it in the finding, up to MAX_KEPT."""
     if len(kept) >= MAX_KEPT:
         return
-    if os.path.islink(folder.parent):
-        raise paths.ToolError(f"METAL_TRACE_OUT/{folder.parent.name} is a link; remove it to save pictures")
-    folder.mkdir(parents=True, exist_ok=True)
+    _ready(folder)
     name = f"{finding['from_s']:07.2f}-{finding['problem']}.png"
     shutil.copyfile(picture, folder / name)
     kept.append(name)
@@ -194,20 +287,22 @@ def _keep(finding, picture, folder, kept):
 def watch(program, seconds=SECONDS, every_s=EVERY_S, ignore_rects=None, tell=lambda finding: None,
           started=lambda pid, width, height: None):
     """Watches the largest window of `program` for `seconds`, calling tell(finding) as each finding begins, and returns
-    {"pid", "pictures", "ok", "findings", "still", "ended"}. It neither starts nor stops the program. `ended` is "time",
-    "window_gone" or "cancelled"."""
+    {"pid", "pictures", "ok", "findings", "still", "ended", "samples", "not_judged", "gpu_idle_s"}. It neither starts nor
+    stops the program. `ended` is "time", "window_gone" (with `window_state`, why) or "cancelled"; `gpu_idle_s` is how
+    long ago the program last gave the GPU work, None when unknown."""
     check(program, seconds, every_s)
     rects = screenshots.check_rects(ignore_rects)
     pids = pids_of(program)
     window = window_of(pids) if pids else None
     if window is None:
-        raise paths.ToolError("no window on screen for that program (not running, hidden, minimized or on another "
-                              "Space)")
+        why = STATES.get(state_of(pids), "it may be hidden, minimized or on another Space")
+        raise paths.ToolError(f"no window on screen for that program: {why}")
     pid, (width, height) = window[3], window[1:3]
     started(pid, width, height)
-    judge, size, why = Judge(), None, NO_PICTURE
+    judge, pulse, size, why = Judge(), Pulse(pid, pids), None, NO_PICTURE
     folder = config.OUT / "live" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
-    shots, kept, taken, pictures, lost, ended = [], [], 0, 0, 0, "time"
+    shots, kept, samples, taken, pictures, lost, ended = [], [], [], 0, 0, 0, "time"
+    seen_at = sampled_at = None
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="mtm-live-") as temporary:
         while (now := time.monotonic() - start) < seconds:
@@ -225,9 +320,13 @@ def watch(program, seconds=SECONDS, every_s=EVERY_S, ignore_rects=None, tell=lam
             if picture:
                 lost, pictures = 0, pictures + 1
                 if size != (size := shot.read_bytes()[16:24]):  # the size of the PNG before it was shrunk
-                    window = window_of(pids) or window
+                    window = window_of([pid]) or window
                     judge.leave_out([*rects, (0, 0, 1, min(TITLE_BAR / window[2], 0.5)), *SIDES])
                 shots.append(shot)
+                seen_at = now
+                if len(samples) < SAMPLES - 1 and now >= len(samples) * seconds / (SAMPLES - 1):
+                    samples.append(_sample(shot, now, folder))
+                    sampled_at = now
                 for finding in judge.feed(round(now, 2), picture):
                     late = finding["problem"].endswith("flicker")  # known once the next picture is in
                     _keep(finding, shots[-2] if late else shot, folder, kept)
@@ -237,20 +336,33 @@ def watch(program, seconds=SECONDS, every_s=EVERY_S, ignore_rects=None, tell=lam
             else:
                 shot.unlink(missing_ok=True)
                 lost += 1
-                window = window_of(pids) or window  # a program may make its window again
+                window = window_of([pid]) or window  # a program may make its window again
                 if lost >= LOST:
                     ended = "window_gone"
                     break
+            if (finding := pulse.feed(round(now, 2), pulse.read())) and judge.add([finding]):
+                finding["window_state"] = state_of([pid])
+                if picture:
+                    _keep(finding, shot, folder, kept)
+                tell(finding)
             recording.progress(min(now, seconds), seconds, f"{len(judge.findings)} findings")
             time.sleep(max(0.0, start + now + every_s - time.monotonic()))
+        if seen_at != sampled_at:  # the last picture, whatever ended the watch
+            samples.append(_sample(shots[-1], seen_at, folder))
     if not pictures and ended != "cancelled":  # never "ok" without having looked
         raise paths.ToolError(why)
     result = {"pid": pid, "pictures": pictures, "every_s": round((time.monotonic() - start) / max(pictures, 1), 2),
-              "ok": not judge.findings, "findings": judge.findings, "still": judge.still, "ended": ended}
+              "ok": not judge.findings, "findings": judge.findings, "still": judge.still, "ended": ended,
+              "samples": [name for name in samples if name], "not_judged": NOT_JUDGED,
+              "gpu_idle_s": None if (stamp := pulse.read()) is None
+              else round(max(0.0, time.monotonic() - stamp), 1)}
+    if ended == "window_gone":
+        result["window_state"] = state_of([pid])
     if judge.dropped:
         result["findings_left_out"] = judge.dropped
     if judge.findings:
-        result["hint"] = HINT
+        stopped = [f["problem"] == "stopped_drawing" for f in judge.findings]
+        result["hint"] = ". ".join([HINT] * (not all(stopped)) + [STOPPED_HINT] * any(stopped))
     return result
 
 
@@ -260,9 +372,9 @@ def tool_screenshots_check(path=None, sequence=False, ignore_rects=None, referen
     `grid_cells` adds hints with their `cells` [column, row]: magenta (missing texture), local_flicker, black_spread.
     `reference` (PNG or folder, paired by name) adds per pair `ssim_sampled`, `worst_ssim`/`worst_rect` (most changed
     block) and `flip_mean` ([visual] extra). Reads 100 PNGs at most in METAL_TRACE_OUT or METAL_TRACE_READ.
-    `process` instead of path watches its window live (macOS), two pictures a second, and saves those with a fault
-    (from_s, to_s). The pass at fault: capture_read action=passes; timing: perf_diagnose; Wine draws nothing:
-    wine_log_census. Returns {"frames", "ok", "findings"}, + "pairs", "flip", "unmatched"."""
+    `process` instead of path watches its window (macOS): also stopped_drawing; saves faulty pictures and 4 samples:
+    look, deformed shapes are not detected. The pass at fault: capture_read action=passes; timing:
+    perf_diagnose; Wine draws nothing: wine_log_census. Returns {"frames", "ok", "findings"}, + "pairs", "flip", "unmatched"."""
     if process is None:
         if seconds is not None:
             raise paths.ToolError("seconds goes with process")

@@ -199,6 +199,27 @@ def draw_that_differs(good, bad, a, b, folder, end):
     return found
 
 
+def searched(search, *args):
+    """Returns the draw `search` finds, or {"why"} when it fails or runs out of time: the pass is known by then and must
+    not be lost. A cancelled call still ends."""
+    try:
+        return search(*args)
+    except paths.ToolError as error:
+        if recording.cancelled():
+            raise
+        return {"why": f"the draw was not found: {error}"}
+
+
+def span(first, second):
+    """Returns (start, stop) of the at most MAX_PASSES passes to compare of two lists, the same ones in both to stay in
+    step: they end at the last pass or, when the labels part or a list ends before that, reach the place where it does."""
+    longest = max(len(first), len(second))
+    parts = next((i for i, (x, y) in enumerate(zip(first, second)) if quoted(x[1]) != quoted(y[1])),
+                 min(len(first), len(second)))
+    start = max(0, min(parts + 1, longest) - MAX_PASSES)
+    return start, min(start + MAX_PASSES, longest)
+
+
 def faulty(picture):
     """Returns {"black": cells, "magenta": cells} of a picture's grid, as sets."""
     cells = screenshots.grid(picture, [])
@@ -296,17 +317,23 @@ def tool_capture_passes(capture=None, a=None, b=None):
         if pair:
             with Session(files[0]) as good, Session(files[1]) as bad:
                 first, second = listed(good, end), listed(bad, end)
-                skipped = max(0, len(first) - MAX_PASSES, len(second) - MAX_PASSES)  # the same ones, to stay in step
-                first, second = first[skipped:], second[skipped:]
+                skipped, stop = span(first, second)
+                later = max(len(first), len(second)) - stop
+                both_go_on = min(len(first), len(second)) > stop
+                first, second = first[skipped:stop], second[skipped:stop]
                 total = len(first) + len(second)
                 ours = read(good, first, folder, end, 0, total)
                 theirs = read(bad, second, folder, end, len(first), total)
+                if both_go_on:  # a depth-only pass in one of them leaves the lists uneven where they were cut
+                    common = min(len(ours), len(theirs))
+                    ours, theirs = ours[:common], theirs[:common]
                 found = first_difference(ours, theirs)
                 if found and found["kind"] == "picture":
-                    found["first_draw"] = draw_that_differs(good, bad, found["a"], found["b"], folder, end)
+                    found["first_draw"] = searched(draw_that_differs, good, bad, found["a"], found["b"], folder, end)
             unread = [p["pass"] for p in (*ours, *theirs) if "unread" in p]
             return {"same": found is None, "first_difference": found, "passes": [len(ours), len(theirs)],
-                    **({"unread": unread} if unread else {}), **left(skipped)}
+                    **({"unread": unread} if unread else {}), **left(skipped),
+                    **({"last_passes_left_out": later} if later else {})}
         with Session(files[0]) as session:
             found = listed(session, end)
             skipped = max(0, len(found) - MAX_PASSES)
@@ -315,8 +342,8 @@ def tool_capture_passes(capture=None, a=None, b=None):
                 raise paths.ToolError(f"{files[0].name} has no render pass that keeps a colour picture")
             found = suspects(passes)
             for suspect in found:
-                suspect["first_draw"] = draw_that_marks(session, suspect["first_pass"], suspect["problem"],
-                                                        suspect.pop("area"), folder, end)
+                suspect["first_draw"] = searched(draw_that_marks, session, suspect["first_pass"],
+                                                 suspect["problem"], suspect.pop("area"), folder, end)
     return {"ok": not found, "suspects": found, "passes": [shown(p) for p in passes], **left(skipped),
             **({"hint": HINT} if found else {})}
 

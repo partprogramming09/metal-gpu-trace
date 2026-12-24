@@ -88,11 +88,16 @@ Each budget holds `min`, `max` or both, for `fps`, `fps_1pct_low`, `gpu_ms_mean`
 | `black`, `uniform` | the whole window is black, or one flat colour |
 | `magenta` | an area has the colour engines use for a missing texture; `cells` says where, `[column, row]` of a 16x16 grid |
 | `flicker`, `local_flicker` | one picture, or one area of it, differs from the one before and the one after, which agree |
+| `stopped_drawing` | the program gave the GPU new work at every reading for 5 s or more and then none for 5 s: a hang, a long load, or a program that waits for its window. Watch 15 s or more to see it. `window_state` says how the window was: `onscreen`, `covered`, `offscreen` (hidden, minimized or on another Space), `no_window`, `screen_locked` or `not_running` |
 
-`still` lists stretches of 5 s or more without any change: a menu, or a hang. Only pictures with a fault are saved, 20 at most, in `live/` of the runs folder; delete them when you are done. They show whatever the window showed.
+**It does not detect deformed, missing or misplaced objects, nor wrong colours**, and `ok` does not speak of them. Every watch keeps up to four pictures (`samples`: the first, two on the way and the last) so that you or the agent look, best beside those of a run known to be good.
+
+`still` lists stretches of 5 s or more without any change in the picture. A menu does that and keeps giving the GPU work, so it is not a finding; `gpu_idle_s` is how long ago, at the end, the program last gave it any (`null`: unknown). A program that was already hung when the watch began shows up only there. When `ended` is `window_gone`, `window_state` says why.
+
+Pictures are saved in `live/` of the runs folder: the samples, 1280 pixels at most on the longest side, and 20 pictures with a fault at most. Delete them when you are done. They show whatever the window showed.
 
 - It takes two pictures a second: a flicker that lasts one frame is seen only if a picture falls on it.
-- Loading screens, fades, cuts and blinking interface look the same as faults: look at the saved picture. From an agent, `ignore_rects` leaves an area out.
+- Loading screens, fades, cuts and blinking interface look the same as faults: look at the saved picture. A program that draws only when something changes, such as an editor, can give a `stopped_drawing` when an animation ends. From an agent, `ignore_rects` leaves an area out.
 - The first time, macOS asks to allow Screen Recording for the terminal or the app that runs the server. The window may be covered by others, but not minimized or on another Space.
 - It can run beside a recording, but its own work (about 0.2 s of one core per picture) then happens on the same Mac: do not compare that recording with one made without it. Through an agent it waits for the recording to end, because the server runs one such call at a time.
 

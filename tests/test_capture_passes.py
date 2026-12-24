@@ -165,6 +165,43 @@ def test_long_captures_stay_in_step(monkeypatch, tmp_path):
 
 
 @support.patching
+def test_a_capture_cut_short_parts_at_its_first_missing_pass(monkeypatch, tmp_path):
+    monkeypatch.setattr(capture_passes, "MAX_PASSES", 4)
+    fake = Gpudebug(monkeypatch, tmp_path, {
+        "long.gputrace": [render(f"P{i}", STILL) for i in range(9)], "short.gputrace": [render(f"P{i}", STILL) for i in range(2)],
+        "other.gputrace": [render("P0", STILL), *(render(f"Q{i}", STILL) for i in range(9))]})
+
+    def against(name):
+        got = capture_passes.tool_capture_passes(a=fake.files["long.gputrace"], b=fake.files[name])
+        return got, got["first_difference"]
+    got, found = against("short.gputrace")
+    assert found["b"] is None and found["a"]["label"] == "P2" and "first_passes_left_out" not in got, got
+    got, found = against("other.gputrace")
+    assert (found["a"]["label"], found["b"]["label"]) == ("P1", "Q0") and got["last_passes_left_out"] == 6, got
+    got, found = against("long.gputrace")
+    assert got["same"] and got["first_passes_left_out"] == 5 and "last_passes_left_out" not in got, got
+
+
+@support.patching
+def test_the_pass_is_kept_when_its_draw_cannot_be_found(monkeypatch, tmp_path):
+    fake = Gpudebug(monkeypatch, tmp_path, {"good.gputrace": GOOD, "bad.gputrace": BAD})
+    whole, cancelled = capture_passes.Session.picture, []
+
+    def picture(session, where, folder):
+        if "draw" in where:
+            raise paths.ToolError("reading the passes took over 240 s")
+        return whole(session, where, folder)
+    monkeypatch.setattr(capture_passes.Session, "picture", picture)
+    alone = capture_passes.tool_capture_passes(fake.files["bad.gputrace"])["suspects"][0]
+    pair = capture_passes.tool_capture_passes(a=fake.files["good.gputrace"], b=fake.files["bad.gputrace"])["first_difference"]
+    assert alone["first_pass"]["label"] == pair["b"]["label"] == "Light"
+    assert "240 s" in alone["first_draw"]["why"] and "240 s" in pair["first_draw"]["why"]
+    monkeypatch.setattr(capture_passes, "faulty", lambda p, real=capture_passes.faulty: cancelled.append(1) or real(p))
+    monkeypatch.setattr(capture_passes.recording, "cancelled", lambda: bool(cancelled))
+    assert "cancelled" in raises(lambda: capture_passes.tool_capture_passes(fake.files["bad.gputrace"]))
+
+
+@support.patching
 def test_a_draw_is_blamed_only_when_it_differs(monkeypatch, tmp_path):
     ends_apart = [render("Light", STILL, STILL, end=STAIN)]
     fake = Gpudebug(monkeypatch, tmp_path, {

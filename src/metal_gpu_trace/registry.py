@@ -305,8 +305,8 @@ BRANCHES = {
         "b": {**CAPTURE, "description": "the faulty .gputrace"}}), hints("Find the pass at fault")),
     "screenshots_check": (window_watch.tool_screenshots_check, schema(
         {"path": {**S, "description": "a PNG or a folder of PNGs (in a readable folder)"},
-         "process": {**S, "description": "a running program: its pid, or text of its command line"},
-         "seconds": {"type": "number", "description": "how long to watch, 1-600, default 20"},
+         "process": {**S, "description": "a running program: pid or text of its command line"},
+         "seconds": {"type": "number", "description": "1-600, default 20"},
          "sequence": {"type": "boolean", "description": "true: the PNGs, in name order, are frames of one run"},
          "ignore_rects": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "maxItems": 8,
                           "description": "areas to leave out, [x0, y0, x1, y1] as fractions 0 to 1"},
