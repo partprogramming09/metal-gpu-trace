@@ -77,6 +77,34 @@ def posix_only(reason):
         return wrapper
     return mark
 
+class Patches:
+    """setattr() replaces a module's name until undo(): pytest's monkeypatch, which tests/run.py cannot hand out."""
+
+    def __init__(self):
+        self.old = []
+
+    def setattr(self, owner, name, value):
+        self.old.append((owner, name, getattr(owner, name)))
+        setattr(owner, name, value)
+
+    def undo(self):
+        while self.old:
+            setattr(*self.old.pop())
+
+
+def patching(test):
+    """Hands a test(monkeypatch, tmp_path) a Patches that is undone when it ends."""
+    @functools.wraps(test)
+    def wrapper(tmp_path):
+        patches = Patches()
+        try:
+            return test(patches, tmp_path)
+        finally:
+            patches.undo()
+    del wrapper.__wrapped__  # both runners read the signature: only tmp_path is theirs to give
+    return wrapper
+
+
 def unique_program(directory, prefix="prog"):
     """Writes an executable shell script whose name only this run uses and returns its path.
 

@@ -3,6 +3,19 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ Drawing faults are named while they are on screen (macOS). `metal-gpu-trace watch-window PROGRAM` takes a picture of a running program's window twice a second and prints a line when it goes black, shows one flat colour or the magenta of a missing texture, or flickers, whole or in one area. The pictures with a fault are saved under `live/` in the runs folder, with up to four of the whole watch (`samples`): deformed or missing objects are not detected, the answer says so (`not_judged`), and those are there to look at. It starts and stops nothing and takes no recording lock, so it can run beside a recording. From an agent: `screenshots_check` with `process` and `seconds` instead of `path`.
+- ✨ The same watch tells a program that stopped drawing from a menu that stands still: `stopped_drawing` when it gave the GPU work without a pause for 5 s and then none for 5 s, with `window_state` (on screen, covered, hidden or on another Space, screen locked, ended). `gpu_idle_s` says how long ago it last gave the GPU work. A window that cannot be found or goes away is named the same way instead of listing every possible cause. Tried on a small Metal program that stands still, freezes, hides its window and quits.
+- ✨ `capture_read action=passes` names the render pass and the draw where a fault appears in a `.gputrace`: the first one with the black or magenta area of the last picture, or, given a good capture `a` and a faulty one `b`, the first that differs. It needs `gpudebug`, part of macOS 27.
+
+### Changed
+
+- 🛠️ `screenshots_check` also reads grey 8-bit PNGs.
+- 🛠️ `tools/list` stays within its 40 900 characters: some descriptions of `screenshots_check`, `capture_read`, `skip_s` and `fields` are shorter.
+
 ## 0.43.3 — 2026-12-22
 
 (A fix for macOS recordings: when the process list, `ps`, fails as a recording ends, no other program can be stopped by mistake, and the recording says when its own may still be running. Proof: [docs/evidence/v0.43.3.md](docs/evidence/v0.43.3.md).)

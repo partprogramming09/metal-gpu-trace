@@ -1,10 +1,10 @@
 # The capture tools
 
-**Reader:** people who read or compare `.gputrace` captures through the server, or who change `tool_capture_*`. Reviewed 2026-11-16.
+**Reader:** people who read or compare `.gputrace` captures through the server, or who change `tool_capture_*`. Reviewed 2026-12-23.
 
-> **In short:** three tools read a Metal capture. `capture_summary` counts what is in one (how many draws, which named groups).
+> **In short:** four actions of `capture_read` read a Metal capture. `capture_summary` counts what is in one (how many draws, which named groups).
 > `capture_diff` compares two ("5 draws now, 3 before"), matching groups by name. `capture_records` shows the raw entries, to
-> check the other two. None tells how long anything took. Read [the format](./gputrace-format.md) first: ids and trust are there.
+> check the other two. `capture_passes` names the pass and the draw where a drawing fault appears. None tells how long anything took. Read [the format](./gputrace-format.md) first: ids and trust are there.
 
 ## `capture_summary`
 
@@ -65,7 +65,29 @@ each page reads the whole stream again. The default limit is 100 against 50 for 
 (`registry.py::PAGE`), wrong for this tool (limit 8). The same reader is a script: `python3 -I src/metal_gpu_trace/gputrace_read.py
 <capture.gputrace> [--records]` prints the summary as JSON, or one line per record (the module docstring of `gputrace_read.py`, `gputrace_read.py::main`); **not run**.
 
+## `capture_passes`
+
+`capture_read action=passes` (`capture_passes.py::tool_capture_passes`) asks Apple's `gpudebug`, part of macOS 27, for the picture each
+render pass leaves (its first colour attachment), looking into debug groups at any depth. It opens a session of its own,
+ends it, and writes nothing beside the capture. The capture must open on this Mac, as in Xcode.
+
+| Arguments | Answer |
+|---|---|
+| `capture` | `ok`, and `suspects`: for each black or magenta area of the last picture, `first_pass` (the first pass that has it), `last_clean_pass` and `first_draw` (its path, shaders and place in the pass). `also_in`, when present, lists earlier passes whose texture has the area too: look there when the clean pass drew something unrelated, such as a mask |
+| `a` (good) and `b` (faulty) | `same`, or `first_difference`: `kind` `structure` (another pass, size or format) or `picture` (with `cells`, `changed_share` and `first_draw`) |
+
+When no draw can be blamed, `first_draw` holds `why`: the area was so before the first draw, or the two passes do not make the
+same draws. Limits:
+
+- An invalid number (NaN) in a texture comes out of `gpudebug` as black: the answer says where the black starts, not why.
+- One capture alone cannot tell a fault from a place that is black on purpose; a good capture beside it can.
+- A pass whose picture cannot be decoded is skipped and says why in `unread`.
+- Only the first colour attachment is read, so a fault in depth, or in a second attachment, shows in the pass that uses it.
+- At most 200 passes are read: the last ones or, with `a` and `b`, those that reach the place where their lists part; `first_passes_left_out` and `last_passes_left_out` count the rest. Of one pass, its draws (the last 64 with one capture). 240 s at most: when they run out while looking for the draw, the pass is still named and `first_draw` holds `why`.
+
 ## What the reader cannot tell you
+
+These limits are those of `capture_summary`, `capture_diff` and `capture_records`, which read the file without `gpudebug`.
 
 All of this follows from what the code returns (**confirmed**), not from a real capture:
 

@@ -1,9 +1,11 @@
 """The machine around a Metal System Trace recording: other GPU load, screen lock, power state and the machine's
 description. Part of perf_report, which re-exports these names."""
 import math
+import plistlib
 import re
 import subprocess
 import time
+from xml.parsers.expat import ExpatError
 
 from metal_gpu_trace import metrics
 
@@ -51,6 +53,19 @@ def screen_locked(read=read_command):
         return "CGSSessionScreenIsLocked" in read(("ioreg", "-n", "Root", "-d1", "-a"))
     except (KeyError, OSError, subprocess.SubprocessError):
         return None
+
+
+def last_gpu_work(pids, read=read_command):
+    """Returns when any of `pids` last gave work to the GPU, in seconds of time.monotonic()'s clock, from the driver's
+    `lastSubmittedTime`; None when `ioreg` cannot be read or names no work of theirs."""
+    try:
+        clients = plistlib.loads(read(("ioreg", "-r", "-c", "AGXDeviceUserClient", "-w0", "-a")).encode())
+        times = [use.get("lastSubmittedTime", 0) for client in clients for use in client.get("AppUsage", ())
+                 if (owner := re.match(r"pid (\d+),", client.get("IOUserClientCreator", ""))) and int(owner[1]) in pids]
+    except (OSError, subprocess.SubprocessError, plistlib.InvalidFileException, ExpatError, ValueError, AttributeError,
+            TypeError):  # no output when nothing uses the GPU, or a shape this macOS does not share
+        return None
+    return max(times) / 1e9 if any(times) else None
 
 
 GPU_UTILIZATION = re.compile(r'"Device Utilization %"\s*=\s*(\d{1,3})\b')

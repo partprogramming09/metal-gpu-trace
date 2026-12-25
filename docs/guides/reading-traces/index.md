@@ -17,7 +17,7 @@
 | [The tables file](./tables-file.md) | `<run>.tables.sqlite`: query a recording after its `.trace` is gone |
 | [Exporting a `.chrome-trace`](./chrome-trace.md) | `perf_export_trace`, what the file shows and omits |
 | [The `.gputrace` format](./gputrace-format.md) | what the code assumes; the call ids |
-| [The capture tools](./capture-tools.md) | `capture_summary`, `capture_diff`, `capture_records`, what they cannot say |
+| [The capture tools](./capture-tools.md) | `capture_summary`, `capture_diff`, `capture_records`, `capture_passes` (the pass and draw of a drawing fault), what they cannot say |
 | [The GPU family facts](./gpu-families.md) | `gpu_family`, no recording involved |
 | [When it fails](./when-it-fails.md) | every error and its text |
 | [Known limits and findings](./limits.md) | limits 1-11 and findings F1-F10, not fixed |
