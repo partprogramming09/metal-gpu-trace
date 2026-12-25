@@ -93,7 +93,7 @@ fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
 Cancel and overrun end the same way, in this order (`recording.py::run_recording`):
 
 1. `os.killpg(proc.pid, SIGKILL)`: the script and everything it started (`recording.py::run_recording`). `SIGKILL` cannot be caught, so the script's trap does not run and the server cleans up itself.
-2. Stop the program: `native`, every process of that name (`recording.py::kill_program`: `SIGTERM`, up to 3 s, then `SIGKILL`); Wine, `wineserver -k` for the prefix (`recording.py::run_recording`); `attach`, nothing: the program was not ours (`recording.py::run_recording`).
+2. Stop the program: `native`, the process group the recording launched, never another copy of the same name (`recording.py::kill_program`: `SIGTERM`, up to 3 s, then `SIGKILL`); Wine, `wineserver -k` for the prefix (`recording.py::run_recording`); `attach`, nothing: the program was not ours (`recording.py::run_recording`).
 3. `free_lock(proc.pid)`: remove the lock only if it still holds the script's pid (`recording.py::free_lock`).
 4. Delete the files this run created: new `<label>_*` entries and new `instruments*.ktrace` (`recording.py::run_recording`).
 5. Raise `the recording was cancelled; nothing was saved`, or, for an overrun, the message naming the likely cause (a hidden window) (`recording.py::run_recording`).

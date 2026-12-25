@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_diagnose` names the pauses in which a program draws nothing for a second or more without giving the GPU work (macOS): `pauses` says when, for how long, whether the CPU was idle (a lock, another process, or nothing new to draw) or busy (a loop, a load), whether the GPU was running work with no owner, and whether it ever drew again. Until now such a run could read `SMOOTH`. The summary's new `last_pause` holds the one a recording ends in. Tried on a small Metal program made to wait and to spin, for 2 s and until the end; not on a real game, and it does not name the function at fault.
+
+### Fixed
+
+- 🐛 `perf_experiment` (`ab`, `sweep`, `cold_warm`) names the runs recorded while another process loaded the GPU (`noisy_environment`) or that stopped presenting (`unpresented`), as `perf_compare` already did. No verdict changes.
+- 🐛 On macOS, `window_visibility` said `no_window` for a visible program whose window is kept above the others; such a window now counts when the program has no ordinary one on screen.
+- 🐛 On macOS, an export that runs out of time or a damaged table ends in one line that says so. It ended in a traceback with local paths, and the first left a temporary file behind.
+
 ## 0.43.4 — 2026-12-25
 
 (Drawing faults on macOS: a black, magenta or flickering window and a program that stopped drawing are named while they are on screen, and a `.gputrace` tells which pass and draw caused a fault. Proof: [docs/evidence/v0.43.4.md](docs/evidence/v0.43.4.md).)
