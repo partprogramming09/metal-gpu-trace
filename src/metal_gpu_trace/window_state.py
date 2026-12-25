@@ -20,8 +20,10 @@ COVERED_SHARE = 0.5  # share of the window's area under other windows from which
 MIN_SIDE = 64  # Wine and toolkits keep tiny helper windows; a window smaller than this on a side is not the program's
 GRID = 16  # points per side sampled to measure how much of the window other windows cover
 SOURCE = "CGWindowListCopyWindowInfo"
-# lists ordinary (layer 0) windows: `on` are those on screen, front to back, of every owner; `own` those of the given
-# pids, on screen or not. Needs no permission: owner pids and bounds are not private, titles are.
+# `on` lists the windows on screen, front to back: the ordinary (layer 0) ones of every owner and those of the given pids
+# at a higher level when they have no ordinary one (MIN_SIDE or more) on screen: a program may keep its window above the
+# others (full screen, always on top), and one that has both keeps overlays up there. What other programs hold up there
+# (menu bar, Dock) spans the screen without covering it. `own` lists those of the pids, on screen or not. Needs no permission: owner pids and bounds are not private, titles are.
 JXA = """
 ObjC.import('CoreGraphics');
 function run(argv) {
@@ -29,9 +31,11 @@ function run(argv) {
   const read = opt => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(opt, 0))) || [];
   const box = w => [w.kCGWindowOwnerPID, w.kCGWindowBounds.X, w.kCGWindowBounds.Y, w.kCGWindowBounds.Width,
                     w.kCGWindowBounds.Height];
-  const on = read($.kCGWindowListOptionOnScreenOnly).filter(w => w.kCGWindowLayer === 0).map(box);
-  const own = read($.kCGWindowListOptionAll).filter(w => w.kCGWindowLayer === 0 && pids.includes(w.kCGWindowOwnerPID))
-    .map(box);
+  const all = read($.kCGWindowListOptionOnScreenOnly);
+  const owned = w => pids.includes(w.kCGWindowOwnerPID);
+  const plain = all.some(w => owned(w) && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 64 && w.kCGWindowBounds.Height >= 64);
+  const on = all.filter(w => w.kCGWindowLayer === 0 || (!plain && owned(w) && w.kCGWindowLayer > 0)).map(box);
+  const own = read($.kCGWindowListOptionAll).filter(w => owned(w) && w.kCGWindowLayer >= 0).map(box);
   return JSON.stringify({on, own});
 }
 """

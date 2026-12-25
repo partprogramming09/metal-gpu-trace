@@ -155,6 +155,14 @@ def tool_perf_ab(name, env_a, env_b, rounds=1, equivalence_pct=3, skip_s=0, cool
     return result
 
 
+def run_flags(summaries):
+    """Returns the notes perf_compare gives about the runs of an experiment that do not compare, by run name: the ones
+    recorded while another process loaded the GPU (`noisy_environment`) and the ones that stopped presenting
+    (`unpresented`). A key is there only when some run has it; no verdict changes."""
+    found = {"unpresented": analysis.unpresented(**summaries), "noisy_environment": analysis.noisy(**summaries)}
+    return {key: note for key, note in found.items() if note}
+
+
 def cold_warm_report(name, first, second):
     """Builds perf_cold_warm's answer from the summaries of its two runs, each (run name, summary): per run the frames,
     hitches, their causes and the graphics compiler's busy ms, and `first_seen_hitches`, how many more shader_compile
@@ -170,7 +178,8 @@ def cold_warm_report(name, first, second):
             "extra_hitches_in_first": max(0, (one["hitches"] or 0) - (two["hitches"] or 0)),
             "hint": "the Metal shader cache is not cleared between the runs: the first run is cold only if the program's "
                     "pipelines were not built before; first_seen_hitches counts the shader_compile hitches the first run has "
-                    "and the second does not, extra_hitches_in_first counts those of any cause, and start-up hitches are in both"}
+                    "and the second does not, extra_hitches_in_first counts those of any cause, and start-up hitches are in both",
+            **run_flags(dict((first, second)))}
 
 
 def tool_perf_cold_warm(name, **record):
@@ -272,9 +281,10 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
             if cooldown_s and any(runs):
                 recording.cooldown(cooldown_s)
             runs[i].append(recording.record_new_summary(label, **kwargs)[0])
-    rows, frames, per_value = [], [], {}
+    rows, frames, per_value, by_run = [], [], {}, {}
     for value, names in zip(values, runs):
         summaries = [analysis.steady_summary(r, skip_s) for r in names]
+        by_run.update(zip(names, summaries))
         frames += [(s.get("gpu") or {}).get("frames", 0) for s in summaries]
         measured, spread = {}, {}
         for key, (path, higher) in AB_METRICS.items():
@@ -296,7 +306,8 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     for key in AB_METRICS:  # the change from the first value, by medians; informational
         for row, found in zip(rows, per_value.get(key, [])):
             row["spread"][key]["effect_size_pct"] = effect_size_pct(per_value[key][0], found)
-    result = {"name": name, "variable": variable, "rows": rows, "fit": None, "too_short": min(frames, default=0) < 100}
+    result = {"name": name, "variable": variable, "rows": rows, "fit": None, "too_short": min(frames, default=0) < 100,
+              **run_flags(by_run)}
     try:
         xs = [v ** 3 if variable == "dim" else float(v) for v in values]
     except ValueError:
@@ -339,7 +350,8 @@ def ab_report(name, env_a, env_b, runs, skip_s=0, equivalence_pct=3):
                         "recommended_rounds": recommended_rounds(values["a"], values["b"], equivalence_pct)}
     frames = [(s.get("gpu") or {}).get("frames", 0) for items in summaries.values() for s in items]
     result = {"name": name, "env_a": env_a, "env_b": env_b, "runs": runs, "metrics": measured,
-              "too_short": min(frames, default=0) < 100}
+              "too_short": min(frames, default=0) < 100,
+              **run_flags({run: s for side, names in runs.items() for run, s in zip(names, summaries[side])})}
     if paths.check_skip(skip_s):
         result["skipped_s"] = paths.check_skip(skip_s)
     return result

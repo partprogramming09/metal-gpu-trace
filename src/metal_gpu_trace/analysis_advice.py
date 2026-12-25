@@ -2,7 +2,7 @@
 entries of a verdict. Part of analysis, which re-exports these names."""
 import math
 
-from metal_gpu_trace import paths
+from metal_gpu_trace import paths, perf_report_frames
 
 
 def reason(metric, value, lo, hi):
@@ -30,6 +30,59 @@ def stuck_submission(summary):
         return {"channel": src.get("channel"), "busy_s": src.get("busy_s"), "span_s": src.get("span_s"),
                 "attributed": False}
     return None
+
+
+PAUSE_S = perf_report_frames.PAUSE_S
+PAUSE_BUSY_CPU_PCT = 50.0  # of one core: a program made to spin read 97 to 99 %, 75 % on a loaded Mac, and 0 when it waited
+PAUSE_TEXT = {
+    "idle": "with the CPU idle: it waited for something (a lock, another process), or had nothing new to draw, as an editor or a "
+            "still menu",
+    "busy": "with the CPU busy: a loop that does not end, a load that draws nothing, or other threads working while the one "
+            "that draws waits",
+    "gpu": "while the GPU ran a submission no program is named for: it may be this program's, hung or very long",
+    "unclear": "with some CPU use, too little to tell a wait from a load"}
+
+
+def pauses(summary):
+    """Returns the pauses of PAUSE_S or more with no frame and none of its GPU work, by time: {"from_s", "span_s", "cpu_pct",
+    "kind", "to_end"}. `kind` is idle (the CPU too), busy (half a core or more), unclear, or gpu when a submission with no
+    owner is long enough to be the pause; `to_end` says that the program drew nothing more. They come from the 20 longest
+    hitches no other cause explains (heat slows frames, it does not stop them), with the window not seen covered
+    or off screen, and from the summary's `last_pause`. Empty on a recording with neither (Windows, or older)."""
+    summary = summary if isinstance(summary, dict) else {}
+    hitches = summary.get("hitches") if isinstance(summary.get("hitches"), dict) else {}
+    unowned = summary.get("gpu_unattributed")
+    unowned = (unowned.get("longest_submission") if isinstance(unowned, dict) else None) or {}
+    unowned_s = (_number(unowned.get("busy_s")) if isinstance(unowned, dict) else None) or 0.0
+    found = []
+
+    def add(from_s, span_s, cpu, to_end):
+        if None in (from_s, span_s, cpu) or span_s < PAUSE_S:
+            return
+        kind = "idle" if cpu < perf_report_frames.IDLE_WAIT_CPU_PCT else "busy" if cpu >= PAUSE_BUSY_CPU_PCT else "unclear"
+        if unowned_s >= 0.5 * span_s:
+            kind = "gpu"
+        found.append({"from_s": round(from_s, 3), "span_s": round(span_s, 3), "cpu_pct": cpu, "kind": kind, "to_end": to_end})
+    for hitch in hitches.get("worst") if isinstance(hitches.get("worst"), list) else ():
+        if not isinstance(hitch, dict) or hitch.get("cause") not in ("idle_wait", "cpu_or_wait", "thermal") \
+                or hitch.get("window_state") in ("covered", "offscreen"):
+            continue
+        gap, idle, window = _number(hitch.get("interval_ms")), _number(hitch.get("gpu_idle_ms")), hitch.get("window_ms")
+        if None not in (gap, idle) and idle >= 0.9 * gap and isinstance(window, list) and window and _number(window[0]) is not None:
+            add(window[0] / 1000, gap / 1000, _number(hitch.get("cpu_pct")), False)
+    last = summary.get("last_pause")
+    if isinstance(last, dict):
+        add(*(_number(last.get(k)) for k in ("from_s", "span_s", "cpu_pct")), True)
+    return sorted(found, key=lambda f: f["from_s"])
+
+
+def pause_advice(found):
+    """Returns the recommendation for a run's pauses(): the longest one, the one that never ended first."""
+    worst = max(found, key=lambda f: (f["to_end"], f["span_s"]))
+    others = f" ({len(found)} such pauses in all)" if len(found) > 1 else ""
+    end = "; it had not drawn again when the recording ended" if worst["to_end"] else ""
+    return (f"The program drew nothing for {worst['span_s']} s from {worst['from_s']} s, {PAUSE_TEXT[worst['kind']]}"
+            f"{end}{others}. The frame rate and the stutter rate hardly show it.")
 
 
 def display_synced_hz(gpu):

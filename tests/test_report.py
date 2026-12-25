@@ -203,6 +203,34 @@ def test_report(tmp_path):
             raise AssertionError("a cut export must fail")
         except RuntimeError as error:
             assert "exit 133" in str(error), error
+        damaged = tmp_path / "damaged.xml"
+        damaged.write_text("<trace-query-result><node><row><n>1</n></row><row><n>")
+        try:
+            list(perf_report.rows(str(damaged)))
+            raise AssertionError("a table cut inside a row must fail")
+        except RuntimeError as error:
+            assert "cut" in str(error) and str(tmp_path) not in str(error) and not damaged.exists(), error
+
+        saved_export, perf_report.export = perf_report.export, lambda *a, **kw: str(damaged)
+        damaged.write_text("<trace-toc><run>")
+        try:
+            perf_report.toc_of(tmp_path / "x.trace")
+            raise AssertionError("a cut table of contents must fail")
+        except RuntimeError as error:
+            assert "cut" in str(error) and str(tmp_path) not in str(error) and not damaged.exists(), error
+        finally:
+            perf_report.export = saved_export
+
+        def hangs(c, **kw):
+            raise sp.TimeoutExpired(c, kw["timeout"])
+        before = set((config.OUT / ".tmp").glob("*.xml"))
+        perf_report.subprocess.run = hangs
+        try:
+            perf_report.export(tmp_path / "x.trace", xpath="/x", timeout=7)
+            raise AssertionError("an export that never ends must fail")
+        except RuntimeError as error:
+            assert "7 s" in str(error) and "x.trace" in str(error) and str(tmp_path) not in str(error), error
+        assert set((config.OUT / ".tmp").glob("*.xml")) == before, "the unfinished XML must be deleted"
     finally:
         perf_report.subprocess.run = saved_run
     toc = ET.fromstring('<trace-toc><run><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')

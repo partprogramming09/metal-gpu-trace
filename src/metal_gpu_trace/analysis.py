@@ -19,6 +19,7 @@ noise_bands = analysis_compare.noise_bands
 spreads, judge, change = analysis_compare.spreads, analysis_compare.judge, analysis_compare.change
 label_changes = analysis_compare.label_changes
 reason, REFRESH_RATES = analysis_advice.reason, analysis_advice.REFRESH_RATES
+pauses, pause_advice = analysis_advice.pauses, analysis_advice.pause_advice
 STUCK_SUBMISSION_S, stuck_submission = analysis_advice.STUCK_SUBMISSION_S, analysis_advice.stuck_submission
 display_synced_hz, _number = analysis_advice.display_synced_hz, analysis_advice._number
 suggested_actions, _startup_skip_s = analysis_advice.suggested_actions, analysis_advice._startup_skip_s
@@ -679,6 +680,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
                                   "minimized, or a load that presented nothing): that work does not count as frames and this "
                                   "diagnosis only covers the presented frames; record again with the window visible.")
+    paused = [] if stuck else pauses(s)
+    if paused:
+        recommendations.insert(0, pause_advice(paused))
     limiter = (s.get("gpu_counters") or {}).get("top_limiter")
     start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
     why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
@@ -700,7 +704,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "recommendations": recommendations, "hitches": hitches or None,
             "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
             "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
-            **({"unpresented": stalled} if stalled else {}),
+            **({"unpresented": stalled} if stalled else {}), **({"pauses": paused} if paused else {}),
             "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run), stuck)}
 
 

@@ -2826,9 +2826,10 @@ if args[1] == "record":
     target = args[args.index("--target-stdout") + 1] if "--target-stdout" in args else None
     with open(target or "/dev/null", "w") as sink:
         subprocess.run(args[args.index("--launch") + 2:], stdout=sink, stderr=subprocess.DEVNULL if target else None)
-    kept = target or (glob.glob({str(out)!r} + "/*.wine.log") or [None])[0]
-    for _ in range(50):
-        if kept is None or open(kept).read():
+    under_wine = any(arg.endswith("/bin/wine") for arg in args)
+    for _ in range(50):  # the filter also creates the file at its own pace
+        kept = target or (glob.glob({str(out)!r} + "/*.wine.log") or [None])[0]
+        if open(kept).read() if kept else not under_wine:
             break
         time.sleep(0.1)
     with open({str(seen)!r}, "a") as note:
