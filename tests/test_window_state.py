@@ -1,5 +1,7 @@
 """Tests of the window visibility sampler: classifying a window-server snapshot, reading the CSV back, the summary and
 the hitch label."""
+import sys
+import unittest
 from unittest import mock
 
 import support  # noqa: F401  (puts src/ on sys.path)
@@ -89,10 +91,11 @@ def test_attribute_hitches_window_label():
     assert "window_state" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
 
 
-@support.macos_only
 def test_the_window_scripts_keep_a_window_above_the_others(tmp_path):
     """A program that keeps its window over the rest (full screen, always on top) has a window, and the menu bar or
     another program's floating panel covers nothing. The scripts run in osascript over a made list of windows."""
+    if sys.platform != "darwin":
+        raise unittest.SkipTest("osascript is part of macOS")
     import json
     import subprocess
     from metal_gpu_trace import window_watch
