@@ -3,13 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.4 — 2026-12-25
+
+(Drawing faults on macOS: a black, magenta or flickering window and a program that stopped drawing are named while they are on screen, and a `.gputrace` tells which pass and draw caused a fault. Proof: [docs/evidence/v0.43.4.md](docs/evidence/v0.43.4.md).)
 
 ### Added
 
-- ✨ Drawing faults are named while they are on screen (macOS). `metal-gpu-trace watch-window PROGRAM` takes a picture of a running program's window twice a second and prints a line when it goes black, shows one flat colour or the magenta of a missing texture, or flickers, whole or in one area. The pictures with a fault are saved under `live/` in the runs folder, with up to four of the whole watch (`samples`): deformed or missing objects are not detected, the answer says so (`not_judged`), and those are there to look at. It starts and stops nothing and takes no recording lock, so it can run beside a recording. From an agent: `screenshots_check` with `process` and `seconds` instead of `path`.
-- ✨ The same watch tells a program that stopped drawing from a menu that stands still: `stopped_drawing` when it gave the GPU work without a pause for 5 s and then none for 5 s, with `window_state` (on screen, covered, hidden or on another Space, screen locked, ended). `gpu_idle_s` says how long ago it last gave the GPU work. A window that cannot be found or goes away is named the same way instead of listing every possible cause. Tried on a small Metal program that stands still, freezes, hides its window and quits.
-- ✨ `capture_read action=passes` names the render pass and the draw where a fault appears in a `.gputrace`: the first one with the black or magenta area of the last picture, or, given a good capture `a` and a faulty one `b`, the first that differs. It needs `gpudebug`, part of macOS 27.
+- ✨ Drawing faults are named while they are on screen (macOS). `metal-gpu-trace watch-window PROGRAM` takes a picture of a running program's window twice a second and prints a line when it goes black, shows one flat colour or the magenta of a missing texture, or flickers, whole or in one area. The pictures with a fault are saved under `live/` in the runs folder, with up to four of the whole watch (`samples`): deformed or missing objects are not detected, the answer says so (`not_judged`), and those are there to look at. It starts and stops nothing and takes no recording lock, so it can run beside a recording. From an agent: `screenshots_check` with `process` and `seconds` instead of `path`. [proof](docs/evidence/v0.43.4.md#watching-a-window)
+- ✨ The same watch tells a program that stopped drawing from a menu that stands still: `stopped_drawing` when it gave the GPU work without a pause for 5 s and then none for 5 s, with `window_state` (on screen, covered, hidden or on another Space, screen locked, ended). `gpu_idle_s` says how long ago it last gave the GPU work. A window that cannot be found or goes away is named the same way instead of listing every possible cause. Tried on a small Metal program that stands still, freezes, hides its window and quits, not on a real hang of a game. [proof](docs/evidence/v0.43.4.md#a-stopped-program-or-a-still-menu)
+- ✨ `capture_read action=passes` names the render pass and the draw where a fault appears in a `.gputrace`: the first one with the black or magenta area of the last picture, or, given a good capture `a` and a faulty one `b`, the first that differs. It needs `gpudebug`, part of macOS 27. Tried on captures of a small program, not of a game. [proof](docs/evidence/v0.43.4.md#the-pass-at-fault)
 
 ### Changed
 
