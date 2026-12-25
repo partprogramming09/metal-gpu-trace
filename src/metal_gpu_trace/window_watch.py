@@ -29,13 +29,17 @@ STOPPED_S = 5  # and stopped when it then gives none for this long
 SAMPLES = 4  # pictures kept of every watch, faults or not
 SAMPLE_SIDE = 1280
 LOST = 3  # tries in a row without a picture before the window counts as gone
-# lists the ordinary windows on screen of the given pids; needs no permission
+# lists the windows on screen of the given pids: the ordinary ones, or those at a higher level when there is none, as
+# window_state.JXA does; needs no permission
 JXA = """
 ObjC.import('CoreGraphics');
 function run(argv) {
   const pids = argv.map(Number);
-  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
-  return JSON.stringify((all || []).filter(w => w.kCGWindowLayer === 0 && pids.includes(w.kCGWindowOwnerPID))
+  const read = opt => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(opt, 0))) || [];
+  const all = read($.kCGWindowListOptionOnScreenOnly);
+  const owned = w => pids.includes(w.kCGWindowOwnerPID);
+  const plain = all.some(w => owned(w) && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 64 && w.kCGWindowBounds.Height >= 64);
+  return JSON.stringify(all.filter(w => owned(w) && (plain ? w.kCGWindowLayer === 0 : w.kCGWindowLayer >= 0))
     .map(w => [w.kCGWindowNumber, w.kCGWindowBounds.Width, w.kCGWindowBounds.Height, w.kCGWindowOwnerPID]));
 }
 """

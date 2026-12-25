@@ -87,3 +87,34 @@ def test_attribute_hitches_window_label():
         found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], window=samples)
         assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["window_state"] == label, (samples, found)
     assert "window_state" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
+
+
+@support.macos_only
+def test_the_window_scripts_keep_a_window_above_the_others(tmp_path):
+    """A program that keeps its window over the rest (full screen, always on top) has a window, and the menu bar or
+    another program's floating panel covers nothing. The scripts run in osascript over a made list of windows."""
+    import json
+    import subprocess
+    from metal_gpu_trace import window_watch
+
+    def run(script, *listed):
+        windows = [{"kCGWindowOwnerPID": pid, "kCGWindowLayer": layer, "kCGWindowNumber": n,
+                    "kCGWindowBounds": {"X": 0, "Y": 0, "Width": side, "Height": side}}
+                   for n, (pid, layer, side) in enumerate(listed)]
+        head, body = script.split("function run(argv) {", 1)
+        body = body.replace("$.CGWindowListCopyWindowInfo", "listed").replace("ObjC.castRefToObject", "").replace("ObjC.deepUnwrap", "")
+        fake = f"{head}const listed = () => ({json.dumps(windows)});\nfunction run(argv) {{{body}"
+        done = subprocess.run(["osascript", "-l", "JavaScript", "-e", fake, str(PID)], capture_output=True, text=True, timeout=20)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+    above = (OTHER, 24, 800), (PID, 3, 800), (OTHER, 0, 800), (PID, -2000, 800)
+    found = run(window_state.JXA, *above)
+    assert [box[0] for box in found["on"]] == [PID, OTHER] and len(found["own"]) == 1, found
+    assert window_state.classify(found, {PID}) == ("onscreen", 0.0)
+    assert [w[0] for w in run(window_watch.JXA, *above)] == [1]
+    # its own overlay over the screen is not the window that draws: that one is covered by another program
+    overlay = (PID, 25, 2000), (OTHER, 0, 900), (PID, 0, 800)
+    assert window_state.classify(run(window_state.JXA, *overlay), {PID}) == ("covered", 1.0)
+    assert [w[0] for w in run(window_watch.JXA, *overlay)] == [2]
+    helper = (PID, 3, 800), (PID, 0, 20)  # a tiny helper window does not hide the one kept above
+    assert window_state.classify(run(window_state.JXA, *helper), {PID}) == ("onscreen", 0.0)
