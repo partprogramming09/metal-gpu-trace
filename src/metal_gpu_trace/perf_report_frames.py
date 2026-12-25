@@ -238,6 +238,28 @@ def attribute_hitches(frames, starts, totals, compiler, thermal, memory, growth_
             "worst": sorted(found, key=lambda h: -h["interval_ms"])[:20]}
 
 
+PAUSE_S = 1.0  # seconds with no frame from which a hitch is a pause, as STUCK_SUBMISSION_S
+
+
+def last_pause(frame_ends, cpu, window=(), compiler=(), memory=(), disk=(), waits=None):
+    """Returns the pause a recording ends in, or None: {"from_s", "span_s", "cpu_pct"} when the program was still
+    sampled PAUSE_S or more after its last frame ended. `frame_ends` holds the ends (ms) of all its GPU work, `cpu` its
+    sorted (ms, percent) samples, which stop when it exits: a program that quit does not count. hitches cannot show
+    this one, as no frame follows it. It is None when most window samples around it say covered or off screen (macOS
+    stops the frames of such a window), or when attribute_hitches, given the same signals, names its cause."""
+    if not frame_ends or not cpu:
+        return None
+    lo, hi = max(frame_ends), cpu[-1][0]
+    states = [state in ("covered", "offscreen") for t, state in window if lo - 1000 < t <= hi + 1000]
+    if hi - lo < PAUSE_S * 1000 or states and sum(states) * 2 > len(states):
+        return None
+    starts = [lo - 3, lo - 2, lo - 1, lo, hi]  # made-up 1 ms frames, so that the pause is the one hitch
+    hitch = attribute_hitches(range(5), starts, [0.0] * 5, compiler, (), memory, cpu=cpu, disk=disk, waits=waits)["worst"][0]
+    if hitch["cause"] != "cpu_or_wait" or hitch["cpu_pct"] is None:
+        return None
+    return {"from_s": round(lo / 1000, 3), "span_s": round((hi - lo) / 1000, 3), "cpu_pct": hitch["cpu_pct"]}
+
+
 def read_pressure(path):
     """Returns the (Unix ms, level) samples of the .pressure.csv perf_record.sh writes beside a trace, keeping the rows
     whose level is one of PRESSURE_LEVELS (sysctl answers nothing on a Mac without it), and [] with no file."""

@@ -31,6 +31,7 @@ encoder_stats, idle_gaps, public_arguments = metrics.encoder_stats, metrics.idle
 # frame pacing lives in perf_report_frames and the machine's state in perf_report_host; these names keep the interface
 UNPRESENTED_MIN_BUFFERS, UNPRESENTED_FACTOR = perf_report_frames.UNPRESENTED_MIN_BUFFERS, perf_report_frames.UNPRESENTED_FACTOR
 UNPRESENTED_MIN_S, STUTTER_FLOOR_MS = perf_report_frames.UNPRESENTED_MIN_S, perf_report_frames.STUTTER_FLOOR_MS
+last_pause = perf_report_frames.last_pause
 unpresented, presented, frame_pacing = perf_report_frames.unpresented, perf_report_frames.presented, perf_report_frames.frame_pacing
 attribute_hitches, attach_limiters = perf_report_frames.attribute_hitches, perf_report_frames.attach_limiters
 limiter_in, memory_trend = perf_report_frames.limiter_in, perf_report_frames.memory_trend
@@ -831,6 +832,9 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         summary["gpu"].update(pacing)
         summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, window=window, waits=waits,
                                            spans=spans)
+        if (paused := last_pause([(start + duration) / 1e6 for _, start, duration, *_ in spans], sorted(cpu), window, sorted(compiler),
+                                 allocated, disk_rates, waits)):
+            summary["last_pause"] = paused
         if counter_series and counter_series["bins"]:
             attach_limiters(summary["hitches"]["worst"], counter_series)
         if writer is not None:

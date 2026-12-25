@@ -30,7 +30,7 @@ OUTPUTS = {
     "perf_diagnose": output({
         "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
         "command_buffers_per_frame_p50": NUM_OR_NULL, "short_encoder_share": NUM_OR_NULL, "fps": NUM_OR_NULL,
-        "bottleneck": N, "stuck": OBJ_OR_NULL, "why": STRINGS, "gpu_limiter": OBJ_OR_NULL, "gpu_start_latency_ms_p50": NUM_OR_NULL,
+        "bottleneck": N, "stuck": OBJ_OR_NULL, "pauses": ARR, "why": STRINGS, "gpu_limiter": OBJ_OR_NULL, "gpu_start_latency_ms_p50": NUM_OR_NULL,
         "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
         "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
         "by_label": ARR, "too_short": B, "suggested_skip_s": NUM_OR_NULL, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
@@ -475,14 +475,14 @@ MERGED = {
         "default": "encoders",
         "hints": hints("Diagnose encoders, memory, incidents or soak"),
         "doc": (
-            "Explains why one saved run is slow or stalls, read-only; for differences between runs use perf_compare, "
+            "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, "
             "for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into "
             "too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by "
-            "default), plus bottleneck, stutter, hitches and GPU_STUCK_NO_PRESENT; runs recorded before 0.4.0 are "
+            "default), plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT; runs before 0.4.0 are "
             "refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; "
-            "refused when the run has no resource_allocations (record it with tier standard or deep). "
+            "refused without resource_allocations (record it with tier standard or deep). "
             "action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. "
-            "action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns the findings and suggested_actions; run the first one that fits."
+            "action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits."
         ),
     },
     "trace_query": {

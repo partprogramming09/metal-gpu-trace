@@ -2355,3 +2355,52 @@ def test_incidents_and_soak_refuse_a_broken_summary(tmp_path):
                 assert "not in the form" in str(error), (run, str(error))
     finally:
         config.OUT = saved
+
+
+def _hitch(cpu, ms=2000.0, idle=None, cause="idle_wait", window="onscreen"):
+    return {"interval_ms": ms, "window_ms": [5000.0, 5000.0 + ms], "gpu_idle_ms": ms if idle is None else idle,
+            "cpu_pct": cpu, "cause": cause, "window_state": window}
+
+
+def test_pauses_tells_an_idle_program_from_a_busy_one():
+    """A second or more with no frame and an idle GPU is a pause, named by the program's CPU use; a short
+    one, one with another cause, GPU work or a window nobody could see, and one with no CPU sample are not."""
+    from metal_gpu_trace.analysis_advice import pause_advice, pauses
+    for hitch, kind in ((_hitch(0.0), "idle"), (_hitch(98.8, cause="cpu_or_wait"), "busy"),
+                        (_hitch(310.0, cause="cpu_or_wait"), "busy"), (_hitch(75.1, cause="cpu_or_wait"), "busy"),
+                        (_hitch(40.0, cause="cpu_or_wait"), "unclear"),
+                        (_hitch(0.0, window="no_window"), "idle"), (_hitch(0.0, window=None), "idle"),
+                        (_hitch(0.0, ms=999.0), None), (_hitch(0.0, idle=900.0), None), (_hitch(None), None),
+                        (_hitch(98.0, cause="shader_compile"), None), (_hitch(98.0, cause="disk_read"), None),
+                        (_hitch(0.0, window="offscreen"), None), (_hitch(0.0, window="covered"), None), (_hitch(0.0, cause="thermal"), "idle")):
+        got = pauses({"hitches": {"worst": [hitch]}})
+        assert [f["kind"] for f in got] == ([kind] if kind else []), (hitch, got)
+    both = pauses({"hitches": {"worst": [_hitch(0.0, ms=9000.0)]}, "last_pause": {"from_s": 20.0, "span_s": 3.0, "cpu_pct": 99.0}})
+    assert [f["to_end"] for f in both] == [False, True], both
+    for busy_s, kind in ((5.0, "gpu"), (0.4, "idle")):  # GPU work with no owner, long enough to be the pause or not
+        got = pauses({"hitches": {"worst": [_hitch(0.0)]}, "gpu_unattributed": {"longest_submission": {"busy_s": busy_s}}})
+        assert [f["kind"] for f in got] == [kind], (busy_s, got)
+    said = pause_advice(both)
+    assert "for 3.0 s from 20.0 s" in said and "had not drawn again" in said and "2 such pauses" in said, said
+    for broken in (None, {}, {"hitches": None}, {"hitches": {"worst": [None, {}]}}, {"last_pause": {"from_s": "x"}, "gpu_unattributed": {"longest_submission": None}}):
+        assert pauses(broken) == [], broken
+
+
+def test_last_pause_needs_a_program_that_was_still_running():
+    """The pause a recording ends in counts only while the program lived on (its CPU samples go on) with its window in
+    sight; one that quit, or drew until the end, did not pause."""
+    from metal_gpu_trace.perf_report_frames import last_pause
+    cpu = [(float(t), 99.0 if t > 7000 else 10.0) for t in range(0, 14001, 10)]
+    assert last_pause([6990.0, 7000.0], cpu) == {"from_s": 7.0, "span_s": 7.0, "cpu_pct": 99.0}
+    assert last_pause([13500.0], cpu) is None
+    assert last_pause([7000.0], [c for c in cpu if c[0] < 7300]) is None, "it quit"
+    assert last_pause([], cpu) is None and last_pause([7000.0], []) is None
+    # a moment under another window does not explain a long pause, most of it under one does
+    seen = [(t * 1000, "covered" if t == 9 else "onscreen") for t in range(7, 14)]
+    assert last_pause([7000.0], cpu, seen) is not None and last_pause([7000.0], cpu, [(t, "offscreen") for t, _ in seen]) is None
+    # nor is one with a cause that the trace names: a load that compiles shaders, reads the disk or takes memory
+    for known in ({"compiler": [(8000.0, 9000.0)]}, {"disk": [(8000.0, 300.0)]}, {"waits": [(7000.0, 13000.0)]},
+                  {"memory": [(6000.0, 0), (9000.0, 64 * 2**20)]}):
+        assert last_pause([7000.0], cpu, **known) is None, known
+    assert last_pause([7000.0], cpu, compiler=[(100.0, 200.0)], disk=[(8000.0, 1.0)], waits=[]) is not None
+    assert last_pause([7000.0], cpu, [(9000, "covered")]) is None and last_pause([7000.0], cpu, [(3000, "covered")]) is not None
