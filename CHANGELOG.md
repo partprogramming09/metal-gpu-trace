@@ -3,17 +3,19 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.5 — 2026-12-25
+
+(Pauses named on macOS: a program that stops drawing for a second or more no longer reads as smooth, and experiments, always-on-top windows and hung exports are reported as they are. Proof: [docs/evidence/v0.43.5.md](docs/evidence/v0.43.5.md).)
 
 ### Added
 
-- ✨ `perf_diagnose` names the pauses in which a program draws nothing for a second or more without giving the GPU work (macOS): `pauses` says when, for how long, whether the CPU was idle (a lock, another process, or nothing new to draw) or busy (a loop, a load), whether the GPU was running work with no owner, and whether it ever drew again. Until now such a run could read `SMOOTH`. The summary's new `last_pause` holds the one a recording ends in. Tried on a small Metal program made to wait and to spin, for 2 s and until the end; not on a real game, and it does not name the function at fault.
+- ✨ `perf_diagnose` names the pauses in which a program draws nothing for a second or more without giving the GPU work (macOS): `pauses` says when, for how long, whether the CPU was idle (a lock, another process, or nothing new to draw) or busy (a loop, a load), whether the GPU was running work with no owner, and whether it ever drew again. Until now such a run could read `SMOOTH`. The summary's new `last_pause` holds the one a recording ends in. Tried on a small Metal program made to wait and to spin, for 2 s and until the end; not on a real game, and it does not name the function at fault. [proof](docs/evidence/v0.43.5.md#pauses)
 
 ### Fixed
 
-- 🐛 `perf_experiment` (`ab`, `sweep`, `cold_warm`) names the runs recorded while another process loaded the GPU (`noisy_environment`) or that stopped presenting (`unpresented`), as `perf_compare` already did. No verdict changes.
-- 🐛 On macOS, `window_visibility` said `no_window` for a visible program whose window is kept above the others; such a window now counts when the program has no ordinary one on screen.
-- 🐛 On macOS, an export that runs out of time or a damaged table ends in one line that says so. It ended in a traceback with local paths, and the first left a temporary file behind.
+- 🐛 `perf_experiment` (`ab`, `sweep`, `cold_warm`) names the runs recorded while another process loaded the GPU (`noisy_environment`) or that stopped presenting (`unpresented`), as `perf_compare` already did. No verdict changes. [proof](docs/evidence/v0.43.5.md#runs-that-do-not-compare)
+- 🐛 On macOS, `window_visibility` said `no_window` for a visible program whose window is kept above the others; such a window now counts when the program has no ordinary one on screen. [proof](docs/evidence/v0.43.5.md#a-window-above-the-others)
+- 🐛 On macOS, an export that runs out of time or a damaged table ends in one line that says so. It ended in a traceback with local paths, and the first left a temporary file behind. [proof](docs/evidence/v0.43.5.md#an-export-that-hangs)
 
 ## 0.43.4 — 2026-12-25
 

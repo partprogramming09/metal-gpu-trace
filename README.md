@@ -135,6 +135,13 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
+Version 0.43.5 names the pauses of a program on macOS:
+
+- ✨ **When it stopped drawing.** `perf_diagnose` says when a program drew nothing for a second or more, for how long, whether its CPU was idle or busy, and whether it ever drew again. A still menu pauses too, and the text says so. Proof: [pauses](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#pauses)
+- 🐛 **Runs that do not compare.** `perf_experiment` names the runs recorded while another program used the GPU, or that stopped presenting. Proof: [runs that do not compare](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#runs-that-do-not-compare)
+- 🐛 **Always-on-top windows.** A window kept above the others is no longer reported as missing. Proof: [a window above the others](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#a-window-above-the-others)
+- 🐛 **Hung exports.** An export that runs out of time ends in one clear line and leaves no file behind. Proof: [an export that hangs](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#an-export-that-hangs)
+
 Version 0.43.4 names drawing faults on macOS:
 
 - ✨ **Faults named as they happen.** `metal-gpu-trace watch-window PROGRAM` looks at a running program's window twice a second and says when it goes black, magenta or flickers, with the picture saved. Deformed or missing objects are not detected: it keeps up to four pictures for you to look at. Proof: [watching a window](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#watching-a-window)
