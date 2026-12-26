@@ -10,15 +10,36 @@
 
 ## In short
 
-metal-gpu-trace measures how hard a program works the graphics chip (the GPU) of a Mac with Apple silicon or of a Windows PC (PresentMon), and whether its pictures come out evenly. It is for people who port or test games and apps on a Mac (Windows games under Wine included), and for the AI coding agents that help them.
+metal-gpu-trace measures how hard a game or app works the graphics chip (the GPU) and how smoothly it runs, on a Mac with Apple silicon or on a Windows PC (with PresentMon). You ask your AI agent in plain words; it records the program and answers with numbers.
+
+It is for people who port, test or build games and apps, Windows games under Wine on a Mac included.
 
 Real example: a 20-second recording of the `drawstress` test program ran at 104.5 FPS, and the GPU needed 5.6 ms to draw each picture (see [A first result](#a-first-result)).
 
-Ask your agent to record again after a change, and it says with numbers whether the program got faster, slower or stayed the same. It needs Xcode to record on macOS (on Windows, PresentMon records instead), and it does not fix the program.
+Ask your agent to record again after a change, and it says whether the program got faster, slower or stayed the same. Recording needs Xcode on macOS and PresentMon on Windows. It finds and measures the problem; it does not fix the program.
+
+## What you can ask
+
+| You notice | Say to your agent | It answers |
+|---|---|---|
+| It feels slow | "Record my game for 30 seconds. What holds it back?" | FPS, GPU time per picture, and whether the limit is the GPU, the CPU or the screen |
+| It stutters | "Show me the worst stutters" | The worst ones one by one, and what was happening around each |
+| It froze for a moment | "Did it stop drawing?" | When, for how long, whether its CPU was idle or busy, and whether it drew again (macOS) |
+| It crashed | "Record it while I make it crash. Where did it fail?" | The kind of crash and, when macOS wrote a report, the second and the library it failed in (macOS) |
+| Black, magenta or flickering picture | "Watch my game's window for a minute" | What it saw, at which second, with the picture saved (macOS) |
+| You changed something | "Record it with and without the change, three times each" | Better, worse, same, or not enough data to say |
+| Memory keeps growing | "Record 90 seconds. Does its memory grow?" | Whether graphics memory kept growing, and whether the program slowed down (macOS) |
+
+It does not detect deformed, missing or misplaced objects: it saves pictures so that you can look. The steps for each job: [Using it](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/using-it.md).
 
 ## How it works
 
-Your AI agent calls the metal-gpu-trace server. The server starts Instruments (Apple's profiler, installed with Xcode), which records the program for the seconds you asked. It writes a summary (a JSON file with the numbers) and two small tables, one row per frame and one for memory. The agent reads them back and compares them with other recordings or with a saved reference.
+1. Your AI agent asks the metal-gpu-trace server for a recording.
+2. The server starts Instruments (Apple's profiler, installed with Xcode; PresentMon on Windows), which records the program for the seconds you asked.
+3. The server writes a summary (a JSON file with the numbers) and small tables beside it.
+4. The agent reads the summary, compares it with other recordings or a saved reference, and tells you what it means.
+
+The recordings stay in a folder on your computer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/partprogramming09/metal-gpu-trace/main/docs/guides/img/readme-flow-dark.svg">
@@ -32,20 +53,48 @@ Details for people who change the code: [How it works](https://github.com/partpr
 
 | | macOS (Apple silicon) | Windows |
 |---|---|---|
-| Recording engine | Instruments' Metal System Trace through `xctrace` (needs Xcode) | [PresentMon](#windows); without it, DWM composition intervals (`gpu.source` is `dwm-composition`: whole desktop, no GPU time) |
-| Programs | Native Metal apps, and Windows programs under Wine (DXMT, MoltenVK and other translation layers) | Native Windows programs only, no Wine |
-| `.gputrace` captures | Read without Xcode (`capture_read` with `action=summary`, `diff`, `records`); `passes` names the pass and draw where a fault appears (macOS 27) | Not tested: a `.gputrace` is a Metal capture made on a Mac |
-| Drawing faults, live | `watch-window` names a black, magenta or flickering window, or a program that stopped drawing, as it happens | Not available |
-| [CI gate](#ci-gate) | `check` and `gate` on a self-hosted macOS runner | `check` and `gate` read saved runs, and their command-line tests run on Windows CI; no example job |
+| Programs | Native apps, and Windows programs under Wine | Native Windows programs |
+| Needs | Xcode | [PresentMon](#windows); without it, only the timing of the whole desktop, with no GPU time |
+| Speed, stutter, before and after | Yes | Yes |
+| Pauses and crash reports | Yes | No |
+| Black, magenta or flickering window, live | Yes | No |
+| `.gputrace` captures (the draw commands of a few frames) | Yes, without Xcode; naming the draw at fault needs macOS 27 | Not tested |
+| [Automatic check on a build server](#ci-gate) | Yes, on your own Mac runner | Reads saved recordings; no example job |
 
 ## Start in 4 steps
 
-1. **Install Xcode** from the App Store. Open the Terminal app (press Cmd+Space, type "Terminal", press Enter; it is a window where you type commands) and type `xcrun xctrace version`: it should print a version.
-2. **Install uv**, a tool that downloads and runs the server for you. In the Terminal: `brew install uv` (Homebrew is the Mac's usual installer for command-line tools; if `brew` is not found, install it from brew.sh first).
-3. **Connect the server to your agent.** An MCP server is a small helper program that gives your AI agent new tools. Run `uvx metal-gpu-trace init` to set up every AI app it finds at once, or, for Claude Code, paste this in the Terminal (`METAL_TRACE_OUT` is the folder where recordings are saved): `claude mcp add --scope user metal-trace -e METAL_TRACE_OUT=$HOME/perf-runs -- uvx metal-gpu-trace`. For other AI apps see [MCP server](#mcp-server).
-4. **Ask:** "Record my app for 30 seconds, then tell me its FPS and how long the GPU takes per frame." For a Windows program under Wine (software that runs Windows programs on a Mac), also add `-e METAL_TRACE_WINE=/path/to/wine` to the command of step 3 (see [Install](#install)).
+On a Mac (for Windows see [Windows](#windows)):
 
-Already installed? [Using it](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/using-it.md) walks through five typical jobs. Not sure what to read? [Where to start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/README.md#where-to-start) says what to read if you are a user, an AI agent or a contributor.
+1. **Install Xcode** from the App Store and open it once.
+2. **Install uv**, the tool that downloads and runs the server. Open the Terminal app (press Cmd+Space, type "Terminal", press Enter) and type `brew install uv`. If `brew` is not found, install Homebrew from brew.sh first.
+3. **Connect the server to your AI apps**, then restart them. This finds the ones you have and adds the server to each:
+
+   ```sh
+   uvx metal-gpu-trace init
+   ```
+
+   For a Windows program under Wine, add `--wine /path/to/wine`. To set up one app by hand, see [MCP server](#mcp-server).
+4. **Ask your agent:** "Record my app for 30 seconds, then tell me its FPS and how long the GPU takes per frame." Keep the program's window visible while it records, and have about 26 GB of free disk for those 30 seconds; the space comes back when it ends.
+
+**Is everything ready?** This checks your computer and names what is missing:
+
+```sh
+uvx metal-gpu-trace doctor
+```
+
+```text
+ok       python
+ok       xctrace
+ok       disk (temporary folder)
+ok       disk (runs folder)
+ok       screen
+ok       gpu
+ok       lock
+ok       version 0.43.5
+ok: a recording can start
+```
+
+If a recording is refused, the message says why and what to do: [When a recording fails](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/using-it.md#4-when-a-recording-fails).
 
 ## Words used here
 
@@ -84,7 +133,17 @@ A trimmed summary of a real 20-second recording of the `drawstress` test program
 }
 ```
 
-Read it like this: 2 034 frames in 20.8 s. `fps_estimate` is 104.5: it comes from the median gap between frames, so it can differ from frames divided by seconds (about 98). The GPU needed 5.6 ms per frame on average, and under 6.2 ms for 95 % of them (`p95`). The longest wait between two frames was 22.2 ms. The program sent 2 encoders per frame (the median, `p50`), and the GPU sat idle 42 % of the time. One recording says little by itself: compare two, and repeat a run before calling a difference real.
+What each number tells you:
+
+| In the summary | Here | What it means |
+|---|---|---|
+| `fps_estimate` | 104.5 | Pictures per second. It comes from the median gap between frames, so it can differ from frames divided by seconds (about 98). |
+| `frame_gpu_ms` | 5.6 ms, `p95` 6.2 | GPU work per picture on average; 95 % of them needed about 6.2 ms or less. |
+| `frame_interval_ms` `max` | 22.2 ms | The longest wait between two pictures. A wait far above the others is a stutter you can see. |
+| `encoders` `per_frame` | 2 | Blocks of GPU commands per picture (the median). Many tiny ones waste time. |
+| `idle_share` | 0.422 | The GPU had nothing to do 42 % of the time, so it was not the limit. |
+
+One recording says little by itself: compare two, and repeat a run before calling a difference real.
 
 <details>
 <summary>See an AI agent check a new recording in 2 tool calls</summary>
@@ -135,44 +194,14 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.5 names the pauses of a program on macOS:
+Version 0.43.5 tells you when a program stopped drawing (macOS):
 
-- ✨ **When it stopped drawing.** `perf_diagnose` says when a program drew nothing for a second or more, for how long, whether its CPU was idle or busy, and whether it ever drew again. A still menu pauses too, and the text says so. Proof: [pauses](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#pauses)
-- 🐛 **Runs that do not compare.** `perf_experiment` names the runs recorded while another program used the GPU, or that stopped presenting. Proof: [runs that do not compare](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#runs-that-do-not-compare)
-- 🐛 **Always-on-top windows.** A window kept above the others is no longer reported as missing. Proof: [a window above the others](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#a-window-above-the-others)
-- 🐛 **Hung exports.** An export that runs out of time ends in one clear line and leaves no file behind. Proof: [an export that hangs](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#an-export-that-hangs)
+- ✨ **When it stopped drawing.** If the program drew nothing for a second or more, you now learn when, for how long, whether its CPU was idle or busy, and whether it drew again. A still menu pauses too, and the answer says so. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#pauses)
+- 🐛 **Unfair comparisons are named.** An experiment says which recordings were disturbed by another program using the GPU, or stopped showing pictures. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#runs-that-do-not-compare)
+- 🐛 **Always-on-top windows are found.** They are no longer reported as missing. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#a-window-above-the-others)
+- 🐛 **A clear message when reading a recording takes too long.** One line says so, and no file is left behind. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#an-export-that-hangs)
 
-Version 0.43.4 names drawing faults on macOS:
-
-- ✨ **Faults named as they happen.** `metal-gpu-trace watch-window PROGRAM` looks at a running program's window twice a second and says when it goes black, magenta or flickers, with the picture saved. Deformed or missing objects are not detected: it keeps up to four pictures for you to look at. Proof: [watching a window](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#watching-a-window)
-- ✨ **Hung or just still.** The same watch tells a program that stopped drawing (`stopped_drawing`) from a menu that stands still, and says how its window was. Proof: [a stopped program or a still menu](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#a-stopped-program-or-a-still-menu)
-- ✨ **The pass at fault.** `capture_read` with `action=passes` names the render pass and the draw where a fault appears in a `.gputrace`, alone or against a good capture (macOS 27). Proof: [the pass at fault](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.4.md#the-pass-at-fault)
-
-Version 0.43.3 fixes how macOS recordings stop their program:
-
-- 🐛 **Only its own program.** A process list that fails as a recording ends or is cancelled can no longer make it stop another program. When it cannot tell, it stops nothing and says so (`program_left_running`). Proof: [stopping the right program](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.3.md#stopping-the-right-program)
-- 🐛 **No child left behind.** A child that ignores the request to end is also stopped when the program that started it has already ended. Proof: [stopping the right program](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.3.md#stopping-the-right-program)
-
-Version 0.43.2 fixes macOS recordings:
-
-- 🐛 **One failed reading, one lost sample.** When the system's process list fails once, the recording misses that second of resident memory only; memory, GPU activity and memory pressure stopped there for the rest of it. A launched program is also stopped at the end when that failure came as it started. Proof: [one failed reading](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#one-failed-reading)
-- 🐛 **The lock stays with its owner.** A second recording no longer takes the lock of the one that is running when the process list fails as it checks. Proof: [the lock and the start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#the-lock-and-the-start)
-- 🐛 **A start that tries again.** A process list that fails as a recording starts is asked up to three times; one failure ended the recording with no message. Proof: [the lock and the start](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.2.md#the-lock-and-the-start)
-
-Version 0.43.1 fixes macOS recordings:
-
-- 🐛 **Program names.** A program whose name or folder holds `awk` or `zsh`, such as `Blackhawk.exe`, is found again: its disk reads, resident memory and window are measured and `perf_attach` finds it by name. Proof: [program names](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#program-names)
-- 🐛 **Disk reads on the right hitch.** `disk_read` names the hitch that read, not a later pause. Proof: [disk reads on the right hitch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#disk-reads-on-the-right-hitch)
-- 🐛 **No false bursts.** A second whose disk reading failed no longer shows as a burst of everything read so far. Proof: [no false bursts](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.1.md#no-false-bursts)
-
-Version 0.43.0 can wait for a rare bug: a watched recording runs as long as you allow and keeps only the frames just before the program says something went wrong; a macOS recording now says how the program crashed, under Wine too; references can now be deleted; older versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
-
-- ✨ **Watched recording.** `perf_record` with `watch=true` waits up to `seconds` and stops 1 s after the program writes a `watchdog` row to its events file; the summary's `watch` says when, and the trace keeps the frames just before it (about 5 s on macOS). Proof: [watch](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#watch)
-- 🧪 **Watched recording on Windows.** The same on Windows with PresentMon, keeping the last 30 s of frames; tried only with stubs so far. Proof: [watch on Windows](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#watch-on-windows)
-- ✨ **Reference delete.** `perf_baseline` with `action=delete` removes a reference and keeps its runs, so `perf_runs_delete` can remove them next. Proof: [reference delete](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#reference-delete)
-- ✨ **Crash reports.** A macOS recording reads the crash reports macOS writes for the program and its children: the summary's `crash` says the exception, the signal, the second and the library it crashed in, with no path or address. Proof: [crash reports](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#crash-reports)
-- ✨ **Crashes under Wine.** Where macOS writes no report, the summary's `wine_crash` says what Wine caught, such as a `page fault` on `write`. Proof: [crashes under Wine](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.0.md#crashes-under-wine)
-- 🐛 **Event clock.** On macOS, the program's events and the samples of memory pressure and window state are matched to hitches from the trace's own start; until now they landed about 2 s off.
+Earlier versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -214,7 +243,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.39.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.5`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
@@ -228,6 +257,11 @@ uvx metal-gpu-trace init --dry-run                       # show what it would wr
 uvx metal-gpu-trace init --client cursor --wine /path/to/wine
 ```
 
+<details>
+<summary>All the options of <code>init</code>, and what it does to an existing config</summary>
+
+<br>
+
 Options: `--client claude-code|claude-desktop|cursor|codex|vscode`, `--wine DIR` (a Wine directory holding
 `bin/wine`; `METAL_TRACE_WINE` is used when set), `--out DIR`, `--dry-run`, `--project`. An existing JSON config is
 merged (your other servers stay) and copied to `<file>.bak` first; a file that is not valid JSON is refused untouched.
@@ -235,6 +269,8 @@ For Codex the block is appended to `config.toml` when missing, and only shown wh
 already there. Claude Code is registered with `claude mcp add`, not by editing its file. VS Code needs `--project`
 (it writes `.vscode/mcp.json`); `--project` files hold absolute paths of your machine, so keep them out of git. init is
 supported on macOS and Windows; on other systems it says "not supported yet". Restart the app afterwards.
+
+</details>
 
 ### Claude Code
 
@@ -268,6 +304,11 @@ full path `where uvx` prints) and Windows paths with doubled backslashes. Run th
 
 These apps do not expand `~` or `$HOME`: write absolute paths.
 
+<details>
+<summary>The config to paste, and where each app keeps its file</summary>
+
+<br>
+
 ```json
 {
   "mcpServers": {
@@ -290,9 +331,16 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 | VS Code | `.vscode/mcp.json` in the project; the top key is `servers`, and the server adds `"type": "stdio"` |
 | Codex CLI | `~/.codex/config.toml`: a `[mcp_servers.metal-trace]` table with the same `command`, `args` and `env` |
 
+</details>
+
 ### Tools
 
 15 tools in four groups (the 20 older names still work for one minor version with a deprecation notice). Your agent picks them; you rarely call one yourself. Every tool also takes an optional `fields`, a list of dotted paths such as `common.frame_pacing.fps_1pct_low`: the result keeps only those (on a page, in each row), so the agent reads a few numbers instead of a whole summary. A path that matches nothing is listed in `_meta.fields_missing`. Each tool's arguments are in [Server and transport](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/registry.md).
+
+<details>
+<summary>The 15 tools and what each is for</summary>
+
+<br>
 
 | Group | Tools (what each is for) |
 | --- | --- |
@@ -300,6 +348,8 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 | Judge and compare | `perf_runs` (`action=list` default, or `history` across a prefix), `perf_compare` (`action=pair` default, or `matrix` for 3–8 runs), `perf_check` (`action=baseline` default, or `budgets` against explicit limits), `perf_diagnose` (`action=encoders` default, `memory` for Metal allocations by type, `incidents` for the worst hitches one by one, or `soak` for memory growth and slowdown over a long run), `perf_runs_delete` (removes recordings you no longer need; `dry_run` is true by default, and runs a reference lists are refused) |
 | Dig deeper | `perf_export_trace` (frames for Perfetto or Chrome), `trace_query` (`action=query` default, `tables`, or `count` on a kept `.trace`), `capture_read` (`action=summary` default, `diff`, `records`, or `passes` for the pass and draw where a fault appears, on `.gputrace` captures), `screenshots_check` (black, flat, frozen or flickering PNG screenshots; `grid_cells` adds magenta, local flicker and spreading black; `process` watches a running window instead), `wine_log_census` (what a Wine debug log says is missing or wrong) |
 | Setup and test programs | `perf_setup` (`action=doctor` default, `project`, `gpu_family`, or `workloads`), `perf_install` (`action=workload` checked by SHA-256, or `presentmon` on Windows; Claude Code asks first) |
+
+</details>
 
 The test programs, their arguments (`workload`, `api`, `dim`, `size`, `example`) and the Mac levers are in [Test programs](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/test-programs.md). Reading numbers across runs: [Reading and comparing](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/summarizing/reading-and-comparing.md).
 
@@ -322,7 +372,14 @@ jobs:
 
 Fixed limits instead of a reference saved on the runner: `metal-gpu-trace gate RUN [--budgets FILE]` reads `metal-gpu-trace.budgets.json` from the project (`{"version": 1, "budgets": {"fps": {"min": 55}, "gpu_ms_p95": {"max": 12.5}}}`) and prints one JSON line with a result per budget, in the file's order. Exit code 0: every number within its limits; 1: one is over its `max` or under its `min`; 2: it could not judge (no budgets file or a malformed one, no such run, under 100 frames, a program that stopped presenting, or a budgeted metric the recording cannot measure). The metrics a file may name are `fps`, `fps_1pct_low`, `gpu_ms_mean`, `gpu_ms_p95`, `frame_interval_ms_p95`, `stutter_rate_pct`, `hitches` and `metal_mib_peak`.
 
+<details>
+<summary>Importing the results of a <code>bench.ps1</code> run</summary>
+
+<br>
+
 `metal-gpu-trace import-bench FILE.json...` reads the result file a `bench.ps1` run leaves for a Windows run and saves it in the runs folder as a recording, so `perf_runs`, `perf_compare` and `perf_history` list it. Only the frame-time jitter is the same measurement in both tools; FPS, the 1 % low and the hitches use other formulas under the same names, so they stay empty and the imported values keep their own names under `vegaflow_bench`. Because of that, `gate` says a metric cannot be measured on an imported run instead of judging it. Importing the same file again prints `same`.
+
+</details>
 
 ## If you want to understand...
 

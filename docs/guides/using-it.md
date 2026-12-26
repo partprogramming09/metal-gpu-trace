@@ -115,7 +115,7 @@ Most failures are a refusal **before** anything starts, and the message says wha
 | Another recording is running | Wait. If none is running, the message names a folder that marks a recording in progress; delete that folder only if you are sure none is running. |
 | No Wine at `bin/wine`, or not an executable file | Check the path you gave. |
 
-To see everything the server finds missing on this computer, run `uvx metal-gpu-trace init --dry-run`: it writes nothing and prints a `note:` for each missing piece, with the fix. If a recording started but the answer looks wrong, say: **"Why does this recording look wrong?"** The agent reads the summary and the checks. Deeper detail: [Preflight](./recording/preflight.md) and [Failures](./recording/failures.md).
+To check this computer before a recording, run `uvx metal-gpu-trace doctor`: it lists each thing a recording needs, says what is missing, and ends by saying whether a recording can start. If a recording started but the answer looks wrong, say: **"Why does this recording look wrong?"** The agent reads the summary and the checks. Deeper detail: [Preflight](./recording/preflight.md) and [Failures](./recording/failures.md).
 
 ## 5. Windows with PresentMon
 
