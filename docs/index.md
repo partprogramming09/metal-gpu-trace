@@ -24,7 +24,7 @@ files of each release. Status as of 2026-11-26.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.43.5, 2026-12-25 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.43.6, 2026-12-25 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |

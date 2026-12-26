@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.43.6 — 2026-12-25
+
+(Documentation only: the README starts from what you want to know and how to check your computer. The code is that of 0.43.5. Proof: [docs/evidence/v0.43.6.md](docs/evidence/v0.43.6.md).)
+
+### Changed
+
+- 🛠️ The README, also the page on PyPI, says in plain words what you can ask your agent and what it answers, explains each number of a result in a table, lists only the latest version under "What's new" and folds the long reference parts. [proof](docs/evidence/v0.43.6.md#the-readme)
+- 🛠️ The README and the user guide now recommend `metal-gpu-trace doctor` to check a computer before recording, `init` to connect every AI app at once, and state the free disk a recording needs. [proof](docs/evidence/v0.43.6.md#checking-the-computer-first)
+
 ## 0.43.5 — 2026-12-25
 
 (Pauses named on macOS: a program that stops drawing for a second or more no longer reads as smooth, and experiments, always-on-top windows and hung exports are reported as they are. Proof: [docs/evidence/v0.43.5.md](docs/evidence/v0.43.5.md).)

@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.5
+ok       version 0.43.6
 ok: a recording can start
 ```
 
@@ -194,14 +194,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.5 tells you when a program stopped drawing (macOS):
+Version 0.43.6 makes the instructions clearer; the tool itself works as in 0.43.5:
 
-- ✨ **When it stopped drawing.** If the program drew nothing for a second or more, you now learn when, for how long, whether its CPU was idle or busy, and whether it drew again. A still menu pauses too, and the answer says so. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#pauses)
-- 🐛 **Unfair comparisons are named.** An experiment says which recordings were disturbed by another program using the GPU, or stopped showing pictures. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#runs-that-do-not-compare)
-- 🐛 **Always-on-top windows are found.** They are no longer reported as missing. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#a-window-above-the-others)
-- 🐛 **A clear message when reading a recording takes too long.** One line says so, and no file is left behind. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.5.md#an-export-that-hangs)
+- 🛠️ **Start from your problem.** This page now says what you can ask your agent, what it answers and what each number means. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.6.md#the-readme)
+- 🛠️ **Check your computer first.** `metal-gpu-trace doctor` names what is missing before you record, and how to fix it. The command is not new; these pages did not recommend it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.6.md#checking-the-computer-first)
 
-Earlier versions: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.5, which says when a program stopped drawing: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -243,7 +241,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.5`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.6`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
