@@ -219,10 +219,29 @@ def wine_version(printed):
     return lines[0] if lines else None
 
 
-def layer_of(wine, prefix, program_env=""):
+def is_32bit(program):
+    """Returns whether a Windows program is a 32-bit one, from its PE header. A .NET program says 32 bits also when it
+    runs as 64 (AnyCPU), so it counts as 64, and so does a file that is missing or is no PE."""
+    try:
+        with open(program, "rb") as f:
+            head = f.read(64)
+            if len(head) < 64 or head[:2] != b"MZ":
+                return False
+            f.seek(int.from_bytes(head[60:64], "little"))
+            pe = f.read(24 + 224)  # signature, file header and the optional header of a 32-bit program
+    except OSError:
+        return False
+    if len(pe) < 24 + 96 or pe[:4] != b"PE\0\0" or pe[4:6] != b"\x4c\x01":
+        return False
+    directories = int.from_bytes(pe[24 + 92:24 + 96], "little")
+    return directories <= 14 or not any(pe[24 + 208:24 + 216])  # data directory 14: the .NET header
+
+
+def layer_of(wine, prefix, program_env="", program=None):
     """Returns what identifies the translation layer a recording runs on: the Wine version, the overrides in force
-    and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. Which of
-    the two copies Wine loads is not known: Instruments does not keep Wine's own log."""
+    and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. A 32-bit
+    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. Which of the two copies Wine
+    loads is not known: Instruments does not keep Wine's own log."""
     # NAME=/an/absolute/path keeps only the file name, so summaries can be shared
     pairs = [pair.partition("=") for pair in program_env.split()]
     env = " ".join(f"{k}={pathlib.Path(v).name}" if s and v.startswith("/") else k + s + v for k, s, v in pairs)
@@ -237,13 +256,17 @@ def layer_of(wine, prefix, program_env=""):
     except (OSError, subprocess.TimeoutExpired):
         version = None
     caller = os.environ.get("WINEDLLOVERRIDES")
+    windows, bits32 = prefix / "drive_c" / "windows", program is not None and is_32bit(program)
+    builtin = wine / "lib" / "wine" / ("i386-windows" if bits32 else "x86_64-windows")
+    # a prefix made for 32 bits only has no syswow64
+    system = windows / ("syswow64" if bits32 and (windows / "syswow64").is_dir() else "system32")
     identity = {
-        "wine": wine.name, "wine_version": version,
+        "wine": wine.name, "wine_version": version, **({"bits": 32} if bits32 else {}),
         # what perf_record.sh passes, then the prefix's registry entries
         "overrides": {"environment": f"{caller};mscoree=;mshtml=" if caller else "mscoree=;mshtml=",
                       "registry": registry_overrides(prefix)},
-        "dlls": {name: {"builtin": workloads.file_id(wine / "lib" / "wine" / "x86_64-windows" / f"{name}.dll"),
-                        "prefix": workloads.file_id(prefix / "drive_c" / "windows" / "system32" / f"{name}.dll")}
+        "dlls": {name: {"builtin": workloads.file_id(builtin / f"{name}.dll"),
+                        "prefix": workloads.file_id(system / f"{name}.dll")}
                  for name in LAYER_DLLS},
     }
     # a prefix copy identical to Wine's (Wine's first boot makes one) is the same DLL, so it changes nothing
@@ -655,7 +678,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     added = [name for name, on in (("Metal GPU Counters", counters), (perf_report.VM_INSTRUMENT, memory_faults)) if on]
     if added:
         env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), *added]))
-    layer = layer or layer_of(wine, prefix, env["PERF_ENV"])
+    layer = layer or layer_of(wine, prefix, env["PERF_ENV"], pathlib.Path(workdir, command[0]))
     # Virtual Memory Trace adds a long export like the counters' (about 1 000 rows per recorded second)
     limit = deadline(seconds, True) if (counters or memory_faults) and sys.platform != "win32" else deadline(seconds)
     progress(0, limit, worst_case_message(limit, sys.platform == "win32"))

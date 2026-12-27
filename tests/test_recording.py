@@ -166,6 +166,18 @@ def test_rosetta_layer(tmp_path):
     assert shipped["apis"]["mtl-x64"]["rosetta"] is True and shipped["size_variables"] == ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"]
     assert "workloads-9" in shipped["url"] and len(shipped["sha256"]) == 64
 
+def test_workloads_workflow():
+    """The workflow that builds the drawstress archive puts in it every program of the catalogue and the 32-bit one,
+    checks that this one is 32-bit, and applies every patch of workloads/."""
+    from metal_gpu_trace import config
+    root = pathlib.Path(__file__).parent.parent
+    workflow = (root / ".github" / "workflows" / "workloads.yml").read_text()
+    for program in {run["program"] for run in config.WORKLOADS["drawstress"]["apis"].values()} | {"drawstress-x86.exe"}:
+        assert f"-type f -name example-17-drawstressRelease{'.exe' if program.endswith('.exe') else ''})\" drawstress/{program}\n" in workflow, program
+    for patch in (root / "workloads").glob("*.patch"):
+        assert f"apply ../workloads/{patch.name}\n" in workflow, patch.name
+    assert 'file drawstress/drawstress-x86.exe | grep -q "PE32 executable.*80386"' in workflow
+
 def test_size(tmp_path):
     """size ("WxH") becomes the workload's two size variables, is refused for a workload without them or when badly
     written, and perf_sweep can sweep it."""
@@ -262,6 +274,37 @@ def test_layer(tmp_path):
     assert not recording.layer_change({"layer": runs["native"]}, {"layer": runs["one"]}, "a", "b")["same"]
     assert recording.layer_change({}, {"layer": runs["one"]}, "old", "b")["missing_in"] == ["old"]
     assert recording.layer_label(runs["native"]) == "native" and recording.layer_label(one).endswith("mullion-wine wine-11.0")
+
+def test_layer_of_a_32bit_program(tmp_path):
+    """A 32-bit program's layer is read from the 32-bit folders of Wine and the prefix; a 64-bit, .NET or unreadable
+    one keeps the 64-bit folders and the fingerprint it had."""
+    from metal_gpu_trace import recording
+
+    def pe(name, machine, dotnet=False, directories=16):
+        head = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18)
+        optional = bytearray(224)
+        optional[92:96] = directories.to_bytes(4, "little")
+        optional[208:216] = b"\1" * 8 if dotnet else bytes(8)
+        # with fewer directories the section table starts earlier, where the .NET entry would be
+        (tmp_path / name).write_bytes(head + optional[:96 + 8 * directories] + b"\1" * 40 * (directories < 16))
+        return tmp_path / name
+
+    wine, windows = tmp_path / "wine", tmp_path / "prefix" / "drive_c" / "windows"
+    for folder in (wine / "lib" / "wine" / "x86_64-windows", wine / "lib" / "wine" / "i386-windows", windows / "syswow64", windows / "system32"):
+        folder.mkdir(parents=True)
+        (folder / "d3d11.dll").write_text(folder.name)
+    layer = lambda *program: recording.layer_of(str(wine), str(tmp_path / "prefix"), "", *program)
+    size = lambda found: {k: v and v["bytes"] for k, v in found["dlls"]["d3d11"].items()}
+    x86, wide = layer(pe("x86.exe", 0x14C)), layer()
+    assert x86["bits"] == 32 and size(x86) == {"builtin": len("i386-windows"), "prefix": len("syswow64")}
+    assert "bits" not in wide and size(wide) == {"builtin": len("x86_64-windows"), "prefix": len("system32")}
+    assert layer(pe("small.exe", 0x14C, directories=2)) == x86, "a small program without the .NET entry"
+    (tmp_path / "short.exe").write_bytes(b"MZ")
+    for program in (pe("x64.exe", 0x8664), pe("anycpu.exe", 0x14C, dotnet=True), tmp_path / "short.exe", tmp_path / "missing.exe"):
+        assert layer(program) == wide, program.name
+    (windows / "syswow64" / "d3d11.dll").unlink()
+    (windows / "syswow64").rmdir()
+    assert size(layer(tmp_path / "x86.exe"))["prefix"] == len("system32"), "a 32-bit prefix"
 
 def test_workloads(tmp_path):
     """workload_fetch keeps an archive whose SHA-256 matches and refuses one that does not or that would extract
