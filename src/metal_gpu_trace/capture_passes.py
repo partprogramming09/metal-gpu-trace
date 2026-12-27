@@ -309,7 +309,7 @@ def tool_capture_passes(capture=None, a=None, b=None):
     pair = a is not None or b is not None
     if pair == (capture is not None) or (pair and (a is None or b is None)):
         raise paths.ToolError("pass capture, or a and b")
-    files = [paths.capture_file(p) for p in ((a, b) if pair else (capture,))]
+    files = [paths.run_file(p) for p in ((a, b) if pair else (capture,))]
     for file in files:
         if file.suffix != ".gputrace" or not file.exists():
             raise paths.ToolError(f"no .gputrace at {file.name}")

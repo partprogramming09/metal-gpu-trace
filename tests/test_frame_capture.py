@@ -365,7 +365,7 @@ def test_quota_and_deletion_cover_only_our_captures(patches, tmp_path):
     longest = "x" * 100 + "_20260103-000000.gputrace"
     (tmp_path / longest).mkdir()
     patches.setattr(config, "READ", [tmp_path.resolve()])
-    assert paths.capture_file(longest) == (tmp_path / longest).resolve(), "the longest label is still read by name"
+    assert paths.run_file(longest) == (tmp_path / longest).resolve(), "the longest label is still read by name"
     run_delete.tool_perf_runs_delete([longest, f"{newest}.gputrace"], dry_run=False)
     assert not (tmp_path / longest).exists()
     assert not (tmp_path / f"{newest}.gputrace").exists()

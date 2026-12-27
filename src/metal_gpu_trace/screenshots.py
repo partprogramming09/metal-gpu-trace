@@ -248,7 +248,7 @@ def read_file(path):
 def files_of(path):
     """Returns the PNG files `path` names (one file, or the PNGs of a folder, not looking into folders below), in
     natural order, or raises ToolError."""
-    where = paths.allowed(path)
+    where = paths.run_file(path)
     if where.is_dir():
         found = sorted((p for p in where.iterdir() if p.suffix.lower() == ".png" and p.is_file() and not p.is_symlink()),
                        key=lambda p: natural(p.name))
@@ -421,7 +421,7 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=No
         or not 0 <= min_ssim <= 1
     ):
         raise paths.ToolError("min_ssim is a number from 0 to 1")
-    where = paths.allowed(path)
+    where = paths.run_file(path)
     files = files_of(path)
     decoded_by_name, frames, sizes, total = {}, [], set(), 0
     for file in files:
@@ -456,7 +456,7 @@ def tool_screenshots_check(path, sequence=False, ignore_rects=None, reference=No
     result = {"frames": len(files), "ok": not findings, "findings": findings}
     if reference is None:
         return result
-    ref_where = paths.allowed(reference)
+    ref_where = paths.run_file(reference)
     ref_files = files_of(reference)
     paired, unmatched = _pair_files(files, where.is_dir(), ref_files, ref_where.is_dir())
     np, flip_mod = _load_flip()

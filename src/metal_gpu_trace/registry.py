@@ -1,4 +1,6 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
+import json
+
 from metal_gpu_trace import analysis, background_load as loadgen, capture_passes, config, experiments, frame_capture, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
 
 
@@ -681,14 +683,21 @@ PROMPTS = {
 
 def prompt_compare_layer(workload="drawstress", api="d3d12"):
     """Returns the steps of the compare-layer prompt for `workload` and `api`."""
+    entry = config.WORKLOADS.get(workload) or {}
+    panel = entry.get("shots_ignore")
+    more = " example=<the same one in both runs, from the workload's shots>" if entry.get("examples") else ""
+    more += " screenshots=[60]" if entry.get("shots") else ""
+    ignore = (f" ignore_rects={json.dumps(panel)} (bgfx's own panels, which name the API and print live figures)"
+              if panel else "")
     return (
         f"Compare {workload} in native Metal with {workload} through {api} under the Wine in METAL_TRACE_WINE, with "
         "the metal-trace tools:\n"
         f"1. perf_install action=workload name={workload} (it is skipped when already downloaded).\n"
-        f"2. perf_record label={workload}-mtl workload={workload} api=mtl seconds=20.\n"
-        f"3. perf_record label={workload}-{api} workload={workload} api={api} seconds=30.\n"
+        f"2. perf_record label={workload}-mtl workload={workload} api=mtl{more} seconds=20.\n"
+        f"3. perf_record label={workload}-{api} workload={workload} api={api}{more} seconds=30.\n"
         "4. perf_compare a=<the mtl run> b=<the other run>, and perf_diagnose on the other run for its verdict.\n"
-        "5. If both runs saved screenshots, screenshots_check path=<the other run>.shots reference=<the mtl run>.shots.\n"
+        "5. If both runs saved screenshots, screenshots_check path=<the other run>.shots reference=<the mtl run>.shots"
+        f"{ignore}.\n"
         "Report perf_compare's metrics and encoders as one table (a, b, change), then its labels with the largest "
         "change in GPU ms per frame, then the verdict. Say which runs are in too_short, and that one pair of runs is "
         "not enough to call a difference real: repeat both before concluding."

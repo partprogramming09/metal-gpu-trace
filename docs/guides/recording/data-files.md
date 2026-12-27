@@ -33,7 +33,8 @@ matches those documents today was **not verified** ([E7](./evidence-data.md)). R
 | `title`, `about`, `license` | What `workload_list` shows | `workloads.py::tool_workload_list` |
 | `url`, `sha256`, `bytes` | The pinned archive: where it is, its hash, its exact size | `workloads.py::tool_workload_fetch` |
 | `dir` | The folder inside the archive that holds the program | `workloads.py::workload_command` |
-| `apis` | For each api: `program`, `args`, `wine` (true: run under Wine), and optionally `rosetta` or `moltenvk` | `workloads.py::workload_layer`, `workloads.py::workload_command` |
+| `apis` | For each api: `program`, `args`, `wine` (true: run under Wine), and optionally `rosetta`, `moltenvk` or `shot_lag` (how many frames late the api saves a screenshot: 1 for bgfx's D3D12) | `workloads.py::workload_layer`, `workloads.py::workload_command`, `workloads.py::shot_lag` |
+| `shots`, `shots_ignore` | What takes `screenshots`: true, or the list of examples that do; and bgfx's panels as `ignore_rects`, for the default window of 1280 x 720 | `workloads.py::supports_shots`, `workloads.py::tool_workload_list` |
 | `dim_variable`, `size_variables` | The environment variables that `dim` and `size` set | `workloads.py::workload_command` |
 | `examples`, `example_traits` | The names `example` accepts, with the prefix the program takes, and the expected class and encoder counts | `workloads.py::workload_command`, `workloads.py::tool_workload_list` |
 | `downloads` | Extra archives from another publisher: `url`, `sha512`, `bytes`, `into` | `workloads.py::tool_workload_fetch` |

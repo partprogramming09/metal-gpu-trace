@@ -177,3 +177,10 @@ def test_prompts_never_pass_a_label_where_a_run_name_goes():
         labels = set(re.findall(r"\blabel=(\S+?)[ ,.]", text)) | set(re.findall(r"\bname=(\S+?)[ ,.:]", text))
         used = set(re.findall(r"\b(?:a|b|run)=(\S+?)[ ,.:]", text))
         assert not (labels & used) or labels & used <= {"r1"}, (name, labels & used)
+
+
+def test_compare_layer_takes_the_screenshots_it_compares():
+    """Step 5 compares screenshots, so the recordings ask for them where the workload can save them."""
+    bgfx, godot = text_of("compare-layer", {"workload": "bgfx-examples"}), text_of("compare-layer", {"workload": "godot"})
+    assert bgfx.count("screenshots=[60]") == 2 == bgfx.count(" example=<") and "ignore_rects=[[0, 0.06, 0.25, 0.43]]" in bgfx, bgfx
+    assert "screenshots=[60]" not in godot and "ignore_rects" not in godot and "example=<" not in godot, godot

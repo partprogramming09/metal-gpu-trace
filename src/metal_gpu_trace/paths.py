@@ -29,12 +29,12 @@ def allowed(path, roots=None):
     return resolved
 
 
-def capture_file(capture):
-    """Returns the path of a .gputrace given as a path (see `allowed`) or as the bare name perf_record (action=capture)
-    answers with (a label of up to 100, the time and the suffix), which lies in the runs folder."""
-    if name_ok(capture, 125) and not os.path.exists(capture) and (config.OUT / capture).exists():
-        capture = config.OUT / capture
-    return allowed(capture)
+def run_file(path):
+    """Returns the path of a file or folder given as a path (see `allowed`) or as the bare name a recording answers with
+    (a label of up to 100, the time and the suffix: its .gputrace, its .shots), which lies in the runs folder."""
+    if name_ok(path, 125) and not os.path.exists(path) and (config.OUT / path).exists():
+        path = config.OUT / path
+    return allowed(path)
 
 
 def name_ok(name, limit=120):
