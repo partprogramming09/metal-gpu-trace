@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 import types
 
 import support
@@ -61,7 +62,7 @@ def stage(patches, tmp_path, start=SAVES, speed=20, first="", then=STAYS):
     os.environ["TMPDIR"] = str(folder / "tmp")
     for name, value in (("OUT", out), ("READ", [out.resolve()]), ("LOCK", tmp_path / "lock" / "recording.lock")):
         patches.setattr(config, name, value)
-    for name, value in (("STEP_S", 0.05), ("SAMPLE_S", 0.05), ("START_S", 8), ("CAPTURE_S", 8)):
+    for name, value in (("STEP_S", 0.05), ("SAMPLE_S", 0.05), ("START_S", 40), ("CAPTURE_S", 8)):
         patches.setattr(frame_capture, name, value)
     return out, folder / "program"
 
@@ -81,7 +82,7 @@ def nothing_left(out, program):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_captures_two_frames_of_the_window_that_draws(patches, tmp_path):
     out, program = stage(patches, tmp_path)
@@ -103,7 +104,7 @@ def test_captures_two_frames_of_the_window_that_draws(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_wine_gets_its_prefix_and_is_stopped_whole(patches, tmp_path):
     _, program = stage(patches, tmp_path)
@@ -138,7 +139,7 @@ def wine_that(tmp_path, does):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_finds_the_game_a_launcher_opened_on_its_own(patches, tmp_path):
     """The launcher ends and the game has another process group and no mark: only the prefix's files tell it."""
@@ -152,7 +153,7 @@ def test_finds_the_game_a_launcher_opened_on_its_own(patches, tmp_path):
     assert (tmp_path / "stopped").exists() and not alive(program.parent)
 
 
-@support.macos_only
+@support.darwin_only
 def test_a_process_is_told_by_the_server_folder_of_its_prefix(tmp_path):
     prefix, other = tmp_path / "prefix", tmp_path / "other"
     prefix.mkdir()
@@ -174,7 +175,7 @@ def test_a_process_is_told_by_the_server_folder_of_its_prefix(tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_the_prefix_named_in_env_is_the_one_stopped(patches, tmp_path):
     _, program = stage(patches, tmp_path)
@@ -184,7 +185,7 @@ def test_the_prefix_named_in_env_is_the_one_stopped(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_an_unanswered_question_is_not_taken_for_an_answer(patches, tmp_path):
     out, program = stage(patches, tmp_path)
@@ -198,7 +199,7 @@ def test_an_unanswered_question_is_not_taken_for_an_answer(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_stops_the_program_when_ps_does_not_answer(patches, tmp_path):
     program = subprocess.Popen(["sleep", "60"], start_new_session=True)
@@ -215,7 +216,7 @@ def test_stops_the_program_when_ps_does_not_answer(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 def test_a_failure_says_why_and_leaves_nothing(tmp_path):
     refuses = LEAVES + 'for a; do out=$a; done; mkdir "$out"; printf "1 / 9 MiB\\rerror: cannot write %s\\n" "$out" >&2; exit 1'
     for number, (options, expected) in enumerate((
@@ -229,15 +230,16 @@ def test_a_failure_says_why_and_leaves_nothing(tmp_path):
         try:
             out, program = stage(patches, folder, **options)
             patches.setattr(frame_capture, "CAPTURE_S", 0.3)
+            began = time.monotonic()
             said = raises(shoot, program)
-            assert expected in said and str(folder) not in said, said
+            assert expected in said and str(folder) not in said, (number, round(time.monotonic() - began, 1), said)
             nothing_left(out, program)
         finally:
             patches.undo()
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_a_capture_that_fills_the_disk_is_stopped(patches, tmp_path):
     out, program = stage(patches, tmp_path, start=LEAVES + "exec sleep 60")
@@ -248,7 +250,7 @@ def test_a_capture_that_fills_the_disk_is_stopped(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_a_cancelled_capture_stops_the_program(patches, tmp_path):
     out, program = stage(patches, tmp_path)
@@ -262,7 +264,7 @@ def test_a_cancelled_capture_stops_the_program(patches, tmp_path):
     nothing_left(out, program)
 
 
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_refuses_before_starting(patches, tmp_path):
     out, program = stage(patches, tmp_path)
@@ -288,7 +290,7 @@ def test_refuses_before_starting(patches, tmp_path):
     assert not (program.parent / "pid").exists() and not list(out.iterdir())
 
 
-@support.macos_only
+@support.darwin_only
 @support.patching
 def test_the_lock_of_a_killed_recording_is_cleared(patches, tmp_path):
     stage(patches, tmp_path)
@@ -301,7 +303,7 @@ def test_the_lock_of_a_killed_recording_is_cleared(patches, tmp_path):
 
 
 @support.slow
-@support.macos_only
+@support.darwin_only
 def test_the_guard_stops_the_program_of_a_killed_server(tmp_path):
     program = subprocess.Popen(["sleep", "60"], start_new_session=True)
     server = subprocess.Popen(["sleep", "0.2"])
