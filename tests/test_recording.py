@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from support import ROOT, PKG, HANG, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
+from support import ROOT, PKG, HANG, darwin_only, macos_only, posix_only, hang_stubs, unique_program, slow  # also puts src/ on sys.path
 
 
 def test_memory_param(tmp_path):
@@ -3018,7 +3018,7 @@ exec {sys.executable} "$@"
 
 
 @slow
-@macos_only
+@darwin_only
 def test_a_program_that_wine_hands_to_another_process_is_followed(tmp_path):
     """With PERF_FOLLOW the program starts after the recording does, with its variables, and the report gets the pids of
     its process group: the launched one, which only waits, and the one that draws. The recording ends with the program."""
@@ -3036,7 +3036,7 @@ def test_a_program_that_wine_hands_to_another_process_is_followed(tmp_path):
 
 
 @slow
-@macos_only
+@darwin_only
 def test_a_followed_program_that_ends_at_once_or_after_the_recording(tmp_path):
     """One that dies at once still gives the report its pid; one that outlives the time limit leaves xctrace to save."""
     for case, options, stopped in (("dies", {"program": "exit 1"}, True), ("outlives", {"seconds": 4, "records": 7, "program": "sleep 6"}, False)):
@@ -3050,7 +3050,7 @@ def test_a_followed_program_that_ends_at_once_or_after_the_recording(tmp_path):
 
 
 @slow
-@macos_only
+@darwin_only
 def test_a_followed_recording_stopped_by_hand_leaves_nothing_running(tmp_path):
     for sent, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130)):
         (tmp_path / sent.name).mkdir()
