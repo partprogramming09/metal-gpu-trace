@@ -146,8 +146,9 @@ def test_finds_the_game_a_launcher_opened_on_its_own(patches, tmp_path):
     _, program = stage(patches, tmp_path)
     detach = f"import os; os.fork() and os._exit(0); os.setsid(); os.environ.pop('{frame_capture.MARK}'); os.execv('{program}', ['program'])"
     given = wine_that(tmp_path, f"touch '{tmp_path}/up'; exec '{sys.executable}' -c \"{detach}\"")
-    patches.setattr(frame_capture, "in_prefix", lambda pid, prefix: prefix == given["prefix"]
-                    and str(pid) == (program.parent / "pid").read_text().strip())
+    game = program.parent / "pid"  # missing until the game starts, which on a slow computer is after the first question
+    patches.setattr(frame_capture, "in_prefix", lambda pid, prefix: prefix == given["prefix"] and game.exists()
+                    and str(pid) == game.read_text().strip())
     (tmp_path / "game").symlink_to(program.parent / "pid")
     assert shoot(**given)["capture"].startswith("shot_")
     assert (tmp_path / "stopped").exists() and not alive(program.parent)
@@ -256,8 +257,14 @@ def test_a_cancelled_capture_stops_the_program(patches, tmp_path):
     out, program = stage(patches, tmp_path)
     event = threading.Event()
     recording.RUN.cancel = event
+
+    def cancel_once_it_runs():
+        while not (program.parent / "pid").exists():
+            time.sleep(0.05)
+        event.set()
+
     try:
-        threading.Timer(0.8, event.set).start()
+        threading.Thread(target=cancel_once_it_runs, daemon=True).start()
         assert "cancelled" in raises(shoot, program, seconds=60)
     finally:
         recording.RUN.cancel = None
