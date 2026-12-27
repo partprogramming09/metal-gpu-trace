@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Changed
+
+- 🛠️ The recipe of the `drawstress` archive also builds the program for 32-bit Windows and gives it `--pso-churn`, which builds pipelines never used before while it draws. The archive you download is still `workloads-9`, without them.
+
 ### Fixed
 
 - 🐛 A recording of a 32-bit program under Wine now names the 32-bit Direct3D files it loads (`layer.dlls`, with `layer.bits` 32); it named the 64-bit ones, so `perf_compare` could call two different layers the same. The layer's fingerprint of a 32-bit program changes once; those of 64-bit programs do not. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run).

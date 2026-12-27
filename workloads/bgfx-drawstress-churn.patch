@@ -1,0 +1,119 @@
+diff --git a/examples/17-drawstress/drawstress.cpp b/examples/17-drawstress/drawstress.cpp
+index 26f8114..b45ddb2 100644
+--- a/examples/17-drawstress/drawstress.cpp
++++ b/examples/17-drawstress/drawstress.cpp
+@@ -189,6 +189,41 @@ static uint32_t hsvToRgba8(float _h, float _s, float _v)
+ 
+ static constexpr uint32_t kMaxBenchTextures = 1024;
+ 
++// --pso-churn: every kChurnEvery frames, a group of cubes is drawn with blend states no earlier frame used, so the
++// renderer has to build that many pipelines inside one frame
++static constexpr uint32_t kChurnEvery  = 30;
++static constexpr uint32_t kChurnGroup  = 16;
++static constexpr uint32_t kChurnStates = 10*10*6*6*3;
++static constexpr uint32_t kChurnMax    = 4000; // D3D11 allows 4096 blend states per device
++
++static uint64_t churnState(uint32_t _idx)
++{
++	// alpha takes no color factors: D3D would turn them into their alpha twins and repeat a state
++	static const uint64_t s_alpha[6] =
++	{
++		BGFX_STATE_BLEND_ZERO,      BGFX_STATE_BLEND_ONE,
++		BGFX_STATE_BLEND_SRC_ALPHA, BGFX_STATE_BLEND_INV_SRC_ALPHA,
++		BGFX_STATE_BLEND_DST_ALPHA, BGFX_STATE_BLEND_INV_DST_ALPHA,
++	};
++
++	static const uint64_t s_equation[3] =
++	{
++		BGFX_STATE_BLEND_EQUATION_ADD, BGFX_STATE_BLEND_EQUATION_SUB, BGFX_STATE_BLEND_EQUATION_REVSUB,
++	};
++
++	// 1009 shares no factor with kChurnStates, so every index gives a different state and neighbours differ widely
++	const uint32_t idx = (_idx*1009 + 1) % kChurnStates;
++	const uint64_t srcRgb = BGFX_STATE_BLEND_ZERO * (1 +  idx     %10);
++	const uint64_t dstRgb = BGFX_STATE_BLEND_ZERO * (1 + (idx/10) %10);
++	const uint64_t srcA   = s_alpha[(idx/100)%6];
++	const uint64_t dstA   = s_alpha[(idx/600)%6];
++
++	return BGFX_STATE_DEFAULT
++		| BGFX_STATE_BLEND_FUNC_SEPARATE(srcRgb, dstRgb, srcA, dstA)
++		| BGFX_STATE_BLEND_EQUATION(s_equation[idx/3600])
++		;
++}
++
+ class ExampleDrawStress : public entry::AppI
+ {
+ public:
+@@ -213,6 +248,27 @@ public:
+ 		m_transform   = 0;
+ 		m_numTextures = 0;
+ 
++		m_churn     = bx::CommandLine(_argc, _argv).hasArg("pso-churn");
++		m_churnNum  = 0;
++		// DRAWSTRESS_CHURN_START moves the first state: the system keeps the pipelines a run built, so another start
++		// makes the next run cold again
++		const char* start = getenv("DRAWSTRESS_CHURN_START");
++		char* end = NULL;
++		const long first = NULL != start ? strtol(start, &end, 10) : 0;
++		if (NULL != start
++		&& (end == start || 0 != *end || 0 > first || long(kChurnStates) <= first) )
++		{
++			// another state than the one asked for would make a warm run look cold
++			fprintf(stderr, "DRAWSTRESS_CHURN_START is a number from 0 to %u, not \"%s\"\n", kChurnStates-1, start);
++			_Exit(2);
++		}
++		m_churnStart = uint32_t(first);
++		if (m_churn)
++		{
++			m_reset = BGFX_RESET_VSYNC;
++			m_dim   = 10;
++		}
++
+ 		m_last = m_timeOffset = bx::getHPCounter();
+ 
+ 		m_deltaTimeNs    = 0;
+@@ -468,6 +524,20 @@ public:
+ 		}
+ 	}
+ 
++	void submitChurn()
++	{
++		for (uint32_t ii = 0; ii < kChurnGroup && m_churnNum < kChurnMax; ++ii, ++m_churnNum)
++		{
++			float mtx[16];
++			bx::mtxSRT(mtx, 0.5f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, (float(ii) - kChurnGroup*0.5f)*1.5f, -10.0f, -16.0f);
++			bgfx::setTransform(mtx);
++			bgfx::setState(churnState(m_churnStart + m_churnNum) );
++			bgfx::setVertexBuffer(0, m_vbh);
++			bgfx::setIndexBuffer(m_ibh);
++			bgfx::submit(0, m_program);
++		}
++	}
++
+ 	bool update() override
+ 	{
+ 		if (!entry::processEvents(m_width, m_height, m_debug, m_reset, &m_mouseState) )
+@@ -600,6 +670,12 @@ public:
+ 				submit(0, 0, uint32_t(m_dim) );
+ 			}
+ 
++			if (m_churn
++			&&  0 == m_fixedFrame%kChurnEvery)
++			{
++				submitChurn();
++			}
++
+ 			// Advance to next frame. Rendering thread will be kicked to
+ 			// process submitted rendering primitives.
+ 			bgfx::frame();
+@@ -628,6 +704,10 @@ public:
+ 	int32_t  m_maxThreads;
+ 	int32_t  m_numTextures;
+ 
++	bool     m_churn;
++	uint32_t m_churnStart;
++	uint32_t m_churnNum;
++
+ 	int64_t  m_last;
+ 	int64_t  m_timeOffset;
+ 

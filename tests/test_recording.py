@@ -166,6 +166,18 @@ def test_rosetta_layer(tmp_path):
     assert shipped["apis"]["mtl-x64"]["rosetta"] is True and shipped["size_variables"] == ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"]
     assert "workloads-9" in shipped["url"] and len(shipped["sha256"]) == 64
 
+def test_workloads_workflow():
+    """The workflow that builds the drawstress archive puts in it every program of the catalogue and the 32-bit one,
+    checks that this one is 32-bit, and applies every patch of workloads/."""
+    from metal_gpu_trace import config
+    root = pathlib.Path(__file__).parent.parent
+    workflow = (root / ".github" / "workflows" / "workloads.yml").read_text()
+    for program in {run["program"] for run in config.WORKLOADS["drawstress"]["apis"].values()} | {"drawstress-x86.exe"}:
+        assert f"-type f -name example-17-drawstressRelease{'.exe' if program.endswith('.exe') else ''})\" drawstress/{program}\n" in workflow, program
+    for patch in (root / "workloads").glob("*.patch"):
+        assert f"apply ../workloads/{patch.name}\n" in workflow, patch.name
+    assert 'file drawstress/drawstress-x86.exe | grep -q "PE32 executable.*80386"' in workflow
+
 def test_size(tmp_path):
     """size ("WxH") becomes the workload's two size variables, is refused for a workload without them or when badly
     written, and perf_sweep can sweep it."""
