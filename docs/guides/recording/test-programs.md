@@ -20,9 +20,22 @@ Windows, is installed the same way. `workload_list` shows them, `workload_fetch`
 `example_traits` lists, for each of the 30 examples, a class (`cpu_submit`, `compute`, `postprocess`, ...) and the encoders
 per frame to expect native and under D3D12 ([E4](./evidence-data.md): 30 examples, 30 traits), so a recording can be
 checked against what the program should do (`tool_workload_list`, `workloads.py::tool_workload_list`).
-`shots` marks workloads and examples built with `workloads/bgfx-examples-shots.patch` (`drawstress`, and `16-shadowmaps`,
-`21-deferred`, `48-drawindirect` in `bgfx-examples`), which accept `perf_record`'s `screenshots` parameter to save
-deterministic PNG frames into `<run>.shots/`.
+`shots` marks the programs that accept `perf_record`'s `screenshots` parameter, which saves the frames asked for as PNG
+into `<run>.shots/`: `drawstress`, and 23 of the 30 `bgfx-examples`. They are built with
+`workloads/bgfx-examples-shots.patch`, which gives the animation a fixed clock, so frame N is the same picture in every
+run. On an M1 Pro, frames 60 and 300 of five native runs and frame 600 of two were byte-identical. Seven examples are
+left out: the picture of `08-update`, `10-font`, `24-nbody`, `26-occlusion`, `37-gpudrivenrendering` and `41-tess`
+changed from run to run, and `32-particles` draws no particles until somebody moves its sliders.
+
+`shots_ignore` lists the rectangles to pass as `ignore_rects` to `screenshots_check` when it compares two APIs or two
+computers: bgfx's own panels, which name the API and print live timings and memory. They fit the default window of
+1280 x 720; on a screen too small for it macOS shrinks the window, and pictures of different sizes cannot be compared.
+
+bgfx's D3D12 renderer saves the frame it already presented, one before the one asked for. `shot_lag` in
+`data/workloads.json` says so, and `perf_record` asks for the next frame and names the file as you asked, so frame N is
+the same frame under `mtl`, `d3d11` and `d3d12`. This was measured under Wine; native Windows runs the same bgfx code
+but was not measured. D3D12 screenshots saved before this correction show frame N-1: record them again before
+using them as a reference.
 
 On Windows native runs, `perf_record` with `screenshots` writes the same `<run>.shots/` folder. To compare a Mac run
 against a Windows run, copy the Windows `<run>.shots/` folder to the Mac (or share its parent folder), add that folder

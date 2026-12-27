@@ -3,7 +3,7 @@
   "workloads": {
     "drawstress": {
       "title": "bgfx 17-drawstress",
-      "about": "Draws a grid of cubes, dim^3 draw calls per frame (64 000 at dim 40): measures what one draw costs in native Metal and through a translation layer. Shaders are inside the program.",
+      "about": "Draws a grid of cubes, dim^3 draw calls per frame (64 000 at dim 40): measures what one draw costs in native Metal and through a translation layer. Shaders are inside the program. shots_ignore: the ignore_rects of bgfx's panels in the default 1280x720 window.",
       "license": "BSD-2-Clause (bgfx, Branimir Karadzic); LICENSE-bgfx in the archive",
       "url": "https://github.com/partprogramming09/metal-gpu-trace/releases/download/workloads-9/drawstress-workloads-9.tar.gz",
       "sha256": "33b9619cfac4dfcef3d0095d6cbb9095bf51caad0c9cdad0f462ad0325ca9d6b",
@@ -12,23 +12,28 @@
       "dim_variable": "DRAWSTRESS_DIM",
       "size_variables": ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"],
       "shots": true,
+      "shots_ignore": [[0, 0.06, 0.25, 0.43], [0.74, 0, 1, 0.58]],
       "apis": {
         "mtl": {"program": "drawstress", "args": "--mtl", "wine": false},
         "mtl-x64": {"program": "drawstress-x64", "args": "--mtl", "wine": false, "rosetta": true},
         "vk": {"program": "drawstress", "args": "--vk", "wine": false, "moltenvk": true},
         "d3d11": {"program": "drawstress.exe", "args": "--d3d11", "wine": true},
-        "d3d12": {"program": "drawstress.exe", "args": "--d3d12", "wine": true}
+        "d3d12": {"program": "drawstress.exe", "args": "--d3d12", "wine": true, "shot_lag": 1}
       }
     },
     "bgfx-examples": {
       "title": "bgfx examples",
-      "about": "Thirty of bgfx's examples, each a different load: 01-cubes, 05-instancing and 35-dynamic (many cubes, instances, uploads), 06-bump (textured), 33-pom (parallax occlusion mapping), 08-update and 40-svt (texture uploads, sparse virtual textures: the first run writes a 370 MB tile cache to temp/ in the workload's folder), 09-hdr, 38-bloom, 39-assao and 45-bokeh (post-processing), 10-font, 20-nanovg and 51-gpufont (text and interface), 16-shadowmaps, 19-oit and 32-particles (shadows, transparency, overdraw), 21-deferred (G-buffer and lights), 22-windows (several windows), 24-nbody and 41-tess (compute), 26-occlusion (occlusion queries), 27-terrain (terrain painting), 30-picking (GPU read-back), 31-rsm (reflective shadow maps), 37-gpudrivenrendering and 48-drawindirect (draws the GPU decides), 46-fsr (upscaling), 47-pixelformats (texture formats), 50-headless (off-screen). The 21 added after the first nine ran in native Metal and in Wine D3D12 only (not D3D11). In native Metal 26-occlusion, 37-gpudrivenrendering, 41-tess and 45-bokeh do not wait for the display (700 to 3900 FPS): compare their GPU ms with paced runs with care. Pass example to perf_record.",
+      "about": "Thirty of bgfx's examples, each a different load: 01-cubes, 05-instancing and 35-dynamic (many cubes, instances, uploads), 06-bump (textured), 33-pom (parallax occlusion mapping), 08-update and 40-svt (texture uploads, sparse virtual textures: the first run writes a 370 MB tile cache to temp/ in the workload's folder), 09-hdr, 38-bloom, 39-assao and 45-bokeh (post-processing), 10-font, 20-nanovg and 51-gpufont (text and interface), 16-shadowmaps, 19-oit and 32-particles (shadows, transparency, overdraw), 21-deferred (G-buffer and lights), 22-windows (several windows), 24-nbody and 41-tess (compute), 26-occlusion (occlusion queries), 27-terrain (terrain painting), 30-picking (GPU read-back), 31-rsm (reflective shadow maps), 37-gpudrivenrendering and 48-drawindirect (draws the GPU decides), 46-fsr (upscaling), 47-pixelformats (texture formats), 50-headless (off-screen). The 21 added after the first nine ran in native Metal and in Wine D3D12 only (not D3D11). In native Metal 26-occlusion, 37-gpudrivenrendering, 41-tess and 45-bokeh do not wait for the display (700 to 3900 FPS): compare their GPU ms with paced runs with care. Pass example to perf_record. shots_ignore: the ignore_rects of bgfx's panels in the default 1280x720 window.",
       "license": "BSD-2-Clause (bgfx, Branimir Karadzic); LICENSE-bgfx in the archive",
       "url": "https://github.com/partprogramming09/metal-gpu-trace/releases/download/workloads-9/bgfx-examples-workloads-9.tar.gz",
       "sha256": "3573ccc5edd7df645e2e5ca2c745c4a2e41d043be0c909fee261c6cd6c8bd0da",
       "bytes": 57354923,
       "dir": "bgfx-examples",
-      "shots": ["16-shadowmaps", "21-deferred", "48-drawindirect"],
+      "shots": ["01-cubes", "05-instancing", "06-bump", "09-hdr", "16-shadowmaps", "19-oit", "20-nanovg",
+                "21-deferred", "22-windows", "27-terrain", "30-picking", "31-rsm", "33-pom", "35-dynamic",
+                "38-bloom", "39-assao", "40-svt", "45-bokeh", "46-fsr", "47-pixelformats", "48-drawindirect",
+                "50-headless", "51-gpufont"],
+      "shots_ignore": [[0, 0.06, 0.25, 0.43]],
       "examples": {
         "01-cubes": "01-", "06-bump": "06-", "09-hdr": "09-", "21-deferred": "21-", "24-nbody": "24-",
         "31-rsm": "31-", "35-dynamic": "35-", "38-bloom": "38-", "48-drawindirect": "48-",
@@ -73,7 +78,7 @@
       "apis": {
         "mtl": {"program": "examples", "args": "--mtl", "wine": false},
         "d3d11": {"program": "examples.exe", "args": "--d3d11", "wine": true},
-        "d3d12": {"program": "examples.exe", "args": "--d3d12", "wine": true}
+        "d3d12": {"program": "examples.exe", "args": "--d3d12", "wine": true, "shot_lag": 1}
       }
     },
     "godot": {

@@ -102,6 +102,24 @@ def supports_shots(name, example=None):
     return False
 
 
+def shot_lag(name, api):
+    """Returns how many frames late `api` saves a screenshot: bgfx's D3D12 renderer copies the buffer it already
+    presented, so its picture of frame N is frame N-1; the other renderers save the frame asked for."""
+    return config.WORKLOADS[name]["apis"].get(api, {}).get("shot_lag", 0)
+
+
+def shots_refusal(name=None, example=None):
+    """Returns why `name` (and `example`) takes no screenshots, with the ones that do."""
+    entry = config.WORKLOADS.get(name) or {}
+    if isinstance(entry.get("shots"), list):
+        if example not in entry["examples"]:
+            return f"pass example, one that supports shots: {', '.join(entry['shots'])}"
+        return (f"screenshots does not support {example}: its picture changes from run to run or "
+                f"shows none of its work; examples that support shots: {', '.join(entry['shots'])}")
+    able = [n for n, e in config.WORKLOADS.items() if e.get("shots")]
+    return f"screenshots only applies to a workload that supports shots: {', '.join(able)}"
+
+
 def dir_in_args(args, directory):
     """Returns `args` with each {dir} (and the path written right after it, as in {dir}/project) replaced by one quoted
     path: quoting only the folder would split "C:\\x"/project in two on Windows. The path after {dir} ends at a space,
@@ -118,7 +136,7 @@ def tool_workload_list():
                      "bytes": entry["bytes"] + sum(d["bytes"] for d in entry.get("downloads", [])),
                      "license": entry["license"], "apis": list(entry["apis"]),
                      **({"examples": list(entry["examples"])} if entry.get("examples") else {}),
-                     **({"shots": entry["shots"]} if entry.get("shots") else {}),
+                     **({k: entry[k] for k in ("shots", "shots_ignore") if entry.get(k)}),
                      **({"example_traits": dict(entry["example_traits"])} if entry.get("example_traits") else {}),
                      "fetched": workload_entry(name)[1].is_dir()})
     return {"workloads": rows}

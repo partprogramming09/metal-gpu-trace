@@ -57,7 +57,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     load_kinds = loadgen.check(background_load)
     shots = check_screenshots(screenshots)
     if shots is not None and (not workload or not workloads.supports_shots(workload, example)):
-        raise paths.ToolError("screenshots only applies to a workload/example that supports shots")
+        raise paths.ToolError(workloads.shots_refusal(workload, example))
     command, wine, prefix, workdir, program_env, layer = program_of(
         program, wine, prefix, workdir, args, env, workload, api, dim, example, size)
     extra = {"env_keys": fingerprint.env_keys(program_env)}
@@ -65,7 +65,8 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
         extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
     return record(label, seconds, wine, prefix, workdir, command, program_env, memory, layer=layer, counters=counters,
                   background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
-                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults,
+                  context_extra=extra, shots=shots, shot_lag=workloads.shot_lag(workload, api) if shots else 0,
+                  load_kinds=load_kinds, memory_faults=memory_faults,
                   **({"watch": True} if watch else {}))
 
 
@@ -532,8 +533,20 @@ def launched_group(pid):
     # a pid has at most 10 digits; int() raises on a string of over 4300
     return int(text) if len(text) <= 10 and text.isascii() and text.isdigit() and int(text) > 1 else None
 
+def renumber(shot_dir, shots, lag):
+    """Gives the pictures a renderer saved `lag` frames late the numbers of `shots`. Returns None, or why it could not:
+    then none of them can be trusted to show the frame its name says."""
+    try:
+        for n in sorted(shots) if lag else ():  # in ascending order each name is free by the time it is taken
+            if (late := shot_dir / f"frame-{n + lag}.png").is_file():
+                late.replace(shot_dir / f"frame-{n}.png")
+    except OSError as error:
+        return f"the PNGs could not be given the numbers asked for: {error.strerror}"
+    return None
+
+
 def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, shots=None, shot_dir=None, events_file=None, load=None,
-           watch=False):
+           watch=False, shot_lag=0):
     """Adds `layer`, the run's `context` and `tier` to the summary, applies METAL_TRACE_MAX_DISK_MB (the run just recorded
     is `json_path`'s; not while another recording runs, whose .trace is being written into the same folder): when files
     had to go, notes it in the summary's `retention`; writes the JSON and returns the summary. Both engines end here."""
@@ -551,7 +564,8 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
         summary["watch"] = app_events.watch(events_file, summary.get("started_unix_ms"),
                                             json_path.with_name(f"{json_path.stem}.frames.csv.gz"))
     if shots and shot_dir and shot_dir.is_dir():
-        saved = [n for n in shots if (shot_dir / f"frame-{n}.png").is_file()]
+        problem = renumber(shot_dir, shots, shot_lag)
+        saved = [] if problem else [n for n in shots if (shot_dir / f"frame-{n}.png").is_file()]
         missing = [n for n in shots if n not in saved]
         if saved:
             dest = json_path.parent / f"{json_path.stem}.shots"
@@ -560,7 +574,8 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
                                       **({"missing": missing} if missing else {})}
         else:
             summary["screenshots"] = {"frames": [], "missing": missing,
-                                      "reason": "the program saved no PNG; its build may predate the shots patch"}
+                                      "reason": problem or "the program saved no PNG: it ended before those frames, or "
+                                                           "its build predates the shots patch"}
     if "common" in summary:  # built before the layer was known
         summary["common"] = metrics.common_block(summary)
     summary["detected"] = {**(summary.get("detected") or {}), "layer_kind": metrics.layer_kind(summary)}
@@ -592,7 +607,7 @@ def shot_dir_for(bases):
     raise paths.ToolError("cannot create a screenshot folder without spaces in its path")
 
 
-def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, **options):
+def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, shot_lag=0, **options):
     """Runs the recording (see run_recording) with METAL_TRACE_APP_METRICS pointing at a private file the program may
     write its telemetry to; the file is read into the summary's `app_metrics` and always removed."""
     app_file = app_metrics.path_for([tempfile.gettempdir(), config.OUT])
@@ -606,11 +621,11 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
     shot_dir = None
     if shots:
         shot_dir = shot_dir_for([tempfile.gettempdir(), config.OUT])
-        frames_csv = ",".join(str(n) for n in shots)
+        frames_csv = ",".join(str(n + shot_lag) for n in shots)
         program_env = " ".join(filter(None, [program_env, f"BGFX_FIXED_DT=0.016 BGFX_SHOT_FRAMES={frames_csv} BGFX_SHOT_DIR={shot_dir}"]))
     try:
         return run_recording(label, seconds, wine, prefix, workdir, command, program_env, *args,
-                             app_file=app_file, events_file=events_file, shots=shots, shot_dir=shot_dir, **options)
+                             app_file=app_file, events_file=events_file, shots=shots, shot_dir=shot_dir, shot_lag=shot_lag, **options)
     finally:
         app_metrics.discard(app_file)
         app_events.discard(events_file)
@@ -620,7 +635,8 @@ def record_run(label, seconds, wine, prefix, workdir, command, program_env="", *
 
 def run_recording(label, seconds, wine, prefix, workdir, command, program_env="", memory=True, layer=None, counters=False,
                   background=False, keep_trace=False, tier=None, app_file=None, context_extra=None,
-                  shots=None, shot_dir=None, events_file=None, load=None, memory_faults=False, watch=False):
+                  shots=None, shot_dir=None, shot_lag=0, events_file=None, load=None, memory_faults=False,
+                  watch=False):
     """Runs perf_record.sh and returns the summary it wrote, stopping the whole recording and deleting its files if
     it overruns; `program_env` adds NAME=VALUE pairs to PERF_ENV, `memory` false sets PERF_MEMORY=0, and `layer`
     names the translation layer a native run goes through (MoltenVK) instead of "native Metal"; `keep_trace` sets KEEP_TRACE=1
@@ -656,7 +672,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         except OSError as error:
             raise paths.ToolError(f"recording failed: {error}") from error
         return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir,
-                      events_file=events_file, load=load, watch=watch)
+                      events_file=events_file, load=load, watch=watch, shot_lag=shot_lag)
     power_start = perf_report.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
@@ -731,7 +747,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
         summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
     return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load,
-                  watch=watch)
+                  watch=watch, shot_lag=shot_lag)
 
 
 CRASH_WAIT_S = 10  # macOS writes a crash report about 5 s after the crash

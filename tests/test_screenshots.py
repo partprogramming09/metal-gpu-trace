@@ -1,5 +1,6 @@
 """Screenshot review (release 0.33): black, flat, frozen and flickering captures, read with a PNG reader of the standard library."""
 import json
+import shutil
 import struct
 import zlib
 
@@ -382,6 +383,11 @@ def test_reference_can_live_in_metal_trace_read(tmp_path):
             assert got["pairs"][0]["ssim_sampled"] == 1.0, got
             msg = raises(lambda: screenshots.tool_screenshots_check(str(mac_shots), reference=str(outside_shots)))
             assert "METAL_TRACE_READ" in msg, msg
+            # perf_record answers with the folder's bare name, whatever the server's working directory is
+            shutil.copytree(mac_shots, out_dir / "again.shots")
+            assert screenshots.tool_screenshots_check("again.shots", reference="mac.shots")["pairs"][0]["ssim_sampled"] == 1.0
+            for name in ("gone.shots", "../shared/win.shots"):
+                assert "METAL_TRACE_READ" in raises(lambda name=name: screenshots.tool_screenshots_check(name)), name
     finally:
         config.OUT = saved_out
 

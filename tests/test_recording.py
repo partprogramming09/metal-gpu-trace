@@ -2288,13 +2288,22 @@ def test_finish_adds_the_detected_layer_without_paths(tmp_path):
 def test_screenshots_catalogue_and_recording(tmp_path):
     """Catalogue marks shots only on patched bgfx workloads/examples; perf_record refuses shots elsewhere and sets
     BGFX_FIXED_DT, BGFX_SHOT_FRAMES and BGFX_SHOT_DIR when supported, moving shots into <run>.shots."""
-    from metal_gpu_trace import config, paths, recording, workloads
+    from metal_gpu_trace import config, paths, recording, screenshots, workloads
     assert workloads.supports_shots("drawstress")
-    for ex in ("16-shadowmaps", "21-deferred", "48-drawindirect"):
-        assert workloads.supports_shots("bgfx-examples", ex), ex
-    assert not workloads.supports_shots("bgfx-examples", "37-gpudrivenrendering")
-    assert not workloads.supports_shots("bgfx-examples", "01-cubes")
+    entry = config.WORKLOADS["bgfx-examples"]
+    assert set(entry["shots"]) < set(entry["examples"]), "each scene that takes screenshots is one of the examples"
+    # the pictures of six change from run to run; 32-particles starts with no particles
+    assert set(entry["examples"]) - set(entry["shots"]) == {
+        "08-update", "10-font", "24-nbody", "26-occlusion", "32-particles", "37-gpudrivenrendering", "41-tess"}
+    assert all(workloads.supports_shots("bgfx-examples", ex) for ex in entry["shots"])
+    assert not workloads.supports_shots("bgfx-examples", "24-nbody") and not workloads.supports_shots("bgfx-examples")
     assert not workloads.supports_shots("godot")
+    listed = {row["name"]: row for row in workloads.tool_workload_list()["workloads"]}
+    assert [len(screenshots.check_rects(listed[n]["shots_ignore"])) for n in ("drawstress", "bgfx-examples")] == [2, 1]
+    assert "shots_ignore" not in listed["godot"] and listed["bgfx-examples"]["shots"] == entry["shots"]
+    lags = {(name, api): workloads.shot_lag(name, api) for name in ("drawstress", "bgfx-examples")
+            for api in config.WORKLOADS[name]["apis"]}
+    assert {key for key, lag in lags.items() if lag} == {("drawstress", "d3d12"), ("bgfx-examples", "d3d12")}, lags
 
     for bad in ([], [0], [-1], [True], [1] * 9, "120"):
         try:
@@ -2307,25 +2316,31 @@ def test_screenshots_catalogue_and_recording(tmp_path):
         recording.tool_perf_record("x", workload="godot", api="mtl", screenshots=[120])
         raise AssertionError("godot must refuse screenshots")
     except paths.ToolError as error:
-        assert "shots" in str(error), error
+        assert "supports shots: drawstress, bgfx-examples" in str(error), error
 
     try:
-        recording.tool_perf_record("x", workload="bgfx-examples", example="01-cubes", api="mtl", screenshots=[120])
-        raise AssertionError("unpatched example must refuse screenshots")
+        recording.tool_perf_record("x", workload="bgfx-examples", example="24-nbody", api="mtl", screenshots=[120])
+        raise AssertionError("an example whose picture varies must refuse screenshots")
     except paths.ToolError as error:
-        assert "shots" in str(error), error
+        assert "does not support 24-nbody" in str(error) and "01-cubes" in str(error), error
+    for unknown in (None, "99-nope"):
+        assert workloads.shots_refusal("bgfx-examples", unknown).startswith("pass example, one that supports shots: 01-cubes, "), unknown
 
     seen = {}
-    saved_out, saved_run = config.OUT, recording.run_recording
+    saved_out, saved_run, saved_replace = config.OUT, recording.run_recording, pathlib.Path.replace
+
+    def held(*_):
+        raise PermissionError(13, "held")
+
     config.OUT = tmp_path
 
-    def fake_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, shot_dir=None, **kw):
+    def fake_run(label, seconds, wine, prefix, workdir, command, program_env="", *args, shots=None, shot_dir=None, shot_lag=0, **kw):
         seen["env"] = program_env
         seen["shots"] = shots
         for n in seen["write"]:
-            (shot_dir / f"frame-{n}.png").write_bytes(b"png")
+            (shot_dir / f"frame-{n}.png").write_bytes(b"png %d" % n)
         return recording.finish({"gpu": {"frames": 120}}, tmp_path / f"{label}_20260101-000000.json",
-                                {"none": "native"}, "light", shots=shots, shot_dir=shot_dir)
+                                {"none": "native"}, "light", shots=shots, shot_dir=shot_dir, shot_lag=shot_lag)
 
     recording.run_recording = fake_run
     try:
@@ -2333,7 +2348,7 @@ def test_screenshots_catalogue_and_recording(tmp_path):
             ("all", [120, 600], {"dir": "all_20260101-000000.shots", "frames": [120, 600]}, True),
             ("partial", [120], {"dir": "partial_20260101-000000.shots", "frames": [120], "missing": [600]}, True),
             ("none", [], {"frames": [], "missing": [120, 600],
-                          "reason": "the program saved no PNG; its build may predate the shots patch"}, False),
+                          "reason": "the program saved no PNG: it ended before those frames, or its build predates the shots patch"}, False),
         ]
         for label, write_frames, want, expect_dir in cases:
             seen["write"] = write_frames
@@ -2345,6 +2360,22 @@ def test_screenshots_catalogue_and_recording(tmp_path):
             assert (tmp_path / f"{label}_20260101-000000.shots").is_dir() is expect_dir, label
             assert "common" not in got or "screenshots" not in got["common"]
 
+        # a renderer one frame late is asked for the next frame, and each picture takes the number asked for
+        for label, asked, write_frames, frames in (("late", [121, 120], [121, 122], [121, 120]), ("cut", [120, 121], [121], [120])):
+            seen["write"] = write_frames
+            got = recording.record_run(label, 10, "native", tmp_path, tmp_path, ["/bin/true"], "", shots=asked, shot_lag=1)
+            assert f"BGFX_SHOT_FRAMES={','.join(str(n + 1) for n in asked)}" in seen["env"], seen
+            assert got["screenshots"]["frames"] == frames, got["screenshots"]
+            saved = {p.name: p.read_bytes() for p in (tmp_path / got["screenshots"]["dir"]).iterdir()}
+            assert saved == {f"frame-{n}.png": b"png %d" % (n + 1) for n in frames}, saved
+
+        # a file another program holds: the recording is kept, and no picture is passed off as another frame
+        seen["write"] = [121, 122]
+        pathlib.Path.replace = held
+        got = recording.record_run("held", 10, "native", tmp_path, tmp_path, ["/bin/true"], "", shots=[120, 121], shot_lag=1)
+        assert got["screenshots"]["frames"] == [] and got["screenshots"]["missing"] == [120, 121], got["screenshots"]
+        assert got["screenshots"]["reason"].endswith("numbers asked for: held"), got["screenshots"]
+
         spaced = tmp_path / "Application Support"
         try:
             recording.shot_dir_for([spaced, tmp_path / "with space"])
@@ -2352,7 +2383,7 @@ def test_screenshots_catalogue_and_recording(tmp_path):
         except paths.ToolError as error:
             assert "spaces" in str(error), error
     finally:
-        config.OUT, recording.run_recording = saved_out, saved_run
+        config.OUT, recording.run_recording, pathlib.Path.replace = saved_out, saved_run, saved_replace
 
 
 def test_record_run_sets_app_events_env_and_cleans_up(tmp_path):
