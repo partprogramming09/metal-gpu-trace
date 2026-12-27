@@ -35,7 +35,8 @@ to the screen (one draw); with two it held the 1000. The first and last command 
 
 - **It measures no time.** Apple's capture layer slows the program. For FPS or GPU time, record without it.
 - **It is large**: the same small test program took 33 MB as a native app and 290 MB to 2.2 GB under Wine. Remove one with
-  `perf_runs_delete`. With `METAL_TRACE_MAX_DISK_MB` set the oldest go first; a capture you saved from Xcode is never pruned.
+  `perf_runs_delete`. With `METAL_TRACE_MAX_DISK_MB` set the oldest go first; a capture you saved from Xcode is not pruned,
+  unless its name ends in the date and time as ours do.
   A capture in progress is stopped, and deleted, when less than 3 GB of disk are left: one of eight captures under Game Porting
   Toolkit 1.1 grew to 13 GB instead of 2.2 GB. Why is not known; the next try was normal.
 - **It launches the program**; it cannot capture one that is already open, because the permission is read when it starts.

@@ -7,12 +7,12 @@
     "url": "https://github.com/partprogramming09/metal-gpu-trace",
     "source": "github"
   },
-  "version": "0.43.6",
+  "version": "0.43.7",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "metal-gpu-trace",
-      "version": "0.43.6",
+      "version": "0.43.7",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
