@@ -1,5 +1,5 @@
 """What clients read: the tool list with its schemas, the resources and the prompts."""
-from metal_gpu_trace import analysis, background_load as loadgen, capture_passes, config, experiments, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
+from metal_gpu_trace import analysis, background_load as loadgen, capture_passes, config, experiments, frame_capture, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
 
 
 OBJECT = {"type": "object"}
@@ -93,7 +93,7 @@ RUN = {**S, "description": "a run name from perf_runs, latest or prev"}
 PAGE = {"offset": {**I, "description": "default 0"},
         "limit": {**I, "description": f"default 50, at most {config.MAX_LIMIT}"}}
 TRACE = {**S, "description": "a run name from perf_runs with trace_kept or tables_kept true, or a .trace path"}
-CAPTURE = {**S, "description": "a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ"}
+CAPTURE = {**S, "description": "a .gputrace in the runs folder, or a path inside METAL_TRACE_READ"}
 
 
 def schema(properties, required=()):
@@ -114,19 +114,19 @@ FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
          "description": "files to hash into the summary; compare shows changes"}
 NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 RECORD_PROPS = {"label": NAME,
-         "program": {**S, "description": "path of the .exe, or of the macOS binary with wine=native"},
-         "seconds": {**I, "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s"},
+         "program": {**S, "description": "path of the .exe, or macOS binary with wine=native"},
+         "seconds": {**I, "description": "default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
-         "workdir": {**S, "description": "directory to start in, default the program's own"},
+         "workdir": {**S, "description": "start directory, default the program's own"},
          "args": {**S, "description": "program arguments as in a shell"},
-         "workload": {**S, "description": "a test program from perf_setup (action=workloads); download with perf_install first"},
+         "workload": {**S, "description": "a test program (perf_setup action=workloads); perf_install it first"},
          "api": {**S, "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)"},
          "dim": {**I, "description": "with drawstress: cube grid side, dim^3 draws per frame"},
-         "example": {**S, "description": "with a workload that lists examples: the one to run"},
-         "size": {**S, "description": "with drawstress: window size, such as 1920x1080"},
+         "example": {**S, "description": "which example, with a workload that lists them"},
+         "size": {**S, "description": "with drawstress: window size, 1920x1080"},
          "memory": {"type": "boolean", "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)"},
-         "env": {**S, "description": "NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
+         "env": {**S, "description": "space-separated NAME=VALUE pairs; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
          "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run"},
          "background": {"type": "boolean", "description": "macOS, default false; true throttles the program hard and unevenly (taskpolicy -b): repeat the run"},
          "counters": {"type": "boolean", "description": "default false; true adds gpu_counters; not on Windows; about 40 s of read-back per second"},
@@ -137,7 +137,7 @@ RECORD_PROPS = {"label": NAME,
          "screenshots": {"type": "array", "items": I, "maxItems": 8,
                          "description": "frame numbers to save into <run>.shots/ (patched bgfx workloads)"},
          "background_load": {"type": "array", "items": {"type": "string", "enum": list(loadgen.KINDS)}, "maxItems": 3,
-                             "description": "cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)"},
+                             "description": "cpu, memory, disk: busy children load the machine while recording (`background` throttles the program)"},
          "fingerprint_paths": FILES}
 
 # the experiment tools take perf_record's arguments: the full text is in perf_record, so each one says where it is
@@ -188,9 +188,14 @@ BRANCHES = {
         {"label": NAME,
          "process": {**S, "description": "pid, or a name in the program's command line such as Game.exe"},
          "seconds": RECORD_PROPS["seconds"],
-         "wait_s": {"type": "number", "description": "0 to 120, default 0: seconds to wait for the program to start"},
+         "wait_s": {"type": "number", "description": "0-120, default 0: seconds to wait for it to start"},
          "memory_faults": MEMORY_FAULTS},
         ["label", "process"]), hints("Record a running program", destructive=False)),
+    "perf_capture": (frame_capture.tool_perf_capture, schema(
+        {**{k: RECORD_PROPS[k] for k in ("label", "program", "wine", "prefix", "workdir", "args", "workload", "api", "dim",
+                                         "env", "example", "size")},
+         "seconds": {**I, "description": "drawing time before it, default 5"}}, ["label"]),
+        hints("Capture two frames", destructive=True)),
     "perf_doctor": (preflight.tool_perf_doctor, schema({}), hints("Check the recording setup", open_world=True)),
     "project_info": (project.tool_project_info, schema({}), hints("Show the active project")),
     "perf_runs": (analysis.tool_perf_runs, schema(
@@ -341,22 +346,23 @@ def _doc(text):
 
 MERGED = {
     "perf_record": {
-        "actions": {"launch": "perf_record", "attach": "perf_attach"},
+        "actions": {"launch": "perf_record", "attach": "perf_attach", "capture": "perf_capture"},
         "default": "launch",
         "hints": hints("Record a program", destructive=True),
         "doc": (
             "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the "
             "runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; "
-            "for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one "
-            "setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. "
-            "action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier "
+            "for equal runs kept as a reference perf_baseline (action=record), to vary one "
+            "setting perf_experiment, to find past runs perf_runs. One recording runs at a time. "
+            "action=launch (default): starts program (or a test workload) for seconds (1-3600) at tier "
             "light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native "
-            "program it launched; refused before it starts when program and workload are missing, or the Wine, label, "
-            "disk, lock or screen is not ready. The "
+            "program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The "
             ".trace is kept only with tier deep or KEEP_TRACE=1. "
-            "action=attach: records an already-running process, by pid or name, for seconds (default 20) without "
-            "stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the "
-            "summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name."
+            "action=attach: records an already-running process without stopping it; no matching process is an error. "
+            "action=capture (macOS 27): launches and stops it the same way, but saves two frames as "
+            "<label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the "
+            "summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the "
+            "capture's name."
         ),
     },
     "perf_baseline": {
@@ -401,7 +407,7 @@ MERGED = {
         "doc": (
             "Downloads what recording needs that the package does not ship, from the network into the user cache "
             "(~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there "
-            "is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says "
+            "is reused. Use it after perf_setup (action=workloads or doctor) says "
             "something is missing; it records nothing (perf_record does). action=workload: fetches a test program by "
             "name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: "
             "Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked "
@@ -506,8 +512,7 @@ MERGED = {
         "default": "summary",
         "hints": hints("Inspect or compare .gputrace captures"),
         "doc": (
-            "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit "
-            "inside METAL_TRACE_OUT or METAL_TRACE_READ. To time many "
+            "Reads Metal .gputrace captures (from perf_record action=capture or Xcode), read-only. To time many "
             "frames use perf_record and perf_compare. action=summary (default): command buffers, "
             "encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: "
             "a against b, totals per Metal call and the 100 debug groups that changed most. "
@@ -537,7 +542,9 @@ def _merged_schema(spec):
         base = next((v for _, v in entries if not v.get("description", "").startswith("as perf_record's")), entries[0][1])
         prop = dict(base)
         if len(entries) < len(actions):
-            acts = ", ".join(a for a, _ in entries)
+            having = [a for a, _ in entries]
+            missing = [a for a in actions if a not in having]
+            acts = min(", ".join(having), f"not {missing[0]}" if len(missing) == 1 else ", ".join(having), key=len)
             prop["description"] = f"({acts}) {prop.get('description', '')}".strip()
         elif len({v.get("description") for _, v in entries}) > 1:
             # Shared across all branches with differing descriptions: each meaning once, after the actions that share it
@@ -567,7 +574,7 @@ TOOLS = {
 }
 
 # branches added after the tools merged: reachable only as an action, never as an old name of their own
-ACTION_ONLY = {"perf_incidents", "perf_soak", "capture_passes"}
+ACTION_ONLY = {"perf_incidents", "perf_soak", "capture_passes", "perf_capture"}
 
 # old tool name -> (public tool name, action) for the 20 old names not in TOOLS
 DEPRECATED = {

@@ -1,5 +1,6 @@
 """Keeping the runs folder under a size limit (METAL_TRACE_MAX_DISK_MB): removes the heavy files of old recordings."""
 import os
+import re
 import shutil
 import stat
 
@@ -10,12 +11,20 @@ import stat
 TRACE, CHROME, TABLES_DB, TABLE = 0, 1, 2, 3
 CURRENT_TRACE = 4  # the run just recorded keeps its .trace until nothing else is left to remove
 TABLES_DB_SUFFIX = ".tables.sqlite"
+CAPTURE_SUFFIX = ".gputrace"
+# the captures perf_record (action=capture) wrote: one the user saved from Xcode under its own name is never removed
+OUR_CAPTURE = re.compile(r".+_\d{8}-\d{6}\.gputrace")
 TABLE_SUFFIXES = (".frames.csv", ".frames.csv.gz", ".metal_memory.csv", ".metal_memory.csv.gz")
 # every file a recorder writes for a run named R is R + one of these (perf_runs_delete removes exactly these; the .tmp
 # folder and the files of no run are not here)
 RUN_SUFFIXES = (".json", ".trace", ".chrome-trace", TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part", *TABLE_SUFFIXES,
                 ".rss.csv", ".agx.csv", ".disk.csv", ".pressure.csv", ".window.csv", ".t0", ".presentmon.csv",
-                ".presentmon.err", ".drawstress.log", ".validation.log", ".wine.log", ".shots")
+                ".presentmon.err", ".drawstress.log", ".validation.log", ".wine.log", ".shots", CAPTURE_SUFFIX)
+
+
+def is_our_capture(name, present):
+    """Returns True when `name`, listed in `present`, is a frame that perf_record (action=capture) wrote."""
+    return name in present and OUR_CAPTURE.fullmatch(name) is not None
 
 
 def size_of(path):
@@ -42,7 +51,9 @@ def kind_of(name, current):
         return CURRENT_TRACE
     if name == current + ".chrome-trace" or name in (current + s for s in (*TABLE_SUFFIXES, TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part")):
         return None  # the current run's tables and export stay
-    if name.endswith(".trace"):
+    if name == current + CAPTURE_SUFFIX:
+        return None
+    if name.endswith(".trace") or OUR_CAPTURE.fullmatch(name):
         return TRACE
     if name.endswith(".chrome-trace"):
         return CHROME

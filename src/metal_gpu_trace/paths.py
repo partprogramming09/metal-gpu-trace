@@ -29,6 +29,14 @@ def allowed(path, roots=None):
     return resolved
 
 
+def capture_file(capture):
+    """Returns the path of a .gputrace given as a path (see `allowed`) or as the bare name perf_record (action=capture)
+    answers with (a label of up to 100, the time and the suffix), which lies in the runs folder."""
+    if name_ok(capture, 125) and not os.path.exists(capture) and (config.OUT / capture).exists():
+        capture = config.OUT / capture
+    return allowed(capture)
+
+
 def name_ok(name, limit=120):
     """Returns whether `name` is a string of at most `limit` bytes of letters, digits, '.', '_' and '-' (the files it
     names add a suffix, and a file name holds 255 bytes). A recording's label takes a lower limit: the run is named

@@ -6,6 +6,9 @@
 > `capture_diff` compares two ("5 draws now, 3 before"), matching groups by name. `capture_records` shows the raw entries, to
 > check the other two. `capture_passes` names the pass and the draw where a drawing fault appears. None tells how long anything took. Read [the format](./gputrace-format.md) first: ids and trust are there.
 
+A capture comes from Xcode or from [`perf_record action=capture`](../recording/frame-capture.md), whose answer names it. Every
+action takes that bare name (`demo_20260101-120000.gputrace`, looked up in the runs folder) or a path.
+
 ## `capture_summary`
 
 `tool_capture_summary(capture)` (`traces.py::tool_trace_query`) resolves the path with `paths.allowed` and calls `gputrace_read.summarize`
@@ -69,7 +72,8 @@ each page reads the whole stream again. The default limit is 100 against 50 for 
 
 `capture_read action=passes` (`capture_passes.py::tool_capture_passes`) asks Apple's `gpudebug`, part of macOS 27, for the picture each
 render pass leaves (its first colour attachment), looking into debug groups at any depth. It opens a session of its own,
-ends it, and writes nothing beside the capture. The capture must open on this Mac, as in Xcode.
+ends it, and writes nothing beside the capture. The capture must open on this Mac, as in Xcode: one made through D3DMetal may
+ask for a depth format Apple silicon lacks, and the error then gives `gpudebug`'s reason.
 
 | Arguments | Answer |
 |---|---|

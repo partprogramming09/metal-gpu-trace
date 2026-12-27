@@ -32,7 +32,7 @@ The `gitleaks` job installs the gitleaks CLI at a fixed version and checks its S
 | A Mac with Xcode and a free GPU | Instruments records through the GPU of a Mac, and a locked or busy Mac changes the numbers | [Recording](./recording/index.md) |
 | Wine or CrossOver and a Windows program | the prefix, the layer and the program are the user's | [Recording](./recording/index.md) |
 | A Windows PC, PresentMon and administrator rights | no hosted runner gives them | `windows/` scripts and their notes |
-| A `.gputrace` taken in Xcode | only Xcode writes one | [Capture tools](./reading-traces/capture-tools.md) |
+| A real `.gputrace` | it takes macOS 27 with a screen (`perf_record action=capture`), or Xcode | [Capture tools](./reading-traces/capture-tools.md) |
 | The low-power switch and heat | `sudo pmset` and a warm laptop | [Summarizing](./summarizing/index.md) |
 
 ## The shortest list to run on a Mac before a release

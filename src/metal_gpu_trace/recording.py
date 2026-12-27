@@ -58,6 +58,20 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     shots = check_screenshots(screenshots)
     if shots is not None and (not workload or not workloads.supports_shots(workload, example)):
         raise paths.ToolError("screenshots only applies to a workload/example that supports shots")
+    command, wine, prefix, workdir, program_env, layer = program_of(
+        program, wine, prefix, workdir, args, env, workload, api, dim, example, size)
+    extra = {"env_keys": fingerprint.env_keys(program_env)}
+    if fingerprint_paths:
+        extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
+    return record(label, seconds, wine, prefix, workdir, command, program_env, memory, layer=layer, counters=counters,
+                  background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
+                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults,
+                  **({"watch": True} if watch else {}))
+
+
+def program_of(program, wine, prefix, workdir, args, env, workload, api, dim, example, size):
+    """Returns (command, wine, prefix, workdir, program environment, layer) of the program or test workload that the
+    arguments of perf_record name, or raises ToolError; the layer is None unless the workload names one."""
     program_env, layer = check_env(env), None
     if workload:
         program, wine, args, workload_env = workloads.workload_command(workload, api, dim, wine, args, example, size)
@@ -77,14 +91,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
         raise paths.ToolError(f"no program at {program.name}")
     workdir = pathlib.Path(workdir).expanduser() if workdir else program.parent
     prefix = pathlib.Path(prefix or os.environ.get("WINEPREFIX", "~/.wine")).expanduser()
-    extra = {"env_keys": fingerprint.env_keys(program_env)}
-    if fingerprint_paths:
-        extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
-    return record(label, seconds, wine, prefix, workdir,
-                  [str(program.resolve()), *split_args(args)], program_env, memory, layer=layer, counters=counters,
-                  background=background, memory_free_pct=memory_free_pct, keep_trace=keep_trace, tier=tier,
-                  context_extra=extra, shots=shots, load_kinds=load_kinds, memory_faults=memory_faults,
-                  **({"watch": True} if watch else {}))
+    return [str(program.resolve()), *split_args(args)], wine, prefix, workdir, program_env, layer
 
 
 def check_watch(watch):

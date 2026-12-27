@@ -124,6 +124,13 @@ def wine_problem(wine):
     return WINE_MISSING
 
 
+def program_problem(wine, command):
+    """Returns the refusal text when `wine` holds no Wine, or the native program of `command` cannot run, else None."""
+    if wine == "native" and not (command and os.path.isfile(command[0]) and executable(command[0])):
+        return f"{pathlib.Path(command[0]).name if command else 'the program'} is not an executable file"
+    return wine_problem(wine)
+
+
 def xctrace_problem(environ, which):
     """Returns the sentence that says how to get xctrace, or None when `xcrun --find xctrace` finds it: xcrun exists with
     the Command Line Tools, which do not bring xctrace, so asking for xcrun alone was not the real check."""
@@ -303,12 +310,8 @@ def check(*, wine, command, seconds, environ=None, read=perf_report.read_command
             or not all(isinstance(c, (str, os.PathLike)) for c in command):
         raise paths.ToolError("wine is a path or native or attach, and the command a list of strings")
     wine, command = os.fspath(wine), [os.fspath(c) for c in command]
-    problem = wine_problem(wine)
-    if problem:
+    if problem := program_problem(wine, command):
         raise paths.ToolError(problem)
-    if wine == "native" and not (command and os.path.isfile(command[0]) and executable(command[0])):
-        name = pathlib.Path(command[0]).name if command else "the program"
-        raise paths.ToolError(f"{name} is not an executable file")
     report = environment_report(wine=wine, seconds=seconds, environ=environ, read=read, alive=alive)
     for item in report["checks"]:
         if item["status"] != "ok" and item["fatal"]:
