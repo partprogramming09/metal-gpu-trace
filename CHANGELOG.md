@@ -3,20 +3,22 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.8 — 2026-12-27
+
+(A test program that stutters on purpose, to measure what building new pipelines costs, and a 32-bit Direct3D 11 one. Proof: [docs/evidence/v0.43.8.md](docs/evidence/v0.43.8.md).)
 
 ### Added
 
-- ✨ `pso-churn`, a test program that builds 16 pipelines never used before every 30 frames, to measure the stutter of a pipeline's first use with `perf_experiment` (`action=cold_warm`). `env=DRAWSTRESS_CHURN_START=N` starts from other pipelines, so a cold run can be repeated. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines).
-- ✨ `drawstress` and `pso-churn` take `api=d3d11-x86`: the same Direct3D 11 program built for 32 bits, the path many older games take through Wine. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines).
+- ✨ `pso-churn`, a test program that builds 16 pipelines never used before every 30 frames, to measure the stutter of a pipeline's first use with `perf_experiment` (`action=cold_warm`). `env=DRAWSTRESS_CHURN_START=N` starts from other pipelines, so a cold run can be repeated. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines). [proof](docs/evidence/v0.43.8.md#measuring-the-stutter-of-new-pipelines)
+- ✨ `drawstress` and `pso-churn` take `api=d3d11-x86`: the same Direct3D 11 program built for 32 bits, the path many older games take through Wine. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines). [proof](docs/evidence/v0.43.8.md#the-32-bit-direct3d-11-program)
 
 ### Changed
 
-- 🛠️ `drawstress` comes from a new archive, `workloads-10` (15 MB): install it again with `perf_install` (`action=workload`), and record again the references made with the old program. [Guide](docs/guides/recording/test-programs.md).
+- 🛠️ `drawstress` comes from a new archive, `workloads-10` (15 MB): install it again with `perf_install` (`action=workload`), and record again the references made with the old program. [Guide](docs/guides/recording/test-programs.md). [proof](docs/evidence/v0.43.8.md#the-new-archive)
 
 ### Fixed
 
-- 🐛 A recording of a 32-bit program under Wine now names the 32-bit Direct3D files it loads (`layer.dlls`, with `layer.bits` 32); it named the 64-bit ones, so `perf_compare` could call two different layers the same. The layer's fingerprint of a 32-bit program changes once; those of 64-bit programs do not. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run).
+- 🐛 A recording of a 32-bit program under Wine now names the 32-bit Direct3D files it loads (`layer.dlls`, with `layer.bits` 32); it named the 64-bit ones, so `perf_compare` could call two different layers the same. The layer's fingerprint of a 32-bit program changes once; those of 64-bit programs do not. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run). [proof](docs/evidence/v0.43.8.md#the-direct3d-files-of-a-32-bit-program)
 
 ## 0.43.7 — 2026-12-27
 
