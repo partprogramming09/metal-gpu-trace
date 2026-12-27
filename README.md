@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.6
+ok       version 0.43.7
 ok: a recording can start
 ```
 
@@ -194,12 +194,15 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.6 makes the instructions clearer; the tool itself works as in 0.43.5:
+Version 0.43.7:
 
-- 🛠️ **Start from your problem.** This page now says what you can ask your agent, what it answers and what each number means. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.6.md#the-readme)
-- 🛠️ **Check your computer first.** `metal-gpu-trace doctor` names what is missing before you record, and how to fix it. The command is not new; these pages did not recommend it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.6.md#checking-the-computer-first)
+- ✨ **Capture two frames without Xcode.** Ask your agent to capture a program, native or under Wine: it starts it, saves the draw commands of two frames and closes it. Needs macOS 27; not yet tried on a real game. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#capturing-two-frames)
+- ✨ **Screenshots that repeat, in 23 test scenes.** It was 3. The same frame is the same picture in every run, so a difference comes from what you changed. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#repeatable-screenshots)
+- 🐛 **Direct3D 12 screenshots show the frame you asked for.** They showed the one before; record again any you keep as a reference. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#direct3d-12-screenshots)
+- 🐛 **More captures can be read.** Finding the pass at fault stopped with an error when part of a frame held no drawing. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#reading-a-capture-with-empty-command-buffers)
+- 🐛 **Compare screenshots by the name the recording gives**, without writing the whole path. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#the-folder-name-a-recording-answers-with)
 
-Earlier versions, such as 0.43.5, which says when a program stopped drawing: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.6, which made these instructions clearer: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -241,7 +244,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.6`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.7`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 

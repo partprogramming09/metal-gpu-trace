@@ -3,18 +3,20 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.7 — 2026-12-27
+
+(Two frames of a program captured without Xcode, and test screenshots you can compare between native Metal and Direct3D 12. Proof: [docs/evidence/v0.43.7.md](docs/evidence/v0.43.7.md).)
 
 ### Added
 
-- ✨ `perf_record` (`action=capture`, macOS 27) launches a program, native or under Wine, lets it draw, saves two of its frames as `<label>_<time>.gputrace` in the runs folder and stops it, with no click in Xcode. `capture_read` takes the bare name it answers with, `perf_runs_delete` removes it and `METAL_TRACE_MAX_DISK_MB` counts it; captures you saved from Xcode are never pruned. [guide](docs/guides/recording/frame-capture.md)
-- ✨ `perf_record` takes `screenshots` in 23 of the 30 `bgfx-examples` (it was 3): the frame you ask for is the same picture in every run. `perf_setup` (`action=workloads`) also gives `shots_ignore`, the rectangles to leave out when comparing two APIs, a refusal names the examples that do take screenshots, and the `compare-layer` prompt records and compares a frame. [guide](docs/guides/recording/test-programs.md)
+- ✨ `perf_record` (`action=capture`, macOS 27) launches a program, native or under Wine, lets it draw, saves two of its frames as `<label>_<time>.gputrace` in the runs folder and stops it, with no click in Xcode. `capture_read` takes the bare name it answers with, `perf_runs_delete` removes it and `METAL_TRACE_MAX_DISK_MB` counts it; captures you saved from Xcode are not pruned, unless their name ends in the date and time as ours do. [Guide](docs/guides/recording/frame-capture.md). [proof](docs/evidence/v0.43.7.md#capturing-two-frames)
+- ✨ `perf_record` takes `screenshots` in 23 of the 30 `bgfx-examples` (it was 3): the frame you ask for is the same picture in every run. `perf_setup` (`action=workloads`) also gives `shots_ignore`, the rectangles to leave out when comparing two APIs. The `compare-layer` prompt now records a frame both ways and compares it. Asking for screenshots of another example answers with the list of those that take them. [Guide](docs/guides/recording/test-programs.md). [proof](docs/evidence/v0.43.7.md#repeatable-screenshots)
 
 ### Fixed
 
-- 🐛 `capture_read` (`action=passes`) reads captures with a command buffer that holds no encoders, which most real frames have; it stopped with `gpudebug found no /commands/cb1`. When this Mac's GPU cannot replay a capture (one made through D3DMetal asks for a depth format Apple silicon lacks) the error now gives gpudebug's reason instead of only saying there is no picture.
-- 🐛 Screenshots of `drawstress` and `bgfx-examples` through D3D12 show the frame asked for; they showed the one before, so a comparison with native Metal found differences that were not there. Record again any D3D12 `.shots` folder you keep as a reference. [guide](docs/guides/recording/test-programs.md)
-- 🐛 `screenshots_check` takes the folder name `perf_record` answers with (`<run>.shots`) as `path` and `reference`; it refused it as outside the readable directories unless you wrote the whole path. [guide](docs/guides/recording/test-programs.md)
+- 🐛 `capture_read` (`action=passes`) reads captures with a command buffer that holds no encoders, as in a native capture of `drawstress`; it stopped with `gpudebug found no /commands/cb1`. When this Mac's GPU cannot replay a capture (one made through D3DMetal asks for a depth format Apple silicon lacks) the error now gives gpudebug's reason instead of only saying there is no picture. [proof](docs/evidence/v0.43.7.md#reading-a-capture-with-empty-command-buffers)
+- 🐛 Screenshots of `drawstress` and `bgfx-examples` through D3D12 show the frame asked for; they showed the one before, so a comparison with native Metal found differences that were not there. Record again any D3D12 `.shots` folder you keep as a reference. [Guide](docs/guides/recording/test-programs.md). [proof](docs/evidence/v0.43.7.md#direct3d-12-screenshots)
+- 🐛 `screenshots_check` takes the folder name `perf_record` answers with (`<run>.shots`) as `path` and `reference`; it refused it as outside the readable directories unless you wrote the whole path. [Guide](docs/guides/recording/test-programs.md). [proof](docs/evidence/v0.43.7.md#the-folder-name-a-recording-answers-with)
 
 ## 0.43.6 — 2026-12-25
 
