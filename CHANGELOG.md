@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 `perf_record` records a 32-bit program under a Wine built for Apple silicon, such as FineWine; it answered `the program did no GPU work`, because that Wine opens the program as another process than the one launched. The recording then holds every process and the summary reads the program's own (`process.recorded` says `all_processes`). Other recordings are made as before. [Guide](docs/guides/recording/macos-journey.md#a-32-bit-program-under-an-arm64-wine).
+
 ## 0.43.8 — 2026-12-27
 
 (A test program that stutters on purpose, to measure what building new pipelines costs, and a 32-bit Direct3D 11 one. Proof: [docs/evidence/v0.43.8.md](docs/evidence/v0.43.8.md).)

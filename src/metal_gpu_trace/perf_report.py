@@ -550,12 +550,38 @@ def start_date_ms(text):
     return round(when.timestamp() * 1000) if when.tzinfo is not None else None
 
 
-def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True):
+# tables that hold the target's rows only, unless every process was recorded
+TARGET_TABLES = ("metal-application-encoders-list", MEMORY, "ProcessCPUUsage", "metal-resource-allocations")
+
+
+class _RowsOf:
+    """A table sink that keeps the rows of process `pid`: other programs of the Mac stay out of the tables file."""
+
+    def __init__(self, sink, pid):
+        self.sink, self.pid, self.columns = sink, pid, sink.columns
+
+    def add(self, row):
+        if pid_of(row.get("process")) == self.pid:
+            self.sink.add(row)
+
+
+def busiest(path, pids):
+    """Returns which of `pids` did the most GPU work in an exported metal-gpu-intervals table, which is kept: a Wine
+    program's group also holds start.exe and helpers of the same name. With no work by any, the first one."""
+    work = collections.Counter()
+    for row in rows(path, keep=True):
+        if (pid := pid_of(row.get("process"))) in pids:
+            work[pid] += number(row.get("duration")) or 0
+    return work.most_common(1)[0][0] if work else pids[0]
+
+
+def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True, pids=None, arguments=""):
     """Summarizes `trace`, writes the JSON and CSV files into `out` (default: beside it) and returns the summary.
     With `memory` false the Metal memory table, the slowest to read, is skipped: no metal_memory_mib and no CSV.
     With `counters` true, or None when PERF_INSTRUMENTS names Metal GPU Counters, the counter tables are read too
     (`gpu_counters`): minutes more on a long recording. With `tables_db` (the default) every table it reads is also stored,
-    cleaned of home folders, in `<label>.tables.sqlite` (tabledb) before the exports are deleted."""
+    cleaned of home folders, in `<label>.tables.sqlite` (tabledb) before the exports are deleted. `pids`, for a trace of
+    every process, are the program's own: the one with the most GPU work is summarized, with `arguments` as its command line."""
     if counters is None:
         counters = "Metal GPU Counters" in os.environ.get("PERF_INSTRUMENTS", "").split(";")
     trace = pathlib.Path(trace)
@@ -573,20 +599,28 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
     stored = None
 
     def read(schema):
-        return rows(tables[schema], sink=writer.table(schema) if writer is not None else None)
+        sink = writer.table(schema) if writer is not None else None
+        if not pids or schema not in TARGET_TABLES:
+            return rows(tables[schema], sink=sink)
+        return (row for row in rows(tables[schema], sink=sink and _RowsOf(sink, pid)) if pid_of(row.get("process")) == pid)
 
     try:
-        launched = next((p for p in toc.iter("process") if p.attrib.get("type") in ("launched", "attached")), None)
-        if launched is None:
-            raise ValueError("the trace has no launched or attached process; record it with xctrace --launch or --attach")
-        pid = int(launched.attrib["pid"])
-        name, arguments = metrics.launched_program(launched.attrib.get("name"), launched.attrib.get("arguments"))
+        if pids:
+            pid = busiest(tables["metal-gpu-intervals"], pids)
+            launched = {"pid": str(pid), "recorded": "all_processes"}
+            name, arguments = "wine", metrics.public_arguments(arguments)
+        else:
+            process = next((p for p in toc.iter("process") if p.attrib.get("type") in ("launched", "attached")), None)
+            if process is None:
+                raise ValueError("the trace has no launched or attached process; record it with xctrace --launch or --attach")
+            launched, pid = process.attrib, int(process.attrib["pid"])
+            name, arguments = metrics.launched_program(launched.get("name"), launched.get("arguments"))
         summary = {
             "schema_version": metrics.SCHEMA_VERSION,
             "label": label,
             "trace": trace.name,
-            "process": {"name": name} | {k: launched.attrib.get(k) for k in ("pid", "termination-reason")}
-                       | {"arguments": arguments},
+            "process": {"name": name} | {k: launched.get(k) for k in ("pid", "termination-reason")}
+                       | {"arguments": arguments} | ({"recorded": launched["recorded"]} if pids else {}),
             # the machine's name and UUID stay out: these summaries are meant to be shared
             "device": {
                 k: v
@@ -866,10 +900,15 @@ def main():
     parser.add_argument("--no-memory", action="store_true", help="skip the Metal memory table, the slowest to read")
     parser.add_argument("--no-tables", action="store_true", help="do not store the tables in <label>.tables.sqlite")
     parser.add_argument("--counters", action="store_true", help="read the GPU counter tables of a trace recorded with PERF_INSTRUMENTS='Metal GPU Counters'")
+    parser.add_argument("--pids", type=lambda text: [int(pid) for pid in text.split(",") if pid],
+                        help="the program's pids, comma-separated, in a trace of every process")
+    parser.add_argument("--arguments", default="", help="with --pids, the program's command line")
     args = parser.parse_args()
+    if args.pids == []:
+        sys.exit("the program never started, so the recording holds none of its work")
     try:
         summary = summarize(args.trace, args.label, args.out, memory=not args.no_memory, counters=True if args.counters else None,
-                            tables_db=not args.no_tables)
+                            tables_db=not args.no_tables, pids=args.pids, arguments=args.arguments)
     except (paths.ToolError, ValueError, FileNotFoundError, RuntimeError) as error:
         sys.exit(str(error))
     print(json.dumps({k: summary.get(k) for k in ("gpu", "metal_memory_mib", "process_rss_mib")}, indent=2))

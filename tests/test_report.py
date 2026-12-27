@@ -1899,3 +1899,45 @@ def test_wine_crash_is_read_from_the_programs_output(tmp_path):
     caught = {"source": "wine_log", "count": 1, "reports": [{"exception": "page fault", "access": "write"}]}
     assert found == {("wine", crashed): caught, ("validation", crashed): caught, ("wine", joined): caught,
                      ("wine", "before\nafter\n"): None}, found
+
+
+def test_a_trace_of_every_process_is_read_for_the_program_that_draws(tmp_path):
+    """Among the program's pids the busiest on the GPU is summarized, and the rows of other programs of the Mac stay out of
+    its numbers and of the tables file; a program busier than it that is not one of its pids is never picked."""
+    import sqlite3
+
+    def table(columns, body):
+        cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
+        return f"<trace-query-result><node><schema>{cols}</schema>{body}</node></trace-query-result>"
+
+    def work(pid, count, ns):
+        return "".join(f"<row><start>{i * 10_000_000}</start><duration>{ns}</duration><channel-name>Vertex</channel-name>"
+                       f"<frame-number>{i + 1}</frame-number><process><pid>{pid}</pid></process><cmdbuffer-id>c{pid}-{i}</cmdbuffer-id>"
+                       f"<encoder-id>e{pid}-{i}</encoder-id></row>" for i in range(count))
+
+    start, helper, game, other = 7, 8, 9, 168
+    memory = "".join(f"<row><start>{i}000000</start><current-allocated-size>{size}</current-allocated-size>"
+                     f"<process><pid>{pid}</pid></process></row>" for i, (pid, size) in enumerate(((game, 2 << 20), (other, 900 << 20))))
+    xml = {"metal-gpu-intervals": table(("start", "duration", "channel-name", "frame-number", "process", "cmdbuffer-id", "encoder-id"),
+                                        work(helper, 2, 1000) + work(other, 60, 9_000_000) + work(game, 60, 4_000_000)),
+           perf_report.MEMORY: table(("start", "current-allocated-size", "process"), memory),
+           "gpu-performance-state-intervals": table(("start",), "")}
+    toc = ET.fromstring('<trace-toc><run><info/><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+
+    def fake(trace, schemas, optional=()):
+        for name, text in xml.items():
+            (tmp_path / f"{name}.xml").write_text(text)
+        return toc, {name: str(tmp_path / f"{name}.xml") for name in xml}
+    saved = perf_report.toc_and_tables
+    perf_report.toc_and_tables = fake
+    try:
+        s = perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, pids=[start, helper, game], arguments="/games/Game.exe -x")
+        assert s["process"] == {"name": "wine", "pid": str(game), "termination-reason": None, "arguments": "Game.exe -x",
+                                "recorded": "all_processes"}
+        assert s["gpu"]["frames"] == 60 and s["gpu"]["frame_gpu_ms"]["max"] == 4.0 and s["metal_memory_mib"]["peak"] == 2.0
+        with sqlite3.connect(tmp_path / "x.tables.sqlite") as db:
+            assert db.execute(f'SELECT DISTINCT process__pid FROM "{perf_report.MEMORY}"').fetchall() == [(game,)]
+        idle = perf_report.summarize(tmp_path / "x.trace", "y", tmp_path, pids=[start])
+        assert idle["gpu"]["intervals"] == 0 and idle["process"]["pid"] == str(start), "no work: nobody else's is taken"
+    finally:
+        perf_report.toc_and_tables = saved

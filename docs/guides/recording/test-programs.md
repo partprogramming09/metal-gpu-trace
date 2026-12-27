@@ -83,9 +83,10 @@ Read both columns: in the 32-bit runs the compiler did nearly as much work as in
 for it. The first run can also be warm without your knowing: one that started at states an earlier test had used was busy
 only 32 ms. If the first run of a pair shows no more compiler time than the second, choose another N.
 
-Some Wine builds open the program through `start.exe`, as another process than the one launched. `perf_record` then says
-`the program did no GPU work` although it draws. Start the program yourself and use `perf_record action=attach` with the
-pid of the process whose command line begins with `Z:\`; the 32-bit figures above were recorded that way.
+A Wine built for Apple silicon opens the 32-bit program as another process than the one launched, and `perf_record`
+[follows it](./macos-journey.md#a-32-bit-program-under-an-arm64-wine). If it still says `the program did no GPU work`
+although it draws, start the program yourself and use `perf_record action=attach` with the pid of the process whose command
+line begins with `Z:\`; the 32-bit figures above were recorded that way.
 
 On native Windows the program's own log gives the recording one mean per second, so these hitches do not show there.
 
