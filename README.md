@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.7
+ok       version 0.43.8
 ok: a recording can start
 ```
 
@@ -194,15 +194,14 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.7:
+Version 0.43.8:
 
-- ✨ **Capture two frames without Xcode.** Ask your agent to capture a program, native or under Wine: it starts it, saves the draw commands of two frames and closes it. Needs macOS 27; not yet tried on a real game. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#capturing-two-frames)
-- ✨ **Screenshots that repeat, in 23 test scenes.** It was 3. The same frame is the same picture in every run, so a difference comes from what you changed. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#repeatable-screenshots)
-- 🐛 **Direct3D 12 screenshots show the frame you asked for.** They showed the one before; record again any you keep as a reference. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#direct3d-12-screenshots)
-- 🐛 **More captures can be read.** Finding the pass at fault stopped with an error when part of a frame held no drawing. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#reading-a-capture-with-empty-command-buffers)
-- 🐛 **Compare screenshots by the name the recording gives**, without writing the whole path. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.7.md#the-folder-name-a-recording-answers-with)
+- ✨ **Measure the stutter of things drawn for the first time.** The new test program `pso-churn` causes it on purpose: in our test the first run had 36 such stutters and the second 2. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#measuring-the-stutter-of-new-pipelines)
+- ✨ **A 32-bit Direct3D 11 test program**, the path many older games take through Wine. With some Wine builds you start it yourself and attach the recording to it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-32-bit-direct3d-11-program)
+- 🛠️ **The `drawstress` test program is a new build.** Install it again, and record again the references you made with the old one. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-new-archive)
+- 🐛 **Recordings of 32-bit programs name the right Direct3D files.** They named the 64-bit ones, so two different layers could pass for the same. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-direct3d-files-of-a-32-bit-program)
 
-Earlier versions, such as 0.43.6, which made these instructions clearer: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.7, which captures two frames without Xcode: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -244,7 +243,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.7`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.8`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
