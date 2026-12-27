@@ -231,9 +231,10 @@ def is_32bit(program):
             pe = f.read(24 + 224)  # signature, file header and the optional header of a 32-bit program
     except OSError:
         return False
-    if len(pe) < 248 or pe[:4] != b"PE\0\0" or pe[4:6] != b"\x4c\x01":
+    if len(pe) < 24 + 96 or pe[:4] != b"PE\0\0" or pe[4:6] != b"\x4c\x01":
         return False
-    return not any(pe[24 + 208:24 + 216])  # data directory 14: the .NET header
+    directories = int.from_bytes(pe[24 + 92:24 + 96], "little")
+    return directories <= 14 or not any(pe[24 + 208:24 + 216])  # data directory 14: the .NET header
 
 
 def layer_of(wine, prefix, program_env="", program=None):

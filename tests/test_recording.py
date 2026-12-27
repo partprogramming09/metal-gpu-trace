@@ -280,11 +280,13 @@ def test_layer_of_a_32bit_program(tmp_path):
     one keeps the 64-bit folders and the fingerprint it had."""
     from metal_gpu_trace import recording
 
-    def pe(name, machine, dotnet=False):
+    def pe(name, machine, dotnet=False, directories=16):
         head = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18)
         optional = bytearray(224)
+        optional[92:96] = directories.to_bytes(4, "little")
         optional[208:216] = b"\1" * 8 if dotnet else bytes(8)
-        (tmp_path / name).write_bytes(head + optional)
+        # with fewer directories the section table starts earlier, where the .NET entry would be
+        (tmp_path / name).write_bytes(head + optional[:96 + 8 * directories] + b"\1" * 40 * (directories < 16))
         return tmp_path / name
 
     wine, windows = tmp_path / "wine", tmp_path / "prefix" / "drive_c" / "windows"
@@ -296,6 +298,7 @@ def test_layer_of_a_32bit_program(tmp_path):
     x86, wide = layer(pe("x86.exe", 0x14C)), layer()
     assert x86["bits"] == 32 and size(x86) == {"builtin": len("i386-windows"), "prefix": len("syswow64")}
     assert "bits" not in wide and size(wide) == {"builtin": len("x86_64-windows"), "prefix": len("system32")}
+    assert layer(pe("small.exe", 0x14C, directories=2)) == x86, "a small program without the .NET entry"
     (tmp_path / "short.exe").write_bytes(b"MZ")
     for program in (pe("x64.exe", 0x8664), pe("anycpu.exe", 0x14C, dotnet=True), tmp_path / "short.exe", tmp_path / "missing.exe"):
         assert layer(program) == wide, program.name
