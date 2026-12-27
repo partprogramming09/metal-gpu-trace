@@ -1,5 +1,6 @@
 """The tables file (<run>.tables.sqlite): written while a recording is summarized, read back by trace_tables, trace_count and
 trace_query when the .trace is gone, with declarative filters instead of SQL."""
+import json
 import pathlib
 import sqlite3
 import time
@@ -279,3 +280,68 @@ def test_a_number_beyond_what_sqlite_holds_is_a_tool_error(tmp_path):
 def test_a_table_that_came_without_columns_is_still_readable(tmp_path):
     got = rows_of(tmp_path, (), [])
     assert got["total"] == 0 and got["rows"] == [], got
+
+
+def refused(call, says):
+    try:
+        call()
+    except paths.ToolError as error:
+        assert says in str(error), str(error)
+    else:
+        raise AssertionError(f"accepted; expected: {says}")
+
+
+PASS_COLUMNS = ("start", "duration", "channel-name", "process", "frame-number", "event-label")
+
+
+def pass_cells(frame, label, duration, channel="Fragment", pid=7):
+    tag = f"{label}   (Game ({pid})) 0x{frame:x}{duration:x}"
+    return gpu_cells(frame * 1_000_000, duration, channel, pid) + [f"<n>{frame}</n>", f'<event-label fmt="{tag}"/>']
+
+
+def test_perf_passes_ranks_the_programs_passes(tmp_path):
+    """Passes are ranked by GPU time over every presented frame, vertex and fragment apart, intervals of one pass in one
+    frame added up; other programs and unpresented frames are left out."""
+    rows = []
+    for frame in range(1, 5):
+        rows += [pass_cells(frame, "Command Buffer 1:Render Command 3", 2_000_000), pass_cells(frame, "Command Buffer 1:Render Command 3", 1_000_000),
+                 pass_cells(frame, "Command Buffer 1:Render Command 3", 500_000, "Vertex"), pass_cells(frame, "Shadow (sun)", 400_000),
+                 pass_cells(frame, "Window", 9_000_000, pid=9)]
+    rows += [pass_cells(2, "Rare", 400_000), pass_cells(50, "Loading", 90_000_000)]
+    store(tmp_path, {"metal-gpu-intervals": (PASS_COLUMNS, rows)})
+    summary = {"process": {"pid": "7"}, "gpu": {"unpresented": {"frames": [50]}}}
+    (tmp_path / "r.json").write_text(json.dumps(summary))
+    saved = use(tmp_path)
+    try:
+        got = traces.tool_perf_passes("r", top=3)
+        assert (got["frames"], got["gpu_ms_per_frame"], got["passes_total"], got["listed_share_pct"]) == (4, 4.0, 4, 97.5), got
+        assert got["passes"][0] == {"pass": "Command Buffer 1:Render Command 3", "channel": "Fragment", "ms_per_frame": 3.0,
+                                    "share_pct": 75.0, "p95_ms": 3.0, "frames_pct": 100.0}, got
+        assert [(p["pass"], p["channel"]) for p in got["passes"][1:]] == [("Command Buffer 1:Render Command 3", "Vertex"), ("Shadow (sun)", "Fragment")]
+        rare = traces.tool_perf_passes("r")["passes"][3]
+        assert (rare["pass"], rare["ms_per_frame"], rare["p95_ms"], rare["frames_pct"]) == ("Rare", 0.1, 0.4, 25.0), rare
+        for bad in (0, 101, True, "3", None):
+            refused(lambda b=bad: traces.tool_perf_passes("r", top=b), "whole number from 1 to 100")
+    finally:
+        config.OUT = saved
+
+
+def test_perf_passes_refuses_a_run_it_cannot_read(tmp_path):
+    """No tables file, no process in the summary, no GPU work of the program or a table without labels: each is a ToolError."""
+    saved = use(tmp_path)
+    try:
+        def summary(name, body):
+            (tmp_path / f"{name}.json").write_text(json.dumps(body))
+        summary("bare", {"process": {"pid": "7"}})
+        refused(lambda: traces.tool_perf_passes("bare"), "bare.tables.sqlite is not there")
+        store(tmp_path, {"metal-gpu-intervals": (PASS_COLUMNS, [pass_cells(1, "A", 1000)])}, "r")
+        for body, says in (({}, "does not say which process"), ({"process": []}, "does not say which process"),
+                           ({"process": {"pid": "8"}}, "no GPU work"), ({"process": {"pid": "9" * 30}}, "")):
+            summary("r", body)
+            refused(lambda: traces.tool_perf_passes("r"), says)
+        store(tmp_path, {"metal-gpu-intervals": (GPU, sample())}, "old")
+        summary("old", {"process": {"pid": "7"}})
+        refused(lambda: traces.tool_perf_passes("old"), "no GPU intervals with a frame")
+        refused(lambda: traces.tool_perf_passes("../r"), "")
+    finally:
+        config.OUT = saved

@@ -326,6 +326,16 @@ def time_rows(conn, table, names, pid=None, where=None):
         yield {n: Cell(v) for n, v in zip(present, r)}
 
 
+def gpu_work(conn, pid):
+    """Yields (frame, event label, channel, duration in ns) for each GPU interval of one process. ValueError when the file
+    lacks the table or one of those columns."""
+    table, needed = "metal-gpu-intervals", ("frame-number", "event-label", "channel-name", "duration", "process__pid")
+    if table not in tables(conn) or set(needed) - set(columns(conn, table)[1]):
+        raise ValueError("the tables file has no GPU intervals with a frame, a label and a channel")
+    yield from conn.execute(f'SELECT t."frame-number", {shown("event-label")}, {shown("channel-name")}, t."duration" '
+                            f'FROM {quote(table)} AS t WHERE t."process__pid" = ?', [pid])
+
+
 def process_counts(conn, table, top=10):
     """Returns (row count, {process name: rows} for the `top` busiest) of a table, naming a process as trace_count does."""
     allowed, every = columns(conn, table)
