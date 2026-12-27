@@ -304,6 +304,26 @@ def test_the_lock_of_a_killed_recording_is_cleared(patches, tmp_path):
 
 @support.slow
 @support.darwin_only
+@support.patching
+def test_the_guard_is_not_taken_for_the_program(patches, _):
+    """With SIP off, as on GitHub's Macs, ps shows the environment of /bin/sh: here Python, whose own it always shows,
+    stands in for it."""
+    popen, env = subprocess.Popen, os.environ | {frame_capture.MARK: "guard-test"}
+    program = popen(["/usr/bin/true"], env=env, start_new_session=True)
+    patches.setattr(subprocess, "Popen", lambda command, **options: popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"] if command[0] == "/bin/sh" else command, **options))
+    watcher = frame_capture.guard(program.pid, "native", env)
+    try:
+        program.wait(10)
+        time.sleep(0.5)  # the stand-in has started: until then ps shows no environment of its own
+        assert frame_capture.started_by(program.pid, "guard-test") == set()
+        assert frame_capture.ended(program, "guard-test", "native", env)
+    finally:
+        watcher.kill()
+        watcher.wait()
+
+
+@support.darwin_only
 def test_the_guard_stops_the_program_of_a_killed_server(tmp_path):
     program = subprocess.Popen(["sleep", "60"], start_new_session=True)
     server = subprocess.Popen(["sleep", "0.2"])

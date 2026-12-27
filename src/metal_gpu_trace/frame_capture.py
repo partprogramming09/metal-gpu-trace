@@ -211,11 +211,12 @@ kill -TERM -"$2" 2>/dev/null && sleep 3 && kill -KILL -"$2" 2>/dev/null"""
 
 
 def guard(group, wine, env):
-    """Starts the process that stops the program should this server be killed, and returns it."""
+    """Starts the process that stops the program should this server be killed, and returns it. It goes without MARK: where
+    ps shows the environment of system programs (SIP off) it would pass for a program that never ends."""
     server = "" if wine == "native" else str(pathlib.Path(wine) / "bin" / "wineserver")
     return subprocess.Popen(["/bin/sh", "-c", GUARD, "guard", str(os.getpid()), str(group), server],
-                            env=env, start_new_session=True, stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            env={name: value for name, value in env.items() if name != MARK}, start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def owner_is_dead():
