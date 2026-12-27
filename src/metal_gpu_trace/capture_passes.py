@@ -48,6 +48,7 @@ class Session:
         if not found:
             raise paths.ToolError(f"gpudebug could not open {capture.name}")
         self.id = found[1]
+        self.refusal = None  # the last error gpudebug answered
 
     def __enter__(self):
         return self
@@ -60,6 +61,7 @@ class Session:
         """Returns the JSON object a command prints, or None when it failed."""
         code, said = gpudebug("-s", self.id, "-q", "--json", "-c", command)
         if code or said.startswith("error"):
+            self.refusal = said.strip().partition("\n")[0].removeprefix("error: ")[:200]
             return None
         try:
             return json.JSONDecoder().raw_decode(said, said.index("{"))[0]  # a warning may follow the object
@@ -93,6 +95,7 @@ class Session:
         """Returns the first colour attachment as `where` (a pass or a draw) leaves it, decoded, or None without one."""
         self.go(where)
         file = folder / "picture.png"
+        self.refusal = None
         self.ask(f"fetch color0 --out {file}")
         try:
             return window_watch.small(file) if file.is_file() else None
@@ -118,9 +121,10 @@ def in_time(end):
 def listed(session, end):
     """Returns [(path, texts)] of every render pass of a capture, in order."""
     found = []
-    for buffer, _ in session.children(ROOT):
+    for buffer, texts in session.children(ROOT):
         in_time(end)
-        if buffer.startswith("cb"):
+        # gpudebug refuses to enter a command buffer without encoders, which most real frames have
+        if buffer.startswith("cb") and "0 encoders" not in texts:
             found += session.inside(f"{ROOT}/{buffer}", "re")
     return found
 
@@ -339,7 +343,9 @@ def tool_capture_passes(capture=None, a=None, b=None):
             skipped = max(0, len(found) - MAX_PASSES)
             passes = read(session, found[skipped:], folder, end)
             if not any(p["picture"] for p in passes):
-                raise paths.ToolError(f"{files[0].name} has no render pass that keeps a colour picture")
+                # a capture made through D3DMetal asks for a depth format Apple silicon lacks: the passes are there
+                why = f"; gpudebug could not replay it here: {session.refusal}" if passes and session.refusal else ""
+                raise paths.ToolError(f"{files[0].name} has no render pass that keeps a colour picture{why}")
             found = suspects(passes)
             for suspect in found:
                 suspect["first_draw"] = searched(draw_that_marks, session, suspect["first_pass"],

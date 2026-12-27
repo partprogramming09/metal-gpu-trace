@@ -42,6 +42,8 @@ class Gpudebug:
             return 0, ""
         verb, _, rest = command.partition(" ")
         if verb == "go":
+            if rest == "/commands/cb1":  # what gpudebug 1.0 answers for a command buffer without encoders
+                return 0, "error: 'cb1' has no info. Available actions: go"
             if self.node(session, rest) is None:
                 return 0, f"error: '{rest}' not found"
             self.at[session] = rest
@@ -51,6 +53,8 @@ class Gpudebug:
             return 0, json.dumps({"children": [
                 {"name": n, "values": [{"value": v} for v in values]} for n, values in node["children"]]})
         target = pathlib.Path(rest.split("--out ")[1])
+        if isinstance(node.get("picture"), str):  # what gpudebug answers when this GPU cannot replay the capture
+            return 0, f"error: {node['picture']}\n"
         if node.get("picture"):
             data = node["picture"]
             target.write_bytes(data if isinstance(data, bytes) else png(SIDE, SIDE, data))
@@ -60,7 +64,7 @@ class Gpudebug:
         """The node at a path: its children and the picture it leaves."""
         passes = self.sessions[session]
         if where == "/commands":
-            return {"children": [("cb0", []), ("info", [])]}
+            return {"children": [("cb0", ["1 encoder"]), ("cb1", ["0 encoders"]), ("info", [])]}
         if where == "/commands/cb0":
             return {"children": [("grp0", ['"Frame"'])]}
         if where == "/commands/cb0/grp0":
@@ -99,6 +103,17 @@ def test_names_the_pass_and_the_draw(monkeypatch, tmp_path):
         assert suspect["first_draw"] == {"draw": "cb0/grp0/re2/grp0/draw1", "shaders": "vs / pass1", "number": 2, "of": 3}
         assert [p["label"] for p in got["passes"]] == ["Scene", "Light", "Tonemap"], "a depth-only pass is left out"
         assert fake.closed == ["1"] and str(folder) not in json.dumps(got) and "area" not in suspect
+
+
+@support.patching
+def test_a_capture_this_gpu_cannot_replay_says_why(monkeypatch, tmp_path):
+    reason = "incompatible \u2014 pixel format Depth24Unorm_Stencil8 (texture usage)"
+    fake = Gpudebug(monkeypatch, tmp_path, {"d3dmetal.gputrace": [render("Scene", reason)],
+                                            "shadow.gputrace": [render("Shadow", None, size=None)]})
+    said = raises(lambda: capture_passes.tool_capture_passes(fake.files["d3dmetal.gputrace"]))
+    assert "gpudebug could not replay it here" in said and reason in said, said
+    said = raises(lambda: capture_passes.tool_capture_passes(fake.files["shadow.gputrace"]))
+    assert "no render pass that keeps a colour picture" in said and "replay" not in said, said
 
 
 @support.patching
