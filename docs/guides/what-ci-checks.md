@@ -16,7 +16,7 @@ Defined in `.github/workflows/test.yml` (on every push and pull request) and `se
 | Job | Where | What it proves | What it cannot prove |
 |---|---|---|---|
 | `test` | Ubuntu, Python 3.11 (the floor) and the newest stable `3.x` | `python -I tests/run.py`: every test, with recordings and system commands replaced by fakes | that `xctrace` or PresentMon exist or answer as the fakes assume |
-| `macos` | `macos-latest`, Python 3.13, only when a file under `src/` or `tests/`, or `test.yml` itself, changed | the same tests with macOS's own `ps`, `pkill` and zsh, which the shell-script tests need | a real recording: the runner has no program to record and no display to pace it |
+| `macos` | `macos-latest`, Python 3.13, only when a file under `src/`, `tests/` or `tools/`, or `test.yml` itself, changed | the same tests with macOS's own `ps`, `pkill` and zsh, which the shell-script tests need | a real recording: the runner has no program to record and no display to pace it |
 | `windows` | `windows-latest`, Python 3.13, only when a Windows file changed | `tests/run.py` on `test_windows_pure`, `test_analysis`, `test_cli`, `test_init` and `test_server`, then `pytest` on `test_perf_record_windows.py`: the pure functions of the Windows engine, and the shared analysis, CLI, setup and server tests | a real PresentMon recording, a GPU, administrator rights |
 | `wheel` | Ubuntu, Python 3.11 | the built wheel installs in a fresh venv, and `--version` and one `initialize` reply work (`tests/smoke_wheel.sh`) | anything past start-up |
 | `conformance` | Ubuntu, Python 3.13 | the official MCP SDK, as a client, talks to the server in both protocol eras | clients that are not that SDK |
@@ -42,12 +42,33 @@ Ten minutes, on a Mac with Xcode, the screen unlocked and nothing else using the
 | # | Do | You should see |
 |---|---|---|
 | 1 | `python3 -I tests/run.py` | the line `ok` after a count of tests |
-| 2 | `uvx ruff@0.14.0 check src tests` | `All checks passed!` |
+| 2 | `uvx ruff@0.14.0 check src tests tools` | `All checks passed!` |
 | 3 | `metal-gpu-trace doctor` | `ok` on `xctrace`, both disks, `screen`, `gpu` and `lock`, and the last line `ok: a recording can start` (a `busy` on `gpu` means close the other program first) |
 | 4 | ask the agent: "fetch the drawstress workload and record it for 15 seconds, natively" | a summary with `gpu.frames` of 100 or more and a `fps_estimate` |
 | 5 | record it again, then `metal-gpu-trace compare FIRST SECOND` (the two run names from `metal-gpu-trace runs`) | a `metrics` block and `context.same: true`; two equal runs are `same` |
 | 6 | `metal-gpu-trace gate FIRST --budgets FILE` with a file whose limits you know the run meets | exit code 0, then a limit it misses gives exit code 1 |
 | 7 | `perf_record` with `fingerprint_paths` naming the program | `context.fingerprint` with the program's name, a 16-digit hash and its size, and `context.env_keys` with names only |
+
+## Measuring a pull request on your Mac
+
+`python3 -I tools/measure_pr.py 193` records the `drawstress` program with the recorder of pull request 193 and with the
+one of the commit it starts from, in the order base, PR, PR, base, and says whether anything differs. The program is the
+same on both sides, so a number that moves comes from the recorder.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | every metric is the same, and no key of the summary was lost or turned null |
+| 1 | a metric's ranges do not touch and it moved 5 % or more, in either direction; or a key was lost; or the pull request cannot record, twice, and its base can; or all of its recordings have under 100 frames |
+| 2 | not measured: a locked screen, a hidden window, a fork, the base cannot record |
+
+It needs a Mac ready to record (`metal-gpu-trace doctor`) and the `gh` command. `--rounds 1` halves the recordings but
+two runs a side separate by chance far more often; `--api d3d11-x86 --wine DIR --prefix DIR` measures through Wine.
+
+**You start it; GitHub cannot.** This repository is public, and a Mac registered as a GitHub runner could end up running a
+stranger's code. The command still runs the pull request's code as you, with your files within reach: read the change first. It
+refuses one from a fork without `--fork`, gives the code none of your shell's tokens, and sends nothing to GitHub.
+
+## After a change to Windows or to captures
 
 If you changed Windows code, repeat 4 and 5 on a Windows PC (`windows/` has the scripts). If you changed the `.gputrace`
 reader, run `capture_summary` on a capture taken in Xcode and compare its counts with Xcode's own.
