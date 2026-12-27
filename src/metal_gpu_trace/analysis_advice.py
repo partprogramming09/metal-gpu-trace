@@ -1,6 +1,7 @@
 """Advice from a recording: the display rate its frames lock to, the actions perf_diagnose suggests and the reason
 entries of a verdict. Part of analysis, which re-exports these names."""
 import math
+import statistics
 
 from metal_gpu_trace import paths, perf_report_frames
 
@@ -85,6 +86,44 @@ def pause_advice(found):
             f"{end}{others}. The frame rate and the stutter rate hardly show it.")
 
 
+STALLS_MIN = 4  # evenly spaced stalls before calling them periodic: three can fall in step by chance
+STALL_SPACING = 0.03  # each gap within 3 % of the median one: three real runs stalled every 5 s and stayed within 1 %
+
+
+def periodic_stalls(summary):
+    """Returns {"count", "every_s", "first_s", "mean_ms"} when the program stalls at a steady beat, else None: STALLS_MIN or
+    more of the 20 longest hitches with no known cause and the GPU idle for half of them, each gap between their ends
+    within STALL_SPACING of the median gap, over at least half of the recording. One more stall off the beat gives None:
+    a missed beat is better than an invented one."""
+    summary = summary if isinstance(summary, dict) else {}
+    hitches = summary.get("hitches") if isinstance(summary.get("hitches"), dict) else {}
+    found = []
+    for hitch in hitches.get("worst") if isinstance(hitches.get("worst"), list) else ():
+        if not isinstance(hitch, dict) or hitch.get("cause") not in ("idle_wait", "cpu_or_wait"):
+            continue
+        gap, idle, window = _number(hitch.get("interval_ms")), _number(hitch.get("gpu_idle_ms")), hitch.get("window_ms")
+        end = _number(window[1]) if isinstance(window, list) and len(window) == 2 else None
+        if None not in (gap, idle, end) and gap > 0 and idle >= 0.5 * gap:
+            found.append((end, gap))
+    duration = _number(summary.get("duration_s"))
+    if len(found) < STALLS_MIN or not duration:
+        return None
+    ends = [end for end, _ in sorted(found)]
+    gaps = [b - a for a, b in zip(ends, ends[1:])]
+    every = statistics.median(gaps)
+    if every <= 0 or max(abs(g - every) for g in gaps) > STALL_SPACING * every or ends[-1] - ends[0] < 500 * duration:
+        return None
+    return {"count": len(found), "every_s": round(every / 1000, 2), "first_s": round(ends[0] / 1000, 2),
+            "mean_ms": round(statistics.fmean(gap for _, gap in found), 1)}
+
+
+def stall_advice(beat):
+    """Returns the recommendation for a run's periodic_stalls()."""
+    return (f"The program stalls every {beat['every_s']} s ({beat['count']} times, {beat['mean_ms']} ms on average, the first at "
+            f"{beat['first_s']} s) with the GPU mostly idle. It may be a timer of the program or the recording itself: Metal System "
+            "Trace has stalled a large game this way. Do not call it the program's stutter before a second recording.")
+
+
 def display_synced_hz(gpu):
     """Returns the display rate a run's FPS sits on, or None: the FPS within 1 % of a common rate and the 95th percentile
     frame interval within 30 % above the median, which is what a run paced by the display looks like (not proof; a real
@@ -148,6 +187,11 @@ def suggested_actions(summary, run, skip_s=0, rows=None, stuck=...):
     if first_cause == "idle_wait":
         add("perf_diagnose", {"action": "incidents", "run": run}, "most hitches happen while the GPU and the program's CPU both "
             "sit idle: list the worst ones with the frames around them")
+    beat = None if stuck else periodic_stalls(summary)
+    if beat:
+        add("perf_record", {"action": "attach"}, f"it stalls every {beat['every_s']} s, first at {beat['first_s']} s: attach to the "
+            "program while it is already running, at any moment. If the first stall comes at the same second again, the recording "
+            "causes the stalls; if it moves, the program does")
     return actions
 
 

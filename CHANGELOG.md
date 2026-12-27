@@ -7,6 +7,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Added
 
+- 🩺 `perf_diagnose` says when a program stalls at a steady beat (for example every 5 s) with the GPU idle, and suggests attaching again to tell the program's own stutter from one the recording causes; it works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose).
 - 🛠️ For people who work on this project: `tools/measure_pr.py PR` records the same program with a pull request's recorder and with its base's, and says whether the numbers or the summary's keys differ. You start it on your Mac; it sends nothing to GitHub and is not in the package. [Guide](docs/guides/what-ci-checks.md#measuring-a-pull-request-on-your-mac).
 
 ## 0.43.9 — 2026-12-27

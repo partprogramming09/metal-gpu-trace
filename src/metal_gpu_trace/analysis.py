@@ -683,6 +683,9 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     paused = [] if stuck else pauses(s)
     if paused:
         recommendations.insert(0, pause_advice(paused))
+    beat = None if stuck else analysis_advice.periodic_stalls(s)
+    if beat:
+        recommendations.append(analysis_advice.stall_advice(beat))
     limiter = (s.get("gpu_counters") or {}).get("top_limiter")
     start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
     why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,

@@ -2386,6 +2386,36 @@ def test_pauses_tells_an_idle_program_from_a_busy_one():
         assert pauses(broken) == [], broken
 
 
+def _beat(ends, ms=90.0, idle=75.0, cause="cpu_or_wait", duration=31.0):
+    worst = [{"interval_ms": ms, "window_ms": [end - ms, end], "gpu_idle_ms": idle, "cause": cause} for end in ends]
+    return {"gpu": {"frames": 1400}, "duration_s": duration, "hitches": {"causes": {cause: len(ends)}, "worst": worst}}
+
+
+def test_periodic_stalls_need_a_steady_beat():
+    """Stalls at a steady beat with the GPU idle are told, in any order and beside ordinary slow frames; uneven, few,
+    GPU-bound, explained or bunched ones are not, and neither is a broken summary."""
+    from metal_gpu_trace.analysis_advice import periodic_stalls, stall_advice, suggested_actions
+    real = [1053.985, 6053.901, 11053.957, 16053.832, 21053.301, 26035.066]  # a game recorded for 31 s
+    run = _beat(real[::-1])
+    got = periodic_stalls(run)
+    assert got == {"count": 6, "every_s": 5.0, "first_s": 1.05, "mean_ms": 90.0}, got
+    run["hitches"]["worst"] += _beat([4247.0, 4292.0, 8615.0], ms=37.0, idle=1.0)["hitches"]["worst"]
+    assert periodic_stalls(run) == got, "slow frames with the GPU busy are not stalls"
+    assert "every 5.0 s" in stall_advice(got)
+    (action,) = suggested_actions(run, "r", rows=[])
+    assert action["tool"] == "perf_record" and action["arguments"] == {"action": "attach"} and "1.05 s" in action["reason"], action
+    for name, other in (("random", _beat([900.0, 4100.0, 11800.0, 13000.0, 22700.0, 29000.0])),
+                        ("jittery", _beat([1000.0, 6000.0, 11400.0, 16000.0, 21000.0])),
+                        ("three", _beat(real[:3])), ("gpu busy", _beat(real, idle=5.0)),
+                        ("shaders", _beat(real, cause="shader_compile")), ("no gpu data", _beat(real, idle=None)),
+                        ("bunched", _beat([1000.0, 1200.0, 1400.0, 1600.0])), ("same moment", _beat([1000.0] * 5)),
+                        ("no length", _beat(real, duration=None))):
+        assert periodic_stalls(other) is None, name
+        assert suggested_actions(other, "r", rows=[]) == [] or name == "shaders", name
+    for broken in (None, [], {}, {"hitches": []}, {"hitches": {"worst": [None, {}, {"cause": "cpu_or_wait", "window_ms": "xy"}]}}):
+        assert periodic_stalls(broken) is None, broken
+
+
 def test_last_pause_needs_a_program_that_was_still_running():
     """The pause a recording ends in counts only while the program lived on (its CPU samples go on) with its window in
     sight; one that quit, or drew until the end, did not pause."""
