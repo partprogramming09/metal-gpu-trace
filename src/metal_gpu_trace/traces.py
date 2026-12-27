@@ -1,12 +1,14 @@
 """Reading .trace and .gputrace files, and the Apple GPU family facts."""
+import collections
 import contextlib
 import csv
 import json
 import os
+import re
 import sqlite3
 import subprocess
 
-from metal_gpu_trace import analysis, config, gputrace_read, paths, perf_report, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
+from metal_gpu_trace import analysis, config, gputrace_read, metrics, paths, perf_report, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
 
 
 def tool_perf_export_trace(run):
@@ -69,6 +71,52 @@ def tables_file(db):
         raise paths.ToolError(f"{db.name} cannot be read; record the run again") from None
     finally:
         conn.close()
+
+
+PASS_OWNER = re.compile(r"\s*(\([^()]*\(\d+\)\)\s*)?0x[0-9a-fA-F]+\s*$")  # "   (Game (42)) 0x27a1" after a pass's own name
+
+
+def tool_perf_passes(run, top=10):
+    """Returns the `top` (1-100, default 10) passes of a saved macOS recording with the most GPU time, one per name and
+    channel (vertex, fragment, compute): GPU ms per frame, share of the program's GPU time and in how many frames each
+    runs. Reads the run's tables file; needs no capture and changes nothing."""
+    if type(top) is not int or not 1 <= top <= 100:
+        raise paths.ToolError("top is a whole number from 1 to 100")
+    run = analysis.resolve_run(run)
+    summary = paths.read_object(paths.run_path(run), f"{run}.json")
+    process, gpu = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("process", "gpu"))
+    pid = str(process.get("pid"))
+    db = tabledb.path_for(paths.trace_path(run))
+    if not os.path.lexists(db):
+        raise paths.ToolError(f"{db.name} is not there: passes come from the tables file, which a macOS recording leaves "
+                              "(not a Windows one, one made with --no-tables or one older than that file); record it again")
+    if not (pid.isascii() and pid.isdigit()):
+        raise paths.ToolError(f"{run} does not say which process it recorded; record it again")
+    stalled = gpu.get("unpresented") if isinstance(gpu.get("unpresented"), dict) else {}
+    left_out = {f for f in stalled.get("frames") or () if type(f) is int} if isinstance(stalled.get("frames"), list) else set()
+    found, frames = collections.defaultdict(collections.Counter), set()
+    with tables_file(db) as conn:
+        try:
+            for frame, label, channel, ns in tabledb.gpu_work(conn, int(pid)):
+                if type(frame) is int and type(ns) is int and frame not in left_out:
+                    frames.add(frame)
+                    found[PASS_OWNER.sub("", label or "") or "?", channel or "?"][frame] += ns
+        except (ValueError, OverflowError) as error:
+            raise paths.ToolError(f"{run}: {error}") from None
+    total = sum(sum(per.values()) for per in found.values())
+    if not total:
+        raise paths.ToolError(f"{run} has no GPU work of its program in {db.name}")
+    ranked = sorted(found.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))
+    listed = [{"pass": name, "channel": channel, "ms_per_frame": round(sum(per.values()) / len(frames) / 1e6, 3),
+               "share_pct": round(100 * sum(per.values()) / total, 1), "p95_ms": metrics.stats([ns / 1e6 for ns in per.values()])["p95"],
+               "frames_pct": round(100 * len(per) / len(frames), 1)} for (name, channel), per in ranked[:top]]
+    return {"run": run, "frames": len(frames), "gpu_ms_per_frame": round(total / len(frames) / 1e6, 3), "passes_total": len(ranked),
+            "listed_share_pct": round(100 * sum(sum(per.values()) for _, per in ranked[:top]) / total, 1), "passes": listed,
+            "how_to_read": ("ms_per_frame is over every frame, p95_ms over the frames that run the pass. Vertex and fragment work "
+                            "overlap, so the sum can exceed the frame's time. A name such as `Command Buffer 6:Render Command 3` "
+                            "is a position in the frame, not an identity: when frames_pct is under 100, or the scene changes, "
+                            "it can mix different passes. To see what a pass draws, capture a frame (perf_record "
+                            "action=capture) and read it with capture_read action=passes")}
 
 
 def tool_trace_tables(trace):

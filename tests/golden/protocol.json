@@ -1124,18 +1124,19 @@
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoders, memory, incidents or soak"
+      "title": "Diagnose one run"
      },
-     "description": "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT; runs before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused without resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits.",
+     "description": "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do, plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT. action=passes: the passes with the most GPU time (macOS). action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused without resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default encoders): encoders, memory, incidents, soak",
+        "description": "which operation to run (default encoders): encoders, memory, incidents, soak, passes",
         "enum": [
          "encoders",
          "memory",
          "incidents",
-         "soak"
+         "soak",
+         "passes"
         ],
         "type": "string"
        },
@@ -1163,7 +1164,7 @@
         "type": "integer"
        },
        "top": {
-        "description": "(memory, incidents) how many to keep, largest first: memory 10, incidents 3 (max 20) by default",
+        "description": "(memory, incidents, passes) how many to keep, largest first: passes and memory 10, incidents 3 (max 20) by default",
         "type": "integer"
        },
        "warmup_s": {
@@ -1319,7 +1320,7 @@
       ],
       "type": "object"
      },
-     "title": "Diagnose encoders, memory, incidents or soak"
+     "title": "Diagnose one run"
     },
     {
      "annotations": {
@@ -3142,18 +3143,19 @@
      "annotations": {
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "Diagnose encoders, memory, incidents or soak"
+      "title": "Diagnose one run"
      },
-     "description": "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by default), plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT; runs before 0.4.0 are refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused without resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits.",
+     "description": "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into too many short encoders, as translation layers do, plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT. action=passes: the passes with the most GPU time (macOS). action=memory: Metal allocations and drops per resource type, the top (default 10) types; refused without resource_allocations (record it with tier standard or deep). action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default encoders): encoders, memory, incidents, soak",
+        "description": "which operation to run (default encoders): encoders, memory, incidents, soak, passes",
         "enum": [
          "encoders",
          "memory",
          "incidents",
-         "soak"
+         "soak",
+         "passes"
         ],
         "type": "string"
        },
@@ -3181,7 +3183,7 @@
         "type": "integer"
        },
        "top": {
-        "description": "(memory, incidents) how many to keep, largest first: memory 10, incidents 3 (max 20) by default",
+        "description": "(memory, incidents, passes) how many to keep, largest first: passes and memory 10, incidents 3 (max 20) by default",
         "type": "integer"
        },
        "warmup_s": {
@@ -3337,7 +3339,7 @@
       ],
       "type": "object"
      },
-     "title": "Diagnose encoders, memory, incidents or soak"
+     "title": "Diagnose one run"
     },
     {
      "annotations": {

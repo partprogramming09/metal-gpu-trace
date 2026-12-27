@@ -1614,7 +1614,7 @@ def test_new_diagnose_actions_are_not_old_names():
     """incidents and soak are reached as perf_diagnose actions only: they are not listed as deprecated old names and a
     call by their branch name is an unknown tool."""
     from metal_gpu_trace import paths, registry
-    for action, branch in (("incidents", "perf_incidents"), ("soak", "perf_soak")):
+    for action, branch in (("incidents", "perf_incidents"), ("soak", "perf_soak"), ("passes", "perf_passes")):
         assert registry.route("perf_diagnose", {"action": action, "run": "r"}) == (branch, {"run": "r"})
         assert branch not in registry.DEPRECATED and registry.deprecation_notice(branch) is None
         try:
@@ -1627,7 +1627,7 @@ def test_new_diagnose_actions_are_not_old_names():
 def test_action_only_branch_names_are_unknown_tools():
     """tools/call with perf_incidents or perf_soak as the name gets JSON-RPC -32602, like any unknown tool."""
     from metal_gpu_trace import metal_trace_mcp, protocol  # noqa: F401
-    for name in ("perf_incidents", "perf_soak"):
+    for name in ("perf_incidents", "perf_soak", "perf_passes"):
         reply = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                  "params": {"name": name, "arguments": {"run": "r"}}})
         assert reply["error"]["code"] == -32602, reply

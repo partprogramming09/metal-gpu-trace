@@ -52,7 +52,7 @@ FIELDS = {"type": "array", "items": {"type": "string"},
 PAGED_TOOLS = ("perf_runs", "trace_query", "capture_records")  # the tools that return page()
 
 
-TOP_KEPT = "how many to keep, largest first: memory 10, incidents 3 (max 20) by default"  # perf_diagnose merges the two
+TOP_KEPT = "how many to keep, largest first: passes and memory 10, incidents 3 (max 20) by default"  # perf_diagnose merges the two
 
 
 RUN_URI = "metal-trace://runs/"
@@ -273,6 +273,9 @@ BRANCHES = {
     "perf_incidents": (analysis.tool_perf_incidents, schema(
         {"run": RUN, "top": {**I, "description": TOP_KEPT}}, ["run"]),
         hints("List the worst hitches as incidents")),
+    "perf_passes": (traces.tool_perf_passes, schema(
+        {"run": RUN, "top": {**I, "description": TOP_KEPT}}, ["run"]),
+        hints("Rank passes by GPU time")),
     "perf_soak": (analysis.tool_perf_soak, schema(
         {"run": RUN, "warmup_s": {"type": "number", "description": "seconds left out at the start, 0-600, default 10"}},
         ["run"]),
@@ -479,15 +482,15 @@ MERGED = {
     },
     "perf_diagnose": {
         "actions": {"encoders": "perf_diagnose", "memory": "perf_memory_breakdown", "incidents": "perf_incidents",
-                    "soak": "perf_soak"},
+                    "soak": "perf_soak", "passes": "perf_passes"},
         "default": "encoders",
-        "hints": hints("Diagnose encoders, memory, incidents or soak"),
+        "hints": hints("Diagnose one run"),
         "doc": (
             "Explains why one saved run is slow or stalls, read-only; to compare runs use perf_compare, "
             "for a pass/fail verdict use perf_check. action=encoders (default): whether the GPU work is split into "
-            "too many short encoders, as translation layers do (min_encoders 4, short_us 25, short_share 0.25 by "
-            "default), plus bottleneck, stutter, hitches, pauses and GPU_STUCK_NO_PRESENT; runs before 0.4.0 are "
-            "refused. action=memory: Metal allocations and drops per resource type, the top (default 10) types; "
+            "too many short encoders, as translation layers do, plus bottleneck, stutter, hitches, pauses and "
+            "GPU_STUCK_NO_PRESENT. action=passes: the passes with the most GPU time (macOS). "
+            "action=memory: Metal allocations and drops per resource type, the top (default 10) types; "
             "refused without resource_allocations (record it with tier standard or deep). "
             "action=incidents: the longest hitches (macOS) with cause, confidence, signals and nearby frames. "
             "action=soak: Metal memory and GPU ms slopes after warmup_s, and the thermal state. Returns findings and suggested_actions; run the first that fits."
@@ -576,7 +579,7 @@ TOOLS = {
 }
 
 # branches added after the tools merged: reachable only as an action, never as an old name of their own
-ACTION_ONLY = {"perf_incidents", "perf_soak", "capture_passes", "perf_capture"}
+ACTION_ONLY = {"perf_incidents", "perf_soak", "perf_passes", "capture_passes", "perf_capture"}
 
 # old tool name -> (public tool name, action) for the 20 old names not in TOOLS
 DEPRECATED = {

@@ -622,7 +622,8 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     recommendations = []
     if bottleneck == "GPU_BOUND":
         recommendations.append("The GPU is the limit: lower the render resolution or use dynamic resolution scaling.")
-        recommendations.append("Lower the cost of the heaviest passes, such as post-processing or heavy shaders, and compare again.")
+        recommendations.append("Lower the cost of the heaviest passes, such as post-processing or heavy shaders, and compare again" +
+                               ("." if s.get("template") == "Windows Native Trace" else " (perf_diagnose action=passes lists them)."))
     elif bottleneck == "CPU_SUBMISSION_BOUND":
         if s.get("template") == "Windows Native Trace":
             recommendations.append("Reduce how many frames the CPU queues ahead of the GPU (the driver's or the game's pre-render queue) to smooth out the submission.")
