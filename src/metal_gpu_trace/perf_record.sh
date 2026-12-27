@@ -93,7 +93,14 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} ${wine_lines:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} 2>/dev/null || true
+  # stopped while it recorded every process: nothing else ends the recording and the program, each in the background.
+  # KILL, as the server does: on INT xctrace would go on for a minute saving a trace that is thrown away
+  if (( rc )) && [[ -n ${recorder:-} ]] && (( $#program )); then
+    kill -KILL $recorder 2>/dev/null || true
+    WINEPREFIX=$prefix $wine/bin/wineserver -k 2>/dev/null || true
+    [[ -z $leader ]] || kill -KILL -- -$leader 2>/dev/null || true  # a Wine that had not started its server yet
+  fi
   rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
@@ -101,6 +108,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'rm -rf $out/$name.*(N); exit 143' TERM
+trap 'exit 130' INT  # else zsh ends without cleanup
 
 [[ $wine == attach ]] || cd $workdir
 # the resident memory of the program's Wine process, once a second, while Instruments records
@@ -244,13 +252,40 @@ fi
 # PERF_WATCH names the program's events file (METAL_TRACE_APP_EVENTS): xctrace keeps only its last PERF_WATCH_S
 # seconds (a ring buffer; Metal frames keep about 5 s of it), and the first `watchdog` row stops it 1 s later, so the
 # trace ends on the frames around what the program reported. SIGINT is how xctrace saves a recording cut short.
+# With PERF_FOLLOW, `program` holds the command to start once xctrace records every process: it runs as the leader of a
+# process group of its own, whose pids are kept for the report, and the recording ends when the leader does, as xctrace
+# ends one it launched.
+program=() leader= members=() recorder= ends=
+follow_program() {
+  if [[ -z $leader ]]; then
+    [[ -s $lock/recording ]] || return 0
+    # zsh gives a job its own group only with a terminal; /usr/bin/env would drop DYLD_* variables (SIP)
+    "$py" -I -c 'import os, sys
+os.setpgid(0, 0)
+cut = sys.argv.index("--")
+os.environ.update(pair.split("=", 1) for pair in sys.argv[1:cut])
+os.execv(sys.argv[cut + 1], sys.argv[cut + 1:])' "$program[@]" < /dev/null > ${program_out:-/dev/null} 2>/dev/null &
+    leader=$!
+    members=($leader)
+    ends=$(( SECONDS + seconds - 2 ))
+  fi
+  members+=($(ps -axo pid=,pgid= | awk -v group=$leader '$2 == group {print $1}')) || true
+  kill -0 $leader 2>/dev/null
+}
 xctrace_record() {
-  if [[ -z ${PERF_WATCH:-} ]]; then xcrun xctrace record "$@"; return; fi
-  xcrun xctrace record --window ${PERF_WATCH_S:-30}s "$@" &
-  local recorder=$!
+  if [[ -z ${PERF_WATCH:-} ]] && (( ! $#program )); then xcrun xctrace record "$@"; return; fi
+  local window=()
+  [[ -z ${PERF_WATCH:-} ]] || window=(--window ${PERF_WATCH_S:-30}s)
+  xcrun xctrace record $window "$@" &
+  recorder=$!
   while kill -0 $recorder 2>/dev/null; do
+    # past its time limit xctrace is saving, and a SIGINT then could cost the recording: only wait for it
+    if (( $#program )) && ! follow_program && (( SECONDS < ends )); then
+      kill -INT $recorder 2>/dev/null
+      break
+    fi
     # app_events.WATCH_HEADER and WATCH_ROW: the summary reads the file by this same rule
-    if [[ -f $PERF_WATCH ]] && head -n 1 $PERF_WATCH | grep -Eq $'^(\xef\xbb\xbf)?[[:space:]]*unix_ms[[:space:]]*,[[:space:]]*kind[[:space:]]*(,[[:space:]]*label[[:space:]]*)?$' &&
+    if [[ -n ${PERF_WATCH:-} && -f $PERF_WATCH ]] && head -n 1 $PERF_WATCH | grep -Eq $'^(\xef\xbb\xbf)?[[:space:]]*unix_ms[[:space:]]*,[[:space:]]*kind[[:space:]]*(,[[:space:]]*label[[:space:]]*)?$' &&
       grep -Eq '^[[:space:]]*[0-9]+([.][0-9]+)?[[:space:]]*,[[:space:]]*watchdog[[:space:]]*(,|$)' $PERF_WATCH 2>/dev/null; then
       sleep 1
       kill -INT $recorder 2>/dev/null
@@ -258,7 +293,17 @@ xctrace_record() {
     fi
     sleep 0.5
   done
-  wait $recorder
+  local rc=0
+  wait $recorder || rc=$?
+  recorder=  # its pid may be another program's from now on
+  return $rc
+}
+# the filter ends when the last Wine process closes the pipe; one that outlived wineserver -k gets 5 s
+end_wine_lines() {
+  [[ -n ${wine_lines:-} ]] || return 0
+  for _ in {1..20}; do kill -0 $wine_lines 2>/dev/null || break; sleep 0.25; done
+  kill $wine_lines 2>/dev/null || true
+  rm -f $pipe
 }
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ $wine == attach ]]; then
@@ -268,6 +313,21 @@ elif [[ $wine == native ]]; then
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $extra $instruments --launch -- $launcher "$@" || true
   stop_program
+elif [[ -n ${PERF_FOLLOW:-} ]]; then
+  # a Wine built for arm64 hands a 32-bit program to a process of its own (start.exe), and xctrace gives a launched
+  # program's Metal tables for the launched process only: every process is recorded and the report reads the program's
+  overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
+  (( validate && ! dyld )) && program_out=$out/$name.validation.log
+  program=(WINEPREFIX=$prefix WINEDEBUG=-all "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-})
+  if (( validate && ! dyld )); then program+=(MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1); fi
+  program+=(-- $launcher $wine/bin/wine "$@")
+  # the message comes when the recording has started: the program's first frames are in it
+  notifyutil -1 metal-gpu-trace.$$ > $lock/recording &
+  notifier=$!
+  xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace --no-prompt \
+    --notify-tracing-started metal-gpu-trace.$$ $instruments --all-processes || true
+  WINEPREFIX=$prefix $wine/bin/wineserver -k || true
+  end_wine_lines
 else
   # the caller's overrides (a Mullion built for system32 needs d3d12,...=n) come before Wine's own
   overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
@@ -276,12 +336,7 @@ else
     --launch -- $launcher $wine/bin/wine "$@" || true
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
-  if [[ -n ${wine_lines:-} ]]; then
-    # the filter ends when the last Wine process closes the pipe; one that outlived wineserver -k gets 5 s
-    for _ in {1..20}; do kill -0 $wine_lines 2>/dev/null || break; sleep 0.25; done
-    kill $wine_lines 2>/dev/null || true
-    rm -f $pipe
-  fi
+  end_wine_lines
 fi
 kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
@@ -289,6 +344,7 @@ kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || t
 report=(--label $name --out $out)
 [[ ${PERF_MEMORY:-1} == 0 ]] && report+=(--no-memory)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
+(( $#program )) && report+=(--pids=${(j:,:)${(u)members}} "--arguments=$*")
 "$py" -I $here/perf_report.py $out/$name.trace $report
 rm -f $out/$name.validation.log $out/$name.wine.log
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);

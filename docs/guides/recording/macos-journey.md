@@ -64,10 +64,27 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 | `KEEP_TRACE=1` | tier `deep` | keep the `.trace` |
 | `PERF_PREFIX` | `background` | run the program under `taskpolicy -b` (`recording.py::BACKGROUND_PREFIX`) |
 | `PERF_INSTRUMENTS` | counters | add the `Metal GPU Counters` instrument |
+| `PERF_FOLLOW` | a 32-bit program under a Wine built for arm64 | record every process, and summarize the program's ([below](#a-32-bit-program-under-an-arm64-wine)) |
 
 `KEEP_RUNS` and `PERF_MIN_FREE_GB` are read by the script from the environment the server passed on (`dict(os.environ, ...)`, `recording.py::run_recording`).
 Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `recording.py::layer_of`) and
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
+
+## A 32-bit program under an arm64 Wine
+
+An arm64 process cannot become a 32-bit x86 program, so a Wine built for Apple silicon opens it through `start.exe` as
+another process. Instruments gives the memory, encoder and CPU tables of a launched program for the launched process only,
+which here just waits. For that pair (`recording.py::is_32bit` and `recording.py::runs_on_arm64`) `perf_record.sh`:
+
+1. records every process, and starts the program once Instruments says the recording has begun, so its first frames are in it;
+2. keeps the pids of the program's process group, and ends the recording when the launched process ends;
+3. summarizes the pid of that group with the most GPU work (`perf_report.py::busiest`).
+
+`process.recorded` is `all_processes` in such a summary and `termination-reason` is null: Instruments says it only of a
+program it launched. The rows of other programs stay out of the summary and, except for the GPU and compiler tables, which
+always hold them, out of the tables file; a `.trace` kept with `KEEP_TRACE=1` does name every process of the Mac. A
+`bin/wine` that is a script is not recognized, and a game that its launcher opens detached leaves the process group: start
+the program yourself and use `action=attach`.
 
 ## Step 4: the watch loop
 

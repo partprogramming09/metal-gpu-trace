@@ -237,6 +237,22 @@ def is_32bit(program):
     return directories <= 14 or not any(pe[24 + 208:24 + 216])  # data directory 14: the .NET header
 
 
+def runs_on_arm64(wine):
+    """Returns whether a Wine's own program is built for arm64, from its Mach-O header; False for a script."""
+    try:
+        with open(pathlib.Path(wine, "bin", "wine"), "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    arm64 = 0x0100000C
+    if head[:4] == b"\xcf\xfa\xed\xfe":
+        return int.from_bytes(head[4:8], "little") == arm64
+    if head[:4] != b"\xca\xfe\xba\xbe":
+        return False
+    count = min(int.from_bytes(head[4:8], "big"), 16)  # a universal program: 20 bytes per architecture
+    return any(int.from_bytes(head[8 + 20 * i:12 + 20 * i], "big") == arm64 for i in range(count))
+
+
 def layer_of(wine, prefix, program_env="", program=None):
     """Returns what identifies the translation layer a recording runs on: the Wine version, the overrides in force
     and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. A 32-bit
@@ -673,6 +689,9 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         env["KEEP_TRACE"] = "1"
     if background:
         env["PERF_PREFIX"] = BACKGROUND_PREFIX
+    env.pop("PERF_FOLLOW", None)
+    if wine not in ("native", "attach") and is_32bit(pathlib.Path(workdir, command[0])) and runs_on_arm64(wine):
+        env["PERF_FOLLOW"] = "1"  # this Wine opens a 32-bit program as another process than the launched one
     if watch:
         env["PERF_WATCH"], env["PERF_WATCH_S"] = str(events_file), str(WATCH_S)
     added = [name for name, on in (("Metal GPU Counters", counters), (perf_report.VM_INSTRUMENT, memory_faults)) if on]

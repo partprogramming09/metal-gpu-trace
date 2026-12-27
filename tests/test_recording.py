@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import re
 import secrets
 import shutil
 import signal
@@ -2940,3 +2941,132 @@ if args[1] == "record":
                                                "none "], seen.read_text()
     assert not list(out.iterdir()), "a run without a trace leaves no file behind"
     assert not list(temp.glob("*.stderr")), "nor its pipe"
+
+
+def mach_o(cputype):
+    return b"\xcf\xfa\xed\xfe" + cputype.to_bytes(4, "little") + bytes(24)
+
+
+def pe32(path, machine=0x14C):
+    path.write_bytes(b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18 + 224))
+    return path
+
+
+def test_every_process_is_recorded_only_for_a_32bit_program_under_an_arm64_wine(tmp_path):
+    """A Wine built for arm64 opens a 32-bit program as another process: only then PERF_FOLLOW asks perf_record.sh to
+    record every process, whatever the server's own environment says."""
+    from metal_gpu_trace import config, paths, recording
+    arm, intel = 0x0100000C, 0x01000007
+    fat = lambda *types: b"\xca\xfe\xba\xbe" + len(types).to_bytes(4, "big") + b"".join(t.to_bytes(4, "big") + bytes(16) for t in types)
+    wine = tmp_path / "wine"
+    (wine / "bin").mkdir(parents=True)
+    x86, x64 = pe32(tmp_path / "x86.exe"), pe32(tmp_path / "x64.exe", 0x8664)
+    assert not recording.runs_on_arm64(wine), "no wine there"
+    saved = config.PACKAGE_DIR, config.OUT, os.environ.get("PERF_FOLLOW")
+    config.PACKAGE_DIR, config.OUT = tmp_path / "package", tmp_path
+    config.PACKAGE_DIR.mkdir()
+    (config.PACKAGE_DIR / "perf_record.sh").write_text('echo "follow=${PERF_FOLLOW:-no}" >&2\nexit 1\n')
+    os.environ["PERF_FOLLOW"] = "1"
+    try:
+        for header, program, where, expected in (
+                (mach_o(arm), x86, wine, "1"), (fat(intel, arm), x86, wine, "1"), (mach_o(arm), x64, wine, "no"),
+                (mach_o(intel), x86, wine, "no"), (fat(intel), x86, wine, "no"), (b"#!/bin/sh\n", x86, wine, "no"),
+                (mach_o(arm), x86, "native", "no"), (mach_o(arm), x86, "attach", "no")):
+            (wine / "bin" / "wine").write_bytes(header)
+            try:
+                recording.run_recording("follow", 1, where if isinstance(where, str) else str(where), str(tmp_path), str(tmp_path),
+                                        [str(program)], layer={"none": "x"})
+                raise AssertionError("the script failed")
+            except paths.ToolError as error:
+                assert str(error).endswith(f"follow={expected}"), (header, program.name, where, error)
+    finally:
+        config.PACKAGE_DIR, config.OUT = saved[:2]
+        os.environ.pop("PERF_FOLLOW") if saved[2] is None else os.environ.update(PERF_FOLLOW=saved[2])
+
+
+def follow_stubs(tmp_path, seconds=15, records=20, program="sleep 3 & echo \"child $!\" >> $LOG; wait"):
+    """Returns the command and environment of a PERF_FOLLOW recording with stand-ins for xctrace, Wine and the report, and
+    the file where each writes what it was asked."""
+    stubs, out, wine = tmp_path / "stubs", tmp_path / "out", tmp_path / "wine"
+    for folder in (stubs, out, wine / "bin"):
+        folder.mkdir(parents=True)
+    log = tmp_path / "log"
+    (stubs / "xcrun").write_text(f"""#!/bin/zsh
+echo "xctrace $*" >> {log}
+name=${{@[(i)--notify-tracing-started]}}; name=${{@[name+1]}}; trace=${{@[(i)--output]}}; trace=${{@[trace+1]}}
+mkdir -p $trace; trap 'echo stopped >> {log}; exit 0' INT
+sleep 1; echo recording >> {log}; notifyutil -p $name
+for i in {{1..{records * 5}}}; do sleep 0.2; done
+""")
+    (wine / "bin" / "wine").write_text(f"""#!/bin/zsh
+echo "wine $* prefix=$WINEPREFIX mine=$MINE $$" >> {log}
+LOG={log}
+{program}
+""")
+    (wine / "bin" / "wineserver").write_text(f"#!/bin/zsh\necho wineserver $* >> {log}\n")
+    python = stubs / "python"  # the report's arguments, without an Instruments trace to read
+    python.write_text(f"""#!/bin/zsh
+[[ "$*" == *perf_report.py* ]] && {{ echo "report $*" >> {log}; exit 0 }}
+exec {sys.executable} "$@"
+""")
+    for path in (stubs / "xcrun", python, wine / "bin" / "wine", wine / "bin" / "wineserver"):
+        path.chmod(0o755)
+    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(tmp_path / "lock"), PERF_MIN_FREE_GB="0", PERF_FOLLOW="1",
+               TMPDIR=str(tmp_path), PERF_ENV="MINE=yes", METAL_TRACE_PYTHON=str(python), PATH=f"{stubs}:{os.environ['PATH']}")
+    return ["zsh", str(PKG / "perf_record.sh"), "follow", str(seconds), str(wine), str(tmp_path / "prefix"), str(tmp_path),
+            "/games/Game.exe", "-x"], env, log
+
+
+@slow
+@macos_only
+def test_a_program_that_wine_hands_to_another_process_is_followed(tmp_path):
+    """With PERF_FOLLOW the program starts after the recording does, with its variables, and the report gets the pids of
+    its process group: the launched one, which only waits, and the one that draws. The recording ends with the program."""
+    command, env, log = follow_stubs(tmp_path)
+    proc = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+    lines = log.read_text().splitlines()
+    assert proc.returncode == 0, (proc, lines)
+    kinds = [line.split()[0] for line in lines]
+    assert kinds == ["xctrace", "recording", "wine", "child", "stopped", "wineserver", "report"], lines
+    assert "--all-processes" in lines[0] and "--launch" not in lines[0]
+    assert f"/games/Game.exe -x prefix={tmp_path / 'prefix'} mine=yes" in lines[2]
+    pids = lines[-1].split("--pids=")[1].split()[0].split(",")
+    assert {lines[2].split()[-1], lines[3].split()[1]} <= set(pids) and lines[-1].endswith("--arguments=/games/Game.exe -x"), lines
+    assert not (tmp_path / "lock").exists()
+
+
+@slow
+@macos_only
+def test_a_followed_program_that_ends_at_once_or_after_the_recording(tmp_path):
+    """One that dies at once still gives the report its pid; one that outlives the time limit leaves xctrace to save."""
+    for case, options, stopped in (("dies", {"program": "exit 1"}, True), ("outlives", {"seconds": 4, "records": 7, "program": "sleep 6"}, False)):
+        (tmp_path / case).mkdir()
+        command, env, log = follow_stubs(tmp_path / case, **options)
+        proc = subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+        lines = log.read_text().splitlines()
+        wine = next(line for line in lines if line.startswith("wine "))
+        assert proc.returncode == 0 and ("stopped" in lines) == stopped, (case, proc, lines)
+        assert wine.split()[-1] in lines[-1].split("--pids=")[1].split()[0].split(","), (case, lines)
+
+
+@slow
+@macos_only
+def test_a_followed_recording_stopped_by_hand_leaves_nothing_running(tmp_path):
+    for sent, code in ((signal.SIGTERM, 143), (signal.SIGINT, 130)):
+        (tmp_path / sent.name).mkdir()
+        _stop_by_hand(tmp_path / sent.name, sent, code)
+
+
+def _stop_by_hand(tmp_path, sent, code):
+    command, env, log = follow_stubs(tmp_path, program="sleep 60 & echo \"child $!\" >> $LOG; wait")
+    proc = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    limit = time.monotonic() + 30
+    while not (child := re.search(r"^child (\d+)\n", log.read_text() if log.exists() else "", re.M)) and time.monotonic() < limit:
+        time.sleep(0.1)
+    proc.send_signal(sent)
+    assert proc.wait(timeout=20) == code
+    time.sleep(0.5)
+    left = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+    assert not [line for line in left if str(tmp_path / "stubs" / "xcrun") in line or line.split()[0] == child[1]]
+    assert "wineserver -k" in log.read_text() and "report" not in log.read_text()
+    assert not (tmp_path / "lock").exists() and not (files := list((tmp_path / "out").iterdir())), files
