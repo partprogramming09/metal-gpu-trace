@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- 🛠️ For people who work on this project: `tools/measure_pr.py PR` records the same program with a pull request's recorder and with its base's, and says whether the numbers or the summary's keys differ. You start it on your Mac; it sends nothing to GitHub and is not in the package. [Guide](docs/guides/what-ci-checks.md#measuring-a-pull-request-on-your-mac).
+
 ## 0.43.9 — 2026-12-27
 
 (32-bit programs can be recorded under a Wine built for Apple silicon. Proof: [docs/evidence/v0.43.9.md](docs/evidence/v0.43.9.md).)

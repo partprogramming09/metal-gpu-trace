@@ -12,7 +12,7 @@ python3 -I tests/run.py --fast                # the same without the tests marke
 python -m pytest tests                        # the same tests, plus the Windows ones on Windows
 uvx --python 3.13 --with-requirements tests/conformance/requirements.txt --with pytest pytest tests/conformance   # the official MCP SDK as a client
 sh tests/smoke_wheel.sh                       # builds, installs and starts the wheel (needs uv)
-uvx ruff@0.14.0 check src tests               # the lint CI runs (settings in pyproject.toml)
+uvx ruff@0.14.0 check src tests tools         # the lint CI runs (settings in pyproject.toml)
 ```
 
 The official SDK the conformance tests use as a client is pinned in `tests/conformance/requirements.txt`, and
