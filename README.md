@@ -58,7 +58,7 @@ Details for people who change the code: [How it works](https://github.com/partpr
 | Speed, stutter, before and after | Yes | Yes |
 | Pauses and crash reports | Yes | No |
 | Black, magenta or flickering window, live | Yes | No |
-| `.gputrace` captures (the draw commands of a few frames) | Yes, without Xcode; naming the draw at fault needs macOS 27 | Not tested |
+| `.gputrace` captures (the draw commands of a few frames) | Yes, read without Xcode; taking one, and naming the draw at fault, needs macOS 27 | Not tested |
 | [Automatic check on a build server](#ci-gate) | Yes, on your own Mac runner | Reads saved recordings; no example job |
 
 ## Start in 4 steps
@@ -110,7 +110,7 @@ If a recording is refused, the message says why and what to do: [When a recordin
 - **Wine**: software that runs Windows programs on a Mac.
 - **Metal System Trace**: the Instruments recording template that logs what the GPU does; this tool records with it.
 - **.trace**: the file Instruments writes. It is large (tens to hundreds of MB), so it is deleted after the summary unless you set `KEEP_TRACE=1`. The tables the summary read stay in `<run>.tables.sqlite`, which `trace_query` can filter without the `.trace` (`PERF_TABLES=0` skips it).
-- **.gputrace**: a Metal capture of the draw commands of a few frames; this tool reads it without Xcode.
+- **.gputrace**: a Metal capture of the draw commands of a few frames; this tool takes it on macOS 27 and reads it without Xcode. It can take gigabytes.
 - **baseline**: a saved reference made of several equal recordings. It shows how much a number moves by itself, so a later run can be judged against it.
 - **regression**: a change that makes the program worse than its baseline, for example FPS falling under the baseline's range by more than the margin.
 
@@ -342,7 +342,7 @@ These apps do not expand `~` or `$HOME`: write absolute paths.
 
 | Group | Tools (what each is for) |
 | --- | --- |
-| Record | `perf_record` (`action=launch` default, or `attach` to a running program), `perf_baseline` (`action=save` default, `record` several equal runs as a reference, or `delete` one), `perf_experiment` (`action=sweep`, `ab`, or `cold_warm`) |
+| Record | `perf_record` (`action=launch` default, `attach` to a running program, or `capture` two of its frames as a `.gputrace` on macOS 27), `perf_baseline` (`action=save` default, `record` several equal runs as a reference, or `delete` one), `perf_experiment` (`action=sweep`, `ab`, or `cold_warm`) |
 | Judge and compare | `perf_runs` (`action=list` default, or `history` across a prefix), `perf_compare` (`action=pair` default, or `matrix` for 3–8 runs), `perf_check` (`action=baseline` default, or `budgets` against explicit limits), `perf_diagnose` (`action=encoders` default, `memory` for Metal allocations by type, `incidents` for the worst hitches one by one, or `soak` for memory growth and slowdown over a long run), `perf_runs_delete` (removes recordings you no longer need; `dry_run` is true by default, and runs a reference lists are refused) |
 | Dig deeper | `perf_export_trace` (frames for Perfetto or Chrome), `trace_query` (`action=query` default, `tables`, or `count` on a kept `.trace`), `capture_read` (`action=summary` default, `diff`, `records`, or `passes` for the pass and draw where a fault appears, on `.gputrace` captures), `screenshots_check` (black, flat, frozen or flickering PNG screenshots; `grid_cells` adds magenta, local flicker and spreading black; `process` watches a running window instead), `wine_log_census` (what a Wine debug log says is missing or wrong) |
 | Setup and test programs | `perf_setup` (`action=doctor` default, `project`, `gpu_family`, or `workloads`), `perf_install` (`action=workload` checked by SHA-256, or `presentmon` on Windows; Claude Code asks first) |

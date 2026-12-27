@@ -36,7 +36,7 @@ INSTRUCTIONS = (
     "perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. "
     "On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. "
     "Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its "
-    "samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace. "
+    "samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace (perf_record action=capture). "
     "perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). "
     "A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A "
     "recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the "

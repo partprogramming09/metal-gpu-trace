@@ -101,7 +101,7 @@ Pictures are saved in `live/` of the runs folder: the samples, 1280 pixels at mo
 - The first time, macOS asks to allow Screen Recording for the terminal or the app that runs the server. The window may be covered by others, but not minimized or on another Space.
 - It can run beside a recording, but its own work (about 0.2 s of one core per picture) then happens on the same Mac: do not compare that recording with one made without it. Through an agent it waits for the recording to end, because the server runs one such call at a time.
 
-Next, capture the bad frame as a `.gputrace` and ask for `capture_read action=passes`: it names [the pass and the draw where the fault appears](./reading-traces/capture-tools.md#capture_passes).
+Next, capture it as a `.gputrace` ([`perf_record action=capture`](./recording/frame-capture.md) on macOS 27, or Xcode) and ask for `capture_read action=passes`: it names [the pass and the draw where the fault appears](./reading-traces/capture-tools.md#capture_passes).
 
 ## 4. When a recording fails
 

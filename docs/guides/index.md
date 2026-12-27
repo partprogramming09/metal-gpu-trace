@@ -28,7 +28,7 @@ You ask your AI agent: "Record my app for 30 seconds, then tell me its FPS and h
 | MCP server | A small helper program that gives an AI agent new tools | Receives the agent's requests over stdio or HTTP |
 | Recording | `perf_record` and its scripts, driving Instruments | Produces a `.trace` and a short summary |
 | Summary and analysis | `perf_report`, `analysis` | Turns a `.trace` into numbers and compares two runs |
-| `.gputrace` reader | `gputrace_read` | Reads a Metal capture of a few frames without Xcode |
+| `.gputrace` captures | `frame_capture`, `gputrace_read` | Takes a Metal capture of two frames (macOS 27) and reads one without Xcode |
 | Project file | `metal-gpu-trace.json` | Names the project and the folder of its recordings |
 
 ## What to know before touching it

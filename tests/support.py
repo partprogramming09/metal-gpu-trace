@@ -60,6 +60,20 @@ def macos_only(test):
         return test(tmp_path)
     return wrapper
 
+def darwin_only(test):
+    """Skips a test that needs macOS itself (ps -E, lsof, Apple's capture tools): macos_only lets it run on Linux."""
+    @functools.wraps(test)
+    def wrapper(tmp_path):
+        if sys.platform != "darwin":
+            try:
+                import pytest
+            except ImportError:
+                return None
+            pytest.skip("needs macOS")
+        return test(tmp_path)
+    return wrapper
+
+
 def slow(test):
     """Marks a test that takes seconds (real processes, a whole-tree scan): `tests/run.py --fast` leaves it out; the full run and CI keep
     it. functools.wraps copies the mark through the other decorators, in either order."""

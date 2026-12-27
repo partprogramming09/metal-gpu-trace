@@ -42,30 +42,31 @@ def files_of(run, present, out):
             raise paths.ToolError(f"could not read {name} ({type(error).__name__}); try again") from None
         if stat.S_ISLNK(mode):
             raise paths.ToolError(f"{name} is a link; perf_runs_delete does not follow links, remove it yourself")
-        if not (stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and suffix in (".trace", ".shots"))) or path.resolve().parent != out:
+        if not (stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and suffix in (".trace", ".shots", retention.CAPTURE_SUFFIX))) or path.resolve().parent != out:
             raise paths.ToolError(f"{name} is not a file of the recording; nothing was deleted")
         found.append((name, path, stat.S_ISDIR(mode)))
     return found
 
 
-def take_lock():
+def take_lock(then="delete", undone="nothing was deleted"):
     """Holds the recording lock the way perf_record.sh takes it (an atomic mkdir holding the owner's pid), so no recording
-    starts while files go; a recording that holds it first, or a lock left by a killed one, refuses the delete."""
+    starts meanwhile; a recording that holds it first, or a lock left by a killed one, raises ToolError, which names what
+    to do `then` and what was left `undone`."""
     try:
         config.LOCK.parent.mkdir(parents=True, exist_ok=True)
         os.mkdir(config.LOCK)
     except OSError:
-        raise paths.ToolError("a recording is running: wait for it to end, then delete") from None
+        raise paths.ToolError(f"a recording is running: wait for it to end, then {then}") from None
     try:
         (config.LOCK / "pid").write_text(str(os.getpid()))
     except OSError as error:  # a full disk must not leave an empty lock that blocks every recording after it
         shutil.rmtree(config.LOCK, ignore_errors=True)
-        raise paths.ToolError(f"could not take the recording lock ({type(error).__name__}); nothing was deleted") from None
+        raise paths.ToolError(f"could not take the recording lock ({type(error).__name__}); {undone}") from None
 
 
 def tool_perf_runs_delete(runs, dry_run=True):
     """Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace
-    and samplers (the files named <run>.<known suffix>; a run "a" never touches "a_2" or "a.b"). Use it after perf_runs
+    and samplers, or a captured .gputrace (the files named <run>.<known suffix>; a run "a" never touches "a_2" or "a.b"). Use it after perf_runs
     has shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is
     false; the default true changes nothing and lists what would go. All names are checked first: one unknown,
     invalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.
@@ -81,15 +82,18 @@ def tool_perf_runs_delete(runs, dry_run=True):
     present = set(os.listdir(out)) if out.is_dir() else set()
     users = baseline_users()
     plan = []
+    runs = [run.removesuffix(retention.CAPTURE_SUFFIX) if isinstance(run, str) and retention.is_our_capture(run, present) else run
+            for run in runs]  # a capture is also taken by the file name perf_record answers with
     for run in runs:
         if not isinstance(run, str) or not paths.name_ok(run):
             raise paths.ToolError(f"{shown(run)}: a run name holds only letters, digits, '.', '_' and '-'; take it from perf_runs")
     for run in dict.fromkeys(runs):
-        try:
-            paths.run_path(run)
-        except paths.ToolError as error:
-            raise paths.ToolError(f"{shown(run)}: {error}") from None
-        if run + ".json" not in present:
+        if not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):  # a captured frame has no summary
+            try:
+                paths.run_path(run)
+            except paths.ToolError as error:
+                raise paths.ToolError(f"{shown(run)}: {error}") from None
+        if run + ".json" not in present and not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):
             raise paths.ToolError(f"no run {shown(run)}; perf_runs lists them")
         if run.casefold() in users:
             raise paths.ToolError(f"{run} is part of the reference {users[run.casefold()]}; drop that reference first "

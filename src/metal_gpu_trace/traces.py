@@ -243,7 +243,7 @@ def tool_trace_count(trace, tables=None):
 def tool_capture_summary(capture):
     """Reads a Metal .gputrace capture without Xcode: command buffers, encoders, draws, debug groups, and the 100
     most frequent call ids out of calls_total."""
-    summary = gputrace_read.summarize(paths.allowed(capture))
+    summary = gputrace_read.summarize(paths.capture_file(capture))
     summary["calls_total"] = len(summary["calls"])
     summary["calls"] = summary["calls"][:100]
     return summary
@@ -253,7 +253,7 @@ def tool_capture_diff(a, b):
     """Compares two Metal .gputrace captures without Xcode, read-only: totals per Metal call (a, b, delta) and the 100
     debug groups that changed most. Use it to see what a change did inside one frame; for one capture use
     capture_summary, for recordings of many frames perf_compare."""
-    result = gputrace_read.diff(paths.allowed(a), paths.allowed(b))
+    result = gputrace_read.diff(paths.capture_file(a), paths.capture_file(b))
     result["groups_total"] = len(result["groups"])
     result["groups"] = result["groups"][:100]
     if "group_paths" in result:  # only the kept groups, 20 paths each
@@ -268,7 +268,7 @@ def tool_capture_records(capture, offset=0, limit=100):
     stream; page with offset and limit."""
     out = [{"offset": off, "size": size, "id": call, "signature": signature,
             "name": gputrace_read.CALLS.get(call, (None,))[0], "strings": strings[:3]}
-           for off, size, call, signature, strings in gputrace_read.records(gputrace_read.stream_of(paths.allowed(capture))[1])]
+           for off, size, call, signature, strings in gputrace_read.records(gputrace_read.stream_of(paths.capture_file(capture))[1])]
     return paths.page(out, offset, limit)
 
 

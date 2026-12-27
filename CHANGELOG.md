@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Added
+
+- ✨ `perf_record` (`action=capture`, macOS 27) launches a program, native or under Wine, lets it draw, saves two of its frames as `<label>_<time>.gputrace` in the runs folder and stops it, with no click in Xcode. `capture_read` takes the bare name it answers with, `perf_runs_delete` removes it and `METAL_TRACE_MAX_DISK_MB` counts it; captures you saved from Xcode are never pruned. [guide](docs/guides/recording/frame-capture.md)
+
+### Fixed
+
+- 🐛 `capture_read` (`action=passes`) reads captures with a command buffer that holds no encoders, which most real frames have; it stopped with `gpudebug found no /commands/cb1`. When this Mac's GPU cannot replay a capture (one made through D3DMetal asks for a depth format Apple silicon lacks) the error now gives gpudebug's reason instead of only saying there is no picture.
+
 ## 0.43.6 — 2026-12-25
 
 (Documentation only: the README starts from what you want to know and how to check your computer. The code is that of 0.43.5. Proof: [docs/evidence/v0.43.6.md](docs/evidence/v0.43.6.md).)

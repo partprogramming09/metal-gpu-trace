@@ -8,7 +8,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace (perf_record action=capture). perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-06-18",
    "serverInfo": {
     "name": "metal-trace",
@@ -25,7 +25,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace (perf_record action=capture). perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
    "protocolVersion": "2025-11-25",
    "serverInfo": {
     "name": "metal-trace",
@@ -46,23 +46,24 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are missing, or the Wine, label, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no matching process is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default launch): launch, attach",
+        "description": "which operation to run (default launch): launch, attach, capture",
         "enum": [
          "launch",
-         "attach"
+         "attach",
+         "capture"
         ],
         "type": "string"
        },
        "api": {
-        "description": "(launch) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
-        "description": "(launch) program arguments as in a shell",
+        "description": "(not attach) program arguments as in a shell",
         "type": "string"
        },
        "background": {
@@ -70,7 +71,7 @@
         "type": "boolean"
        },
        "background_load": {
-        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)",
+        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (`background` throttles the program)",
         "items": {
          "enum": [
           "cpu",
@@ -87,15 +88,15 @@
         "type": "boolean"
        },
        "dim": {
-        "description": "(launch) with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(not attach) with drawstress: cube grid side, dim^3 draws per frame",
         "type": "integer"
        },
        "env": {
-        "description": "(launch) NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
+        "description": "(not attach) space-separated NAME=VALUE pairs; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
         "type": "string"
        },
        "example": {
-        "description": "(launch) with a workload that lists examples: the one to run",
+        "description": "(not attach) which example, with a workload that lists them",
         "type": "string"
        },
        "fields": {
@@ -122,7 +123,7 @@
         "type": "boolean"
        },
        "memory_faults": {
-        "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
+        "description": "(not capture) macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
         "type": "boolean"
        },
        "memory_free_pct": {
@@ -130,7 +131,7 @@
         "type": "integer"
        },
        "prefix": {
-        "description": "(launch) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "description": "(not attach) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
         "type": "string"
        },
        "process": {
@@ -138,7 +139,7 @@
         "type": "string"
        },
        "program": {
-        "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
+        "description": "(not attach) path of the .exe, or macOS binary with wine=native",
         "type": "string"
        },
        "screenshots": {
@@ -150,11 +151,11 @@
         "type": "array"
        },
        "seconds": {
-        "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s",
+        "description": "launch, attach: default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; capture: drawing time before it, default 5",
         "type": "integer"
        },
        "size": {
-        "description": "(launch) with drawstress: window size, such as 1920x1080",
+        "description": "(not attach) with drawstress: window size, 1920x1080",
         "type": "string"
        },
        "tier": {
@@ -167,7 +168,7 @@
         "type": "string"
        },
        "wait_s": {
-        "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
+        "description": "(attach) 0-120, default 0: seconds to wait for it to start",
         "type": "number"
        },
        "watch": {
@@ -175,15 +176,15 @@
         "type": "boolean"
        },
        "wine": {
-        "description": "(launch) Wine directory holding bin/wine, or native",
+        "description": "(not attach) Wine directory holding bin/wine, or native",
         "type": "string"
        },
        "workdir": {
-        "description": "(launch) directory to start in, default the program's own",
+        "description": "(not attach) start directory, default the program's own",
         "type": "string"
        },
        "workload": {
-        "description": "(launch) a test program from perf_setup (action=workloads); download with perf_install first",
+        "description": "(not attach) a test program (perf_setup action=workloads); perf_install it first",
         "type": "string"
        }
       },
@@ -314,7 +315,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(save, record) seconds to leave out at the start (shader compiles, loading), default 0; perf_check applies the same cut",
+        "description": "(not delete) seconds to leave out at the start (shader compiles, loading), default 0; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {
@@ -406,7 +407,7 @@
         "type": "integer"
        },
        "env": {
-        "description": "(sweep, cold_warm) as in perf_record",
+        "description": "(not ab) as in perf_record",
         "type": "string"
        },
        "env_a": {
@@ -543,7 +544,7 @@
       "readOnlyHint": false,
       "title": "Download a test program or PresentMon"
      },
-     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
+     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -727,7 +728,7 @@
       "readOnlyHint": false,
       "title": "Delete recordings"
      },
-     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers, or a captured .gputrace (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
      "inputSchema": {
       "properties": {
        "dry_run": {
@@ -1507,7 +1508,7 @@
       "readOnlyHint": true,
       "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit inside METAL_TRACE_OUT or METAL_TRACE_READ. To time many frames use perf_record and perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: a against b, totals per Metal call and the 100 debug groups that changed most. action=passes (macOS 27): the render pass and draw where a black or magenta area first appears in capture, or where good a and faulty b first differ. action=records: raw command-stream records, paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff, the suspects or {total, offset, rows, next_offset}.",
+     "description": "Reads Metal .gputrace captures (from perf_record action=capture or Xcode), read-only. To time many frames use perf_record and perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: a against b, totals per Metal call and the 100 debug groups that changed most. action=passes (macOS 27): the render pass and draw where a black or magenta area first appears in capture, or where good a and faulty b first differ. action=records: raw command-stream records, paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff, the suspects or {total, offset, rows, next_offset}.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -1529,7 +1530,7 @@
         "type": "string"
        },
        "capture": {
-        "description": "(summary, records, passes) a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
+        "description": "(not diff) a .gputrace in the runs folder, or a path inside METAL_TRACE_READ",
         "type": "string"
        },
        "fields": {
@@ -2034,7 +2035,7 @@
     "resources": {},
     "tools": {}
    },
-   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace. perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
+   "instructions": "Records GPU use on Apple silicon with Metal System Trace, and native Windows programs with PresentMon. A metal-gpu-trace.json in the repository gives each project its own recordings folder; perf_setup (action=project) says which project is active. One recording runs at a time; keep other GPU work off the Mac while it records, and keep the program's window visible: a hidden window stops presenting, and the work after that is left out of the frames (gpu.unpresented; perf_check action=budgets fails such a run). Under Wine record 30 s or more: Wine's start-up takes part of the recording. Compare only recordings with 100 frames or more, and repeat a run before calling a change real. perf_baseline (action=save or action=record) saves several equal runs as a named reference and perf_check says whether a new run regressed against their range. perf_diagnose says whether a run splits its GPU work into too many short encoders, as translation layers do, and flags GPU_STUCK_NO_PRESENT when a program hangs in one long GPU submission with no frames; skip_s on perf_compare and perf_check (action=budgets) leaves out the start-up of each run. trace_query (action=tables, count or query) reads the .trace when KEEP_TRACE=1 kept it, else the run's tables file (<run>.tables.sqlite, written at every recording: perf_runs tables_kept). When perf_record ends it stops every program of its Wine prefix, or the native program it launched and that program's children. To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace (perf_record action=capture). perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). A run whose summary has noisy_environment (another process was loading the GPU) is repeated before it is trusted. A recording is refused before it starts when its program, xcrun, the disk or the lock is not ready, or when the screen is locked (METAL_TRACE_ALLOW_LOCKED=1 allows that). When memory spikes or a run stalls, perf_diagnose (action=memory) says which resource types it allocates and drops. A program may write its own numbers to the CSV named in METAL_TRACE_APP_METRICS (first column t_ms, then numeric columns); they come back as the summary's app_metrics, never comparable between programs. Rows in METAL_TRACE_APP_EVENTS tag hitches. Each tool's arguments say their limits (disk, tier, cooldown).",
    "resultType": "complete",
    "supportedVersions": [
     "2026-07-28"
@@ -2063,23 +2064,24 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for several equal runs saved as a reference use perf_baseline (action=record), for runs that vary one setting use perf_experiment, and to find past runs use perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (default 20, 1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when program and workload are missing, or the Wine, label, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process, by pid or name, for seconds (default 20) without stopping it; wait_s (0-120) waits for it to appear, and no matching process is an error. Returns the summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory, and the run name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600) at tier light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no matching process is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
      "inputSchema": {
       "properties": {
        "action": {
-        "description": "which operation to run (default launch): launch, attach",
+        "description": "which operation to run (default launch): launch, attach, capture",
         "enum": [
          "launch",
-         "attach"
+         "attach",
+         "capture"
         ],
         "type": "string"
        },
        "api": {
-        "description": "(launch) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
-        "description": "(launch) program arguments as in a shell",
+        "description": "(not attach) program arguments as in a shell",
         "type": "string"
        },
        "background": {
@@ -2087,7 +2089,7 @@
         "type": "boolean"
        },
        "background_load": {
-        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (not `background`, which throttles the program)",
+        "description": "(launch) cpu, memory, disk: busy children load the machine while recording (`background` throttles the program)",
         "items": {
          "enum": [
           "cpu",
@@ -2104,15 +2106,15 @@
         "type": "boolean"
        },
        "dim": {
-        "description": "(launch) with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(not attach) with drawstress: cube grid side, dim^3 draws per frame",
         "type": "integer"
        },
        "env": {
-        "description": "(launch) NAME=VALUE pairs separated by spaces; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
+        "description": "(not attach) space-separated NAME=VALUE pairs; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`",
         "type": "string"
        },
        "example": {
-        "description": "(launch) with a workload that lists examples: the one to run",
+        "description": "(not attach) which example, with a workload that lists them",
         "type": "string"
        },
        "fields": {
@@ -2139,7 +2141,7 @@
         "type": "boolean"
        },
        "memory_faults": {
-        "description": "macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
+        "description": "(not capture) macOS: adds memory_faults, hitch memory_wait_ms (compressor/swap)",
         "type": "boolean"
        },
        "memory_free_pct": {
@@ -2147,7 +2149,7 @@
         "type": "integer"
        },
        "prefix": {
-        "description": "(launch) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
+        "description": "(not attach) Wine prefix, default WINEPREFIX or ~/.wine; ignored with native",
         "type": "string"
        },
        "process": {
@@ -2155,7 +2157,7 @@
         "type": "string"
        },
        "program": {
-        "description": "(launch) path of the .exe, or of the macOS binary with wine=native",
+        "description": "(not attach) path of the .exe, or macOS binary with wine=native",
         "type": "string"
        },
        "screenshots": {
@@ -2167,11 +2169,11 @@
         "type": "array"
        },
        "seconds": {
-        "description": "seconds, default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s",
+        "description": "launch, attach: default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s; capture: drawing time before it, default 5",
         "type": "integer"
        },
        "size": {
-        "description": "(launch) with drawstress: window size, such as 1920x1080",
+        "description": "(not attach) with drawstress: window size, 1920x1080",
         "type": "string"
        },
        "tier": {
@@ -2184,7 +2186,7 @@
         "type": "string"
        },
        "wait_s": {
-        "description": "(attach) 0 to 120, default 0: seconds to wait for the program to start",
+        "description": "(attach) 0-120, default 0: seconds to wait for it to start",
         "type": "number"
        },
        "watch": {
@@ -2192,15 +2194,15 @@
         "type": "boolean"
        },
        "wine": {
-        "description": "(launch) Wine directory holding bin/wine, or native",
+        "description": "(not attach) Wine directory holding bin/wine, or native",
         "type": "string"
        },
        "workdir": {
-        "description": "(launch) directory to start in, default the program's own",
+        "description": "(not attach) start directory, default the program's own",
         "type": "string"
        },
        "workload": {
-        "description": "(launch) a test program from perf_setup (action=workloads); download with perf_install first",
+        "description": "(not attach) a test program (perf_setup action=workloads); perf_install it first",
         "type": "string"
        }
       },
@@ -2331,7 +2333,7 @@
         "type": "string"
        },
        "skip_s": {
-        "description": "(save, record) seconds to leave out at the start (shader compiles, loading), default 0; perf_check applies the same cut",
+        "description": "(not delete) seconds to leave out at the start (shader compiles, loading), default 0; perf_check applies the same cut",
         "type": "number"
        },
        "tier": {
@@ -2423,7 +2425,7 @@
         "type": "integer"
        },
        "env": {
-        "description": "(sweep, cold_warm) as in perf_record",
+        "description": "(not ab) as in perf_record",
         "type": "string"
        },
        "env_a": {
@@ -2560,7 +2562,7 @@
       "readOnlyHint": false,
       "title": "Download a test program or PresentMon"
      },
-     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused, so repeating a call is safe. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
+     "description": "Downloads what recording needs that the package does not ship, from the network into the user cache (~/Library/Caches/metal-gpu-trace, or %LOCALAPPDATA%\\metal-gpu-trace on Windows); an item already there is reused. Use it after perf_setup (action=workloads or doctor) says something is missing; it records nothing (perf_record does). action=workload: fetches a test program by name from perf_setup (action=workloads); its vk variants need METAL_TRACE_MOLTENVK. action=presentmon: Windows only, fetches Intel PresentMon, which records native Windows programs. Every download is checked against a SHA-256 the package pins; a mismatch is an error and nothing is kept. Returns where the program was installed.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2744,7 +2746,7 @@
       "readOnlyHint": false,
       "title": "Delete recordings"
      },
-     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
+     "description": "Deletes recordings you no longer need from the runs folder: each run's summary, kept .trace, tables, Chrome trace\nand samplers, or a captured .gputrace (the files named <run>.<known suffix>; a run \"a\" never touches \"a_2\" or \"a.b\"). Use it after perf_runs\nhas shown what is there; keep every run a reference (perf_baseline) lists. It changes disk only when dry_run is\nfalse; the default true changes nothing and lists what would go. All names are checked first: one unknown,\ninvalid, linked or reference-bound run, or a recording in progress, refuses the whole call and deletes nothing.\nReturns {\"dry_run\", \"deleted\": the runs (those that would go on a dry run), \"files\": their file names, \"bytes\": the\nsize of those files}.",
      "inputSchema": {
       "properties": {
        "dry_run": {
@@ -3524,7 +3526,7 @@
       "readOnlyHint": true,
       "title": "Inspect or compare .gputrace captures"
      },
-     "description": "Reads Xcode Metal .gputrace captures (one frame each) without Xcode, read-only; a capture must sit inside METAL_TRACE_OUT or METAL_TRACE_READ. To time many frames use perf_record and perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: a against b, totals per Metal call and the 100 debug groups that changed most. action=passes (macOS 27): the render pass and draw where a black or magenta area first appears in capture, or where good a and faulty b first differ. action=records: raw command-stream records, paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff, the suspects or {total, offset, rows, next_offset}.",
+     "description": "Reads Metal .gputrace captures (from perf_record action=capture or Xcode), read-only. To time many frames use perf_record and perf_compare. action=summary (default): command buffers, encoders, draws, debug groups and the 100 most frequent calls, with calls_total. action=diff: a against b, totals per Metal call and the 100 debug groups that changed most. action=passes (macOS 27): the render pass and draw where a black or magenta area first appears in capture, or where good a and faulty b first differ. action=records: raw command-stream records, paged with offset (default 0) and limit (default 100, max 500). Returns the summary, the diff, the suspects or {total, offset, rows, next_offset}.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -3546,7 +3548,7 @@
         "type": "string"
        },
        "capture": {
-        "description": "(summary, records, passes) a .gputrace bundle inside METAL_TRACE_OUT or METAL_TRACE_READ",
+        "description": "(not diff) a .gputrace in the runs folder, or a path inside METAL_TRACE_READ",
         "type": "string"
        },
        "fields": {
