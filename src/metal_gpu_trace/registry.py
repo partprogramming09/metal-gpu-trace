@@ -123,10 +123,10 @@ RECORD_PROPS = {"label": NAME,
          "workdir": {**S, "description": "start directory, default the program's own"},
          "args": {**S, "description": "program arguments as in a shell"},
          "workload": {**S, "description": "a test program (perf_setup action=workloads); perf_install it first"},
-         "api": {**S, "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)"},
-         "dim": {**I, "description": "with drawstress: cube grid side, dim^3 draws per frame"},
+         "api": {**S, "description": "with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11, d3d11-x86 (32-bit) or d3d12 (under wine)"},
+         "dim": {**I, "description": "drawstress, pso-churn: cube grid side, dim^3 draws a frame"},
          "example": {**S, "description": "which example, with a workload that lists them"},
-         "size": {**S, "description": "with drawstress: window size, 1920x1080"},
+         "size": {**S, "description": "where dim works: window size, 1920x1080"},
          "memory": {"type": "boolean", "description": "default true; false skips the slowest table, Metal memory (no metal_mib_peak)"},
          "env": {**S, "description": "space-separated NAME=VALUE pairs; MTL_SHADER_VALIDATION=1 or MTL_DEBUG_LAYER=1 adds `validation`"},
          "memory_free_pct": {**I, "description": "macOS, 20 to 60: holds the Mac at this % RAM free while recording; lower can freeze it; repeat the run"},
@@ -641,12 +641,12 @@ PROMPTS = {
         "description": "Records a test program in native Metal and under a translation layer, then diagnoses and "
                        "compares both runs",
         "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
-                      {"name": "api", "description": "the API run under Wine: d3d12 (default) or d3d11"}],
+                      {"name": "api", "description": "the API run under Wine: d3d12 (default), d3d11 or d3d11-x86"}],
     },
     "diagnose-stutter": {
         "description": "Records a program twice to tell first-seen shader stutter from steady stutter, then diagnoses it",
         "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
-                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"}],
+                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86"}],
     },
     "bisect-regression": {
         "description": "Finds the commit that made a workload slower: git bisect, with a recording and a check at each step. "
@@ -657,7 +657,7 @@ PROMPTS = {
                       {"name": "bad_rev", "required": True,
                        "description": "a commit, tag or branch name that is slow (letters, digits, . _ -)"},
                       {"name": "workload", "description": "the workload to record, default drawstress"},
-                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"}],
+                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86"}],
     },
     "triage-regression": {
         "description": "Decides whether a slower run is a real regression, and where it comes from: checks it against a "
@@ -669,13 +669,13 @@ PROMPTS = {
     "audit-bgfx": {
         "description": "Audits a bgfx program on Metal with the drawstress workload (bgfx's own stress test): native "
                        "Metal against a translation layer, scaling with draw count, first-seen shader stutter and memory",
-        "arguments": [{"name": "api", "description": "the API run under Wine: d3d12 (default) or d3d11"}],
+        "arguments": [{"name": "api", "description": "the API run under Wine: d3d12 (default), d3d11 or d3d11-x86"}],
     },
     "setup-ci-gate": {
         "description": "Sets up a CI gate for a workload: a reference of equal runs, a budgets file and the two commands "
                        "a job runs",
         "arguments": [{"name": "workload", "description": "a workload from perf_setup (action=workloads), default drawstress"},
-                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11"},
+                      {"name": "api", "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86"},
                       {"name": "name", "description": "the reference's name, default ci-baseline"}],
     },
 }  # each prompt also holds "render", the function that builds its text from the arguments; prompts/list leaves it out
@@ -709,6 +709,9 @@ PROMPTS["compare-layer"]["render"] = prompt_compare_layer
 
 def prompt_diagnose_stutter(workload="drawstress", api="mtl"):
     """Returns the steps of the diagnose-stutter prompt for `workload` run with `api`."""
+    # its second pair would find the pipelines of the first one built
+    again = (" from other pipelines, adding env=DRAWSTRESS_CHURN_START=2000 (then 4000, 6000 and 8000) to step 2, because "
+             "those already built are not slow again" if workload == "pso-churn" else "")
     return (
         f"Find out whether {workload} stutters because pipelines are built while it runs, with the metal-trace tools:\n"
         f"1. perf_install action=workload name={workload} (it is skipped when already downloaded).\n"
@@ -721,7 +724,8 @@ def prompt_diagnose_stutter(workload="drawstress", api="mtl"):
         "the pipelines at load); hitches in both runs with causes other than shader_compile mean steady stutter, and "
         "the stutter_analysis of perf_diagnose says where to look. Name the cause counts you read. A run with `unpresented` in "
         "perf_diagnose had its window hidden: record it again with the window visible before concluding. A run under 100 frames is "
-        "too_short to trust, and one pair of runs is not enough to call a cause real: repeat before concluding."
+        "too_short to trust, and one pair of runs is not enough to call a cause real: repeat before concluding"
+        f"{again}."
     )
 
 

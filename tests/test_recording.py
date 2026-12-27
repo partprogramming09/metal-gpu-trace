@@ -164,7 +164,21 @@ def test_rosetta_layer(tmp_path):
         config.WORKLOADS = saved
     shipped = json.loads((PKG / "data" / "workloads.json").read_text())["workloads"]["drawstress"]
     assert shipped["apis"]["mtl-x64"]["rosetta"] is True and shipped["size_variables"] == ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"]
-    assert "workloads-9" in shipped["url"] and len(shipped["sha256"]) == 64
+    assert "workloads-10" in shipped["url"] and len(shipped["sha256"]) == 64
+
+def test_pso_churn_and_x86_entries():
+    """pso-churn is drawstress's own archive and programs with one more argument, and the 32-bit program runs
+    only through d3d11-x86."""
+    from metal_gpu_trace import config, workloads
+    draw, churn = config.WORKLOADS["drawstress"], config.WORKLOADS["pso-churn"]
+    assert {k: churn[k] for k in ("url", "sha256", "bytes", "dir")} == {k: draw[k] for k in ("url", "sha256", "bytes", "dir")}
+    assert list(churn["apis"]) == list(draw["apis"])
+    for api, run in draw["apis"].items():
+        assert churn["apis"][api]["program"] == run["program"], api
+        assert churn["apis"][api]["args"] == run["args"] + " --pso-churn", api
+        assert run["program"].endswith("-x86.exe") == (api == "d3d11-x86") and run["wine"] == api.startswith("d3d"), api
+    assert not workloads.supports_shots("pso-churn"), "a group of cubes shows for one frame in 30"
+    assert "DRAWSTRESS_CHURN_START" in churn["about"]
 
 def test_workloads_workflow():
     """The workflow that builds the drawstress archive puts in it every program of the catalogue and the 32-bit one,

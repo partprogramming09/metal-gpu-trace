@@ -36,6 +36,12 @@ def test_diagnose_stutter_follows_the_tools_in_order():
     assert steps == sorted(steps) and "workload=drawstress" in text, text
 
 
+def test_diagnose_stutter_repeats_pso_churn_from_other_pipelines():
+    """Its second pair would find the pipelines of the first one built; other workloads have no such variable."""
+    assert "env=DRAWSTRESS_CHURN_START=2000" in text_of("diagnose-stutter", {"workload": "pso-churn"})
+    assert "DRAWSTRESS_CHURN_START" not in text_of("diagnose-stutter", {"workload": "drawstress"})
+
+
 def test_diagnose_stutter_names_only_fields_the_tools_return():
     """Every field the text quotes must be one the experiment reports: no invented `top_limiter`."""
     from metal_gpu_trace import experiments

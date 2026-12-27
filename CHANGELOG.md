@@ -5,9 +5,14 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Added
+
+- ✨ `pso-churn`, a test program that builds 16 pipelines never used before every 30 frames, to measure the stutter of a pipeline's first use with `perf_experiment` (`action=cold_warm`). `env=DRAWSTRESS_CHURN_START=N` starts from other pipelines, so a cold run can be repeated. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines).
+- ✨ `drawstress` and `pso-churn` take `api=d3d11-x86`: the same Direct3D 11 program built for 32 bits, the path many older games take through Wine. [Guide](docs/guides/recording/test-programs.md#measuring-the-stutter-of-new-pipelines).
+
 ### Changed
 
-- 🛠️ The recipe of the `drawstress` archive also builds the program for 32-bit Windows and gives it `--pso-churn`, which builds pipelines never used before while it draws. The archive you download is still `workloads-9`, without them.
+- 🛠️ `drawstress` comes from a new archive, `workloads-10` (15 MB): install it again with `perf_install` (`action=workload`), and record again the references made with the old program. [Guide](docs/guides/recording/test-programs.md).
 
 ### Fixed
 

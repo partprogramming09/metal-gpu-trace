@@ -59,7 +59,7 @@
         "type": "string"
        },
        "api": {
-        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11, d3d11-x86 (32-bit) or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
@@ -88,7 +88,7 @@
         "type": "boolean"
        },
        "dim": {
-        "description": "(not attach) with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(not attach) drawstress, pso-churn: cube grid side, dim^3 draws a frame",
         "type": "integer"
        },
        "env": {
@@ -155,7 +155,7 @@
         "type": "integer"
        },
        "size": {
-        "description": "(not attach) with drawstress: window size, 1920x1080",
+        "description": "(not attach) where dim works: window size, 1920x1080",
         "type": "string"
        },
        "tier": {
@@ -1815,7 +1815,7 @@
        "name": "workload"
       },
       {
-       "description": "the API run under Wine: d3d12 (default) or d3d11",
+       "description": "the API run under Wine: d3d12 (default), d3d11 or d3d11-x86",
        "name": "api"
       }
      ],
@@ -1829,7 +1829,7 @@
        "name": "workload"
       },
       {
-       "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11",
+       "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86",
        "name": "api"
       }
      ],
@@ -1853,7 +1853,7 @@
        "name": "workload"
       },
       {
-       "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11",
+       "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86",
        "name": "api"
       }
      ],
@@ -1877,7 +1877,7 @@
     {
      "arguments": [
       {
-       "description": "the API run under Wine: d3d12 (default) or d3d11",
+       "description": "the API run under Wine: d3d12 (default), d3d11 or d3d11-x86",
        "name": "api"
       }
      ],
@@ -1891,7 +1891,7 @@
        "name": "workload"
       },
       {
-       "description": "the API the workload runs: mtl (default, native Metal), d3d12 or d3d11",
+       "description": "the API the workload runs: mtl (default, native Metal), d3d12, d3d11 or d3d11-x86",
        "name": "api"
       },
       {
@@ -2077,7 +2077,7 @@
         "type": "string"
        },
        "api": {
-        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11 or d3d12 (under wine)",
+        "description": "(not attach) with workload: mtl, mtl-x64 (Metal under Rosetta), vk (needs METAL_TRACE_MOLTENVK), d3d11, d3d11-x86 (32-bit) or d3d12 (under wine)",
         "type": "string"
        },
        "args": {
@@ -2106,7 +2106,7 @@
         "type": "boolean"
        },
        "dim": {
-        "description": "(not attach) with drawstress: cube grid side, dim^3 draws per frame",
+        "description": "(not attach) drawstress, pso-churn: cube grid side, dim^3 draws a frame",
         "type": "integer"
        },
        "env": {
@@ -2173,7 +2173,7 @@
         "type": "integer"
        },
        "size": {
-        "description": "(not attach) with drawstress: window size, 1920x1080",
+        "description": "(not attach) where dim works: window size, 1920x1080",
         "type": "string"
        },
        "tier": {
