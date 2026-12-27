@@ -3,11 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.9 — 2026-12-27
+
+(32-bit programs can be recorded under a Wine built for Apple silicon. Proof: [docs/evidence/v0.43.9.md](docs/evidence/v0.43.9.md).)
 
 ### Fixed
 
-- 🐛 `perf_record` records a 32-bit program under a Wine built for Apple silicon, such as FineWine; it answered `the program did no GPU work`, because that Wine opens the program as another process than the one launched. The recording then holds every process and the summary reads the program's own (`process.recorded` says `all_processes`). Other recordings are made as before. [Guide](docs/guides/recording/macos-journey.md#a-32-bit-program-under-an-arm64-wine).
+- 🐛 `perf_record` records a 32-bit program under a Wine built for Apple silicon, such as FineWine; it answered `the program did no GPU work`, because that Wine opens the program as another process than the one launched. The recording then holds every process and the summary reads the program's own (`process.recorded` says `all_processes`). Other recordings are made as before. [Guide](docs/guides/recording/macos-journey.md#a-32-bit-program-under-an-arm64-wine). [proof](docs/evidence/v0.43.9.md#a-32-bit-program-under-a-wine-built-for-apple-silicon)
+- 🐛 Ctrl-C on a `perf_record.sh` started by hand frees the lock; it stayed behind with the partial files. [proof](docs/evidence/v0.43.9.md#stopping-a-recording-with-ctrl-c)
 
 ## 0.43.8 — 2026-12-27
 

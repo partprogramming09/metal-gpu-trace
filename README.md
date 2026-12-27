@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.8
+ok       version 0.43.9
 ok: a recording can start
 ```
 
@@ -194,14 +194,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.8:
+Version 0.43.9:
 
-- ✨ **Measure the stutter of things drawn for the first time.** The new test program `pso-churn` causes it on purpose: in our test the first run had 36 such stutters and the second 2. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#measuring-the-stutter-of-new-pipelines)
-- ✨ **A 32-bit Direct3D 11 test program**, the path many older games take through Wine. With some Wine builds you start it yourself and attach the recording to it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-32-bit-direct3d-11-program)
-- 🛠️ **The `drawstress` test program is a new build.** Install it again, and record again the references you made with the old one. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-new-archive)
-- 🐛 **Recordings of 32-bit programs name the right Direct3D files.** They named the 64-bit ones, so two different layers could pass for the same. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.8.md#the-direct3d-files-of-a-32-bit-program)
+- 🐛 **Record 32-bit programs under a Wine built for Apple silicon**, such as FineWine. The recording answered that the program did no GPU work; now it follows it. Not yet tried on a real game. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.9.md#a-32-bit-program-under-a-wine-built-for-apple-silicon)
+- 🐛 **Ctrl-C no longer blocks the next recording** when you run the recording script by hand. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.9.md#stopping-a-recording-with-ctrl-c)
 
-Earlier versions, such as 0.43.7, which captures two frames without Xcode: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.8, which measures the stutter of things drawn for the first time: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -243,7 +241,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.8`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.9`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
