@@ -24,7 +24,7 @@ files of each release. Status as of 2026-11-26.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.43.8, 2026-12-27 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.43.9, 2026-12-27 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |
@@ -33,6 +33,7 @@ files of each release. Status as of 2026-11-26.
 | Works, run on a real recording (macOS), 0.36.0 | A real 24.5 s hung recording of a D3D12 game: 24.16 s of GPU work with no process counted and named `GPU_STUCK_NO_PRESENT`, no false flag on 59 saved recordings; `perf_matrix` `status` and `env_diff` on three real runs | [0.36.0](evidence/v0.36.0.md) |
 | Works, run against the server (macOS), 0.37.1 | `tools/list` with 15 tools, each naming a neighbour, every `action` and its return (39 696 characters); `wine_log_census` and `perf_setup action=gpu_family` answer as their descriptions say | [0.37.1](evidence/v0.37.1.md) |
 | Works, run against the server (macOS), 0.38.0 | `screenshots_check` with `reference` on real bgfx screenshots (SSIM 1.0 between two runs, 0.3752 flagged for another frame); a real `perf_record` with `screenshots` on an unpatched build names the missing frames; Windows prune proven in CI | [0.38.0](evidence/v0.38.0.md) |
+| Works, run on bgfx test programs (macOS), 0.43.9 | A 32-bit Direct3D 11 program started and recorded under a Wine built for Apple silicon, where 0.43.8 found no GPU work; a 64-bit one as a control. A real 32-bit game still pending | [0.43.9](evidence/v0.43.9.md) |
 | Works, run on bgfx test programs (macOS), 0.43.8 | A first and a second run of `pso-churn`, natively (36 `shader_compile` hitches, then 2) and as a 32-bit Direct3D 11 program under Wine by attaching; the 32-bit Direct3D files named for a 32-bit program. Its Vulkan, x86_64 and 64-bit Direct3D builds and native Windows still pending | [0.43.8](evidence/v0.43.8.md) |
 | Works, run on bgfx test programs (macOS), 0.43.7 | Two frames captured natively and through Direct3D 12 under Wine; the native one, which 0.43.6 could not read, read pass by pass; Direct3D 12 screenshots that differ from native Metal in 0.001 % of the pixels instead of 18 %. A real game's capture and native Windows still pending | [0.43.7](evidence/v0.43.7.md) |
 | Works, run on a real recording (macOS), 0.43.5 | A small Metal program made to wait and to spin, for 2 s and until the end: each pause named, with its CPU use; no pause on 22 saved recordings; a two-run experiment that names its noisy run. A real game's hang still pending | [0.43.5](evidence/v0.43.5.md) |
