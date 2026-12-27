@@ -263,6 +263,34 @@ def test_layer(tmp_path):
     assert recording.layer_change({}, {"layer": runs["one"]}, "old", "b")["missing_in"] == ["old"]
     assert recording.layer_label(runs["native"]) == "native" and recording.layer_label(one).endswith("mullion-wine wine-11.0")
 
+def test_layer_of_a_32bit_program(tmp_path):
+    """A 32-bit program's layer is read from the 32-bit folders of Wine and the prefix; a 64-bit, .NET or unreadable
+    one keeps the 64-bit folders and the fingerprint it had."""
+    from metal_gpu_trace import recording
+
+    def pe(name, machine, dotnet=False):
+        head = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18)
+        optional = bytearray(224)
+        optional[208:216] = b"\1" * 8 if dotnet else bytes(8)
+        (tmp_path / name).write_bytes(head + optional)
+        return tmp_path / name
+
+    wine, windows = tmp_path / "wine", tmp_path / "prefix" / "drive_c" / "windows"
+    for folder in (wine / "lib" / "wine" / "x86_64-windows", wine / "lib" / "wine" / "i386-windows", windows / "syswow64", windows / "system32"):
+        folder.mkdir(parents=True)
+        (folder / "d3d11.dll").write_text(folder.name)
+    layer = lambda *program: recording.layer_of(str(wine), str(tmp_path / "prefix"), "", *program)
+    size = lambda found: {k: v and v["bytes"] for k, v in found["dlls"]["d3d11"].items()}
+    x86, wide = layer(pe("x86.exe", 0x14C)), layer()
+    assert x86["bits"] == 32 and size(x86) == {"builtin": len("i386-windows"), "prefix": len("syswow64")}
+    assert "bits" not in wide and size(wide) == {"builtin": len("x86_64-windows"), "prefix": len("system32")}
+    (tmp_path / "short.exe").write_bytes(b"MZ")
+    for program in (pe("x64.exe", 0x8664), pe("anycpu.exe", 0x14C, dotnet=True), tmp_path / "short.exe", tmp_path / "missing.exe"):
+        assert layer(program) == wide, program.name
+    (windows / "syswow64" / "d3d11.dll").unlink()
+    (windows / "syswow64").rmdir()
+    assert size(layer(tmp_path / "x86.exe"))["prefix"] == len("system32"), "a 32-bit prefix"
+
 def test_workloads(tmp_path):
     """workload_fetch keeps an archive whose SHA-256 matches and refuses one that does not or that would extract
     outside its directory; perf_record turns a fetched workload into its program, Wine and arguments."""

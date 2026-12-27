@@ -169,7 +169,7 @@ layers" before it says one is faster (`recording.py::layer_change`).
 | **`layer_of`** | The translation layer the recording ran on. `native` gives `{"none": "native Metal, no translation layer"}`, `attach` gives `{"unknown": ...}` | `recording.py::layer_of` |
 | (with Wine) version | `wine_version`, which joins CrossOver's "Product Name" and "Public Version" lines | `recording.py::wine_version` |
 | (with Wine) overrides | The `WINEDLLOVERRIDES` the script will pass, and the prefix's DLL overrides read from `user.reg` (`registry_overrides`) | `recording.py::registry_overrides` |
-| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`) in Wine and in the prefix, plus a 12-character fingerprint of all of it | `recording.py::LAYER_DLLS` |
+| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
 | **`run_context`** | The short commit and whether tracked files changed, of the repository holding the project file, and `xctrace`'s version. It drops every `GIT_*` variable so none can point git elsewhere, and leaves out branch, path and user name: summaries are shared | `recording.py::run_context` |
 
 - Which of the two DLL copies Wine really loads is **not known** (`recording.py::layer_of`: Instruments does not keep Wine's own log), so the fingerprint treats the prefix's copy as effective when it exists (`recording.py::effective_dlls`).

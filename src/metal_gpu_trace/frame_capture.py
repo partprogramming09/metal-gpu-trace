@@ -298,7 +298,7 @@ def tool_perf_capture(label, program=None, seconds=5, wine=None, prefix=None, wo
     saved = False
     mark = uuid.uuid4().hex
     try:
-        layer = layer or recording.layer_of(wine, prefix, program_env)
+        layer = layer or recording.layer_of(wine, prefix, program_env, pathlib.Path(workdir, command[0]))
         env = environment(wine, prefix, program_env, mark)
         launch = command if wine == "native" else [str(pathlib.Path(wine) / "bin" / "wine"), *command]
         try:
