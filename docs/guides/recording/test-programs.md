@@ -2,7 +2,7 @@
 
 **Reader:** people who add or change a test program, or who debug `workload_fetch` and `presentmon_install` (`workloads.py`, `data/workloads.json`). Reviewed 2026-11-16. Labels: see [Recording](./index.md#how-to-read-the-labels).
 
-**In short:** the project ships three small graphics programs so two people on two Macs can record the same load and
+**In short:** the project ships four small graphics programs so two people on two Macs can record the same load and
 compare numbers. Each is downloaded once, and accepted only if its fingerprint (SHA-256, a number that changes if a
 single byte changes) equals the one written in the project. Example, on a Mac: `workload_fetch drawstress`, then
 `perf_record label=t1 workload=drawstress api=mtl seconds=10` (illustrative call). PresentMon, Intel's frame logger for
@@ -13,7 +13,8 @@ Windows, is installed the same way. `workload_list` shows them, `workload_fetch`
 
 | Name | What it draws | `api` values | Download | License |
 |---|---|---|---|---|
-| `drawstress` | bgfx's 17-drawstress: a grid of cubes, `dim`³ draw calls per frame (64 000 at `dim` 40): the cost of one draw, native and through a layer | `mtl`, `mtl-x64` (Metal built for x86_64, run under Rosetta like a Wine program), `vk` (Vulkan through MoltenVK), `d3d11`, `d3d12` | 9 291 979 bytes | BSD-2-Clause (bgfx) |
+| `drawstress` | bgfx's 17-drawstress: a grid of cubes, `dim`³ draw calls per frame (64 000 at `dim` 40): the cost of one draw, native and through a layer | `mtl`, `mtl-x64` (Metal built for x86_64, run under Rosetta like a Wine program), `vk` (Vulkan through MoltenVK), `d3d11`, `d3d11-x86` (the same as a 32-bit program), `d3d12` | 15 155 506 bytes | BSD-2-Clause (bgfx) |
+| `pso-churn` | drawstress with `--pso-churn`: beside 1 000 cubes, 16 pipelines never used before every 30 frames: the stutter of a pipeline's first use | the same as `drawstress` | the same archive, downloaded and kept once more | BSD-2-Clause (bgfx) |
 | `bgfx-examples` | 30 bgfx examples, each a different load, chosen with `example` | `mtl`, `d3d11`, `d3d12` | 57 350 072 bytes | BSD-2-Clause (bgfx) |
 | `godot` | A Godot 4.7.2 scene built from code (400 shapes, 8 lights, shadows, an orbiting camera), no imported assets | `mtl`, `d3d12` | 1 525 bytes, plus two Godot editor builds of 170 622 178 and 86 013 866 bytes | MIT (Godot); the scene is this repository's |
 
@@ -51,13 +52,50 @@ samples under 8) that grow for 3 frames in a row, each new one next to an earlie
 spreads across the picture. They are hints to look at, not proof: a blinking cursor is local flicker (leave it out
 with `ignore_rects`) and walking into a shadow can spread black. All the bars are choices, not measured on games.
 
+## Measuring the stutter of new pipelines
+
+A game stutters when it draws something for the first time and the system has to build its pipeline (the shaders plus
+how their result is blended). `pso-churn` does that on purpose. It draws with vertical sync, and every 30 frames it adds
+16 cubes, each with a blend state no earlier frame used, up to 4 000 (D3D11 allows 4 096 per device): 125 s at 60 fps, 62 s at 120. The shaders are
+always the same two, so it measures building pipelines, not translating many different shaders.
+
+macOS keeps the pipelines a program built, so **only the first run is cold**. Install it with
+`perf_install action=workload name=pso-churn` and record both with
+`perf_experiment action=cold_warm name=churn workload=pso-churn api=mtl seconds=30`. For another cold run pass
+`env="DRAWSTRESS_CHURN_START=N"`: there are 10 800 states and N goes from 0 to 10 799 (the program refuses anything else
+and ends). A run uses `seconds × fps ÷ 30 × 16` of them, from N on and back to 0 after the last: 30 s are about 1 000 on a
+60 Hz screen and 2 000 on a 120 Hz one, so N = 0, 2000, 4000, 6000 and 8000 give five cold runs on either. Compare a cold run only with a cold run.
+
+`d3d11-x86` runs the same source built as a 32-bit program. Many older games are 32-bit and take their own path through
+Wine and the layer. It needs a Wine with 32-bit support (a `lib/wine/i386-windows` folder).
+
+Measured on an M1 Pro with the programs of `workloads-10`, 20 s per run (`graphics_compiler.busy_ms` is the time the
+compiler worked, `shader_compile` the hitches it explains):
+
+| `api` | Run | Compiler busy | `shader_compile` hitches | Frames |
+|---|---|---|---|---|
+| `mtl` | first | 3 348 ms | 36 | 1 102 |
+| `mtl` | second | 32 ms | 2 | 1 162 |
+| `d3d11-x86`, Wine with DXMT | first | 2 943 ms | 4 | 1 217 |
+| `d3d11-x86`, Wine with DXMT | second | 33 ms | 2 | 1 203 |
+
+Read both columns: in the 32-bit runs the compiler did nearly as much work as in native Metal, but few frames waited
+for it. The first run can also be warm without your knowing: one that started at states an earlier test had used was busy
+only 32 ms. If the first run of a pair shows no more compiler time than the second, choose another N.
+
+Some Wine builds open the program through `start.exe`, as another process than the one launched. `perf_record` then says
+`the program did no GPU work` although it draws. Start the program yourself and use `perf_record action=attach` with the
+pid of the process whose command line begins with `Z:\`; the 32-bit figures above were recorded that way.
+
+On native Windows the program's own log gives the recording one mean per second, so these hitches do not show there.
+
 ## How a request becomes a command
 
 `workload_command`, `workloads.py::workload_command`:
 
 | # | Rule | Message or effect | Line |
 |---|---|---|---|
-| 1 | The `api` must be in the entry | `api is one of mtl, mtl-x64, vk, d3d11, d3d12 for drawstress` | `workloads.py::workload_command` |
+| 1 | The `api` must be in the entry | `api is one of mtl, mtl-x64, vk, d3d11, d3d11-x86, d3d12 for drawstress` | `workloads.py::workload_command` |
 | 2 | A workload with `examples` needs `example` to be one of them; one without them refuses it | | `workloads.py::workload_command` |
 | 3 | `dim` needs the entry to have a `dim_variable` (`DRAWSTRESS_DIM`); `size` needs `size_variables` (`DRAWSTRESS_WIDTH`, `DRAWSTRESS_HEIGHT`) and is `WIDTHxHEIGHT` from 320x240 to 7680x4320 | | `workloads.py::workload_command`, `workloads.py::check_size` |
 | 4 | The folder must be downloaded | `<name> is not downloaded yet; call workload_fetch first` | `workloads.py::workload_command` |
@@ -94,7 +132,7 @@ new release is a new folder, never an overwrite ([E4, E5](./evidence-data.md)):
 
 | Workload | Release tag | SHA-256 (full) |
 |---|---|---|
-| `drawstress` | `workloads-9` | `33b9619cfac4dfcef3d0095d6cbb9095bf51caad0c9cdad0f462ad0325ca9d6b` |
+| `drawstress`, `pso-churn` | `workloads-10` | `9c480f5799c6283fea64cad5da24ebb8eceaeb073e21066de41eb14b8fd9699a` |
 | `bgfx-examples` | `workloads-9` | `3573ccc5edd7df645e2e5ca2c745c4a2e41d043be0c909fee261c6cd6c8bd0da` |
 | `godot` | `workloads-9` | `a85320f08e1ac2721288441a5317796de4673a6df6fc727b71c135503adc09c5` |
 

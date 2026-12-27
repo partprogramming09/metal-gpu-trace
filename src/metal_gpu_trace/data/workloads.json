@@ -3,11 +3,11 @@
   "workloads": {
     "drawstress": {
       "title": "bgfx 17-drawstress",
-      "about": "Draws a grid of cubes, dim^3 draw calls per frame (64 000 at dim 40): measures what one draw costs in native Metal and through a translation layer. Shaders are inside the program. shots_ignore: the ignore_rects of bgfx's panels in the default 1280x720 window.",
+      "about": "Draws a grid of cubes, dim^3 draw calls per frame (64 000 at dim 40): measures what one draw costs in native Metal and through a translation layer. Shaders are inside the program. d3d11-x86 needs a Wine with 32-bit support; if perf_record answers that the program did no GPU work, start it yourself and use action=attach. shots_ignore: the ignore_rects of bgfx's panels in the default 1280x720 window.",
       "license": "BSD-2-Clause (bgfx, Branimir Karadzic); LICENSE-bgfx in the archive",
-      "url": "https://github.com/partprogramming09/metal-gpu-trace/releases/download/workloads-9/drawstress-workloads-9.tar.gz",
-      "sha256": "33b9619cfac4dfcef3d0095d6cbb9095bf51caad0c9cdad0f462ad0325ca9d6b",
-      "bytes": 9299815,
+      "url": "https://github.com/partprogramming09/metal-gpu-trace/releases/download/workloads-10/drawstress-workloads-10.tar.gz",
+      "sha256": "9c480f5799c6283fea64cad5da24ebb8eceaeb073e21066de41eb14b8fd9699a",
+      "bytes": 15155506,
       "dir": "drawstress",
       "dim_variable": "DRAWSTRESS_DIM",
       "size_variables": ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"],
@@ -18,7 +18,27 @@
         "mtl-x64": {"program": "drawstress-x64", "args": "--mtl", "wine": false, "rosetta": true},
         "vk": {"program": "drawstress", "args": "--vk", "wine": false, "moltenvk": true},
         "d3d11": {"program": "drawstress.exe", "args": "--d3d11", "wine": true},
+        "d3d11-x86": {"program": "drawstress-x86.exe", "args": "--d3d11", "wine": true},
         "d3d12": {"program": "drawstress.exe", "args": "--d3d12", "wine": true, "shot_lag": 1}
+      }
+    },
+    "pso-churn": {
+      "title": "bgfx 17-drawstress, new pipelines",
+      "about": "Builds 16 pipelines no earlier frame used, every 30 frames, up to 4000, beside a grid of 1000 cubes: measures the stutter of a pipeline's first use. macOS keeps built pipelines, so only the first run is cold: for another cold run pass env=DRAWSTRESS_CHURN_START=2000, then 4000, 6000 and 8000 (a run of 30 s uses up to 2000 states from there on). Measures stutter on macOS only: on native Windows the recording has one mean per second. d3d11-x86 needs a Wine with 32-bit support; if perf_record answers that the program did no GPU work, start it yourself and use action=attach.",
+      "license": "BSD-2-Clause (bgfx, Branimir Karadzic); LICENSE-bgfx in the archive",
+      "url": "https://github.com/partprogramming09/metal-gpu-trace/releases/download/workloads-10/drawstress-workloads-10.tar.gz",
+      "sha256": "9c480f5799c6283fea64cad5da24ebb8eceaeb073e21066de41eb14b8fd9699a",
+      "bytes": 15155506,
+      "dir": "drawstress",
+      "dim_variable": "DRAWSTRESS_DIM",
+      "size_variables": ["DRAWSTRESS_WIDTH", "DRAWSTRESS_HEIGHT"],
+      "apis": {
+        "mtl": {"program": "drawstress", "args": "--mtl --pso-churn", "wine": false},
+        "mtl-x64": {"program": "drawstress-x64", "args": "--mtl --pso-churn", "wine": false, "rosetta": true},
+        "vk": {"program": "drawstress", "args": "--vk --pso-churn", "wine": false, "moltenvk": true},
+        "d3d11": {"program": "drawstress.exe", "args": "--d3d11 --pso-churn", "wine": true},
+        "d3d11-x86": {"program": "drawstress-x86.exe", "args": "--d3d11 --pso-churn", "wine": true},
+        "d3d12": {"program": "drawstress.exe", "args": "--d3d12 --pso-churn", "wine": true}
       }
     },
     "bgfx-examples": {
