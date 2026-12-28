@@ -1,10 +1,10 @@
 # The tool registry
 
-**Reader:** people who add, rename or describe a tool. Reviewed 2026-12-12.
+**Reader:** people who add, rename or describe a tool. Reviewed 2026-12-27.
 
 [Index](./index.md)
 
-**In short:** the registry is the menu of what an agent can ask for: 30 tools, a few read-only data files and six ready-made prompts. It is plain data, one row per tool; the same row feeds the list the agent sees, the check of its arguments and the function that runs. Tests keep the menu and the README in agreement.
+**In short:** the registry is the menu of what an agent can ask for: 15 tools, a few read-only data files and six ready-made prompts. It is plain data, one row per tool; the same row feeds the list the agent sees, the check of its arguments and the function that runs. Tests keep the menu and the README in agreement.
 
 `registry.py` imports the domain modules (`analysis`, `experiments`, `recording`, `traces`, `workloads`, `project`) and puts their functions in three tables. It runs nothing.
 
@@ -18,7 +18,7 @@
 | `schema` | JSON Schema from `schema(properties, required)` (`registry.py::schema`); the client sees it as `inputSchema`, `worker.check_arguments` checks a call against it |
 | `hints` | From `hints(title, destructive, idempotent, open_world)` (`registry.py::hints`), they become MCP annotations. Default read-only; `destructive=True` or `False` says the tool writes and whether its writes stop programs |
 
-20 of the 30 tools are read-only and 10 write ([E4](./evidence.md#e4-how-many-tools-how-many-write-which-ask-the-person)); the five that record (`perf_record`, `perf_baseline_record`, `perf_sweep`, `perf_ab`, `perf_cold_warm`) carry `destructiveHint: true`, because they stop programs.
+8 of the 15 tools are read-only and 7 write ([E4](./evidence.md#e4-how-many-tools-how-many-write-which-ask-the-person)). Four carry `destructiveHint: true`: `perf_record`, `perf_baseline` and `perf_experiment`, because they stop programs, and `perf_runs_delete`, because it deletes recordings.
 
 What `tools/list` builds from a row (`protocol.py::handle`):
 
@@ -26,8 +26,8 @@ What `tools/list` builds from a row (`protocol.py::handle`):
 |---|---|
 | Description | The function's docstring (`inspect.cleandoc`) |
 | No properties | `additionalProperties: false` |
-| Paged output | `perf_runs`, `trace_query`, `capture_records` (`PAGED_TOOLS` `registry.py::PAGED_TOOLS`) get the paged schema (`PAGED` `registry.py::PAGED`) |
-| `META` | Adds `anthropic/requiresUserInteraction` to the two tools that download and install (`workload_fetch`, `presentmon_install`, `registry.py::META`), so a client that honours it asks the person each time (E4) |
+| Paged output | `perf_runs`, `trace_query` and, through `capture_read`, `capture_records` (`PAGED_TOOLS` `registry.py::PAGED_TOOLS`) get the paged schema (`PAGED` `registry.py::PAGED`) |
+| `META` | Adds `anthropic/requiresUserInteraction` to the tool that downloads and installs (`perf_install`, `registry.py::META`), so a client that honours it asks the person each time (E4) |
 
 ## Resources and prompts
 

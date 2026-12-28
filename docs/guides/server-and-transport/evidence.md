@@ -58,21 +58,23 @@ The second line is cut at 40 characters by `cut`. Numbers used: 40 000 character
 
 ## E4 How many tools, how many write, which ask the person
 
+Collected again on 2026-12-27, at 0.43.10.
+
 ```text
-$ rg -c '^    "[a-z_]+": \(' src/metal_gpu_trace/registry.py
-26
+$ python3 -I -c "import sys; sys.path.insert(0, 'src'); from metal_gpu_trace import registry; print(len(registry.TOOLS))"
+15
 
 $ jq -c '[.[2].result.tools[]|.annotations.readOnlyHint]|group_by(.)|map({readOnly:.[0],n:length})' tests/golden/protocol.json
-[{"readOnly":false,"n":10},{"readOnly":true,"n":16}]
+[{"readOnly":false,"n":7},{"readOnly":true,"n":8}]
 
 $ jq -r '[.[2].result.tools[]|select(.annotations.destructiveHint==true)|.name]|join(" ")' tests/golden/protocol.json
-perf_record perf_baseline_record perf_sweep perf_ab perf_cold_warm
+perf_record perf_baseline perf_experiment perf_runs_delete
 
 $ jq -c '.[2].result.tools|map(select(._meta))|map([.name,._meta])' tests/golden/protocol.json
-[["workload_fetch",{"anthropic/requiresUserInteraction":true}],["presentmon_install",{"anthropic/requiresUserInteraction":true}]]
+[["perf_install",{"anthropic/requiresUserInteraction":true}]]
 ```
 
-The first command counts the rows of `TOOLS` (26); the others read the `tools/list` reply the test recorded (third message), not a live server.
+The first command counts the rows of `TOOLS`; the others read the `tools/list` reply the test recorded (third message), not a live server.
 
 ## E5 How the command line is read
 
