@@ -330,6 +330,11 @@ def test_the_guard_is_not_taken_for_the_program(patches, _):
         watcher.wait()
 
 
+def group_of(leader):
+    """Returns the processes still in the group `leader` made."""
+    return subprocess.run(["pgrep", "-g", str(leader)], capture_output=True, text=True).stdout.split()
+
+
 @support.darwin_only
 def test_the_guard_stops_the_program_of_a_killed_server(tmp_path):
     program = subprocess.Popen(["sleep", "60"], start_new_session=True)
@@ -340,6 +345,30 @@ def test_the_guard_stops_the_program_of_a_killed_server(tmp_path):
         assert program.poll() is None
         server.wait()
         assert program.wait(timeout=5) == -15
+        assert watcher.wait(timeout=2) == 0, "the guard leaves with the program"
+        assert not group_of(watcher.pid), "and leaves nothing of its own"
+    finally:
+        program.kill()
+        watcher.kill()
+        watcher.wait()
+
+
+@support.slow
+@support.darwin_only
+def test_the_guard_kills_a_program_that_ignores_the_first_signal(tmp_path):
+    ready = tmp_path / "ready"
+    program = subprocess.Popen([sys.executable, "-c", "import pathlib, signal, sys, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                                "pathlib.Path(sys.argv[1]).touch(); time.sleep(60)", str(ready)], start_new_session=True)
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    end = time.monotonic() + 10
+    while not ready.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    watcher = subprocess.Popen(["/bin/sh", "-c", frame_capture.GUARD, "guard", str(gone.pid), str(program.pid), ""],
+                               start_new_session=True)
+    try:
+        assert program.wait(timeout=15) == -9
+        watcher.wait(timeout=5)
     finally:
         program.kill()
         watcher.kill()
