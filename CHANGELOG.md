@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 `perf_compare` never calls a 32-bit and a 64-bit layer the same one. It looked at their Direct3D files and not at `layer.bits`, so with equal files, or with none found, it said `same` for two different fingerprints. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run).
+
 ## 0.43.10 — 2026-12-27
 
 (What takes the GPU time of a recording, without a capture, and two warnings about numbers that mislead. Proof: [docs/evidence/v0.43.10.md](docs/evidence/v0.43.10.md).)
