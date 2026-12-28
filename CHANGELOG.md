@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 When the server is killed during `perf_record action=capture`, the process that stops the program leaves as soon as the program is gone. It always slept 3 s more and then sent a last signal to a process group number that by then could belong to another program. That sleep is also what failed this project's macOS checks now and then. [Guide](docs/guides/recording/frame-capture.md).
+
 ## 0.43.10 — 2026-12-27
 
 (What takes the GPU time of a recording, without a capture, and two warnings about numbers that mislead. Proof: [docs/evidence/v0.43.10.md](docs/evidence/v0.43.10.md).)
