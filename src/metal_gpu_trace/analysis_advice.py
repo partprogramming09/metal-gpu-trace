@@ -124,6 +124,36 @@ def stall_advice(beat):
             "Trace has stalled a large game this way. Do not call it the program's stutter before a second recording.")
 
 
+UNOWNED_PCT = 10.0  # of the program's GPU time and this: 13 real runs had 0 to 1.9 %, one that hid its costliest work 71 %
+
+
+def unowned_work(summary):
+    """Returns {"busy_s", "share_pct", "ms_per_frame"} when the GPU time with no process to its name is at least
+    UNOWNED_PCT of that time plus the program's own, else None; also None when the summary lacks either. ms_per_frame is
+    None without frames, and when the program stopped presenting: that work may be from the part without frames."""
+    summary = summary if isinstance(summary, dict) else {}
+    unowned, gpu = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("gpu_unattributed", "gpu"))
+    channels = gpu.get("channel_busy_s")
+    own = [_number(v) for v in channels.values()] if isinstance(channels, dict) else [None]
+    busy, frames = _number(unowned.get("busy_s")), _number(gpu.get("frames"))
+    if busy is None or busy <= 0 or any(v is None or v < 0 for v in own):
+        return None
+    share = 100 * busy / (busy + sum(own))
+    if share < UNOWNED_PCT:
+        return None
+    return {"busy_s": busy, "share_pct": round(share, 1),
+            "ms_per_frame": round(1000 * busy / frames, 2) if frames and frames > 0 and not gpu.get("unpresented") else None}
+
+
+def unowned_advice(found):
+    """Returns the recommendation for a run's unowned_work()."""
+    each = f" ({found['ms_per_frame']} ms for each frame)" if found["ms_per_frame"] is not None else ""
+    return (f"The recording has {found['busy_s']} s of GPU time{each} with no program to its name, {found['share_pct']} % of that "
+            "and this program's together. It is another program's, or this one's: then its GPU ms per frame, its passes and the "
+            "bottleneck leave that work out. Close other GPU users and record again; if it is still there, it is probably this "
+            "program's: compare with the GPU time the Metal HUD shows.")
+
+
 def display_synced_hz(gpu):
     """Returns the display rate a run's FPS sits on, or None: the FPS within 1 % of a common rate and the 95th percentile
     frame interval within 30 % above the median, which is what a run paced by the display looks like (not proof; a real

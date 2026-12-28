@@ -687,10 +687,16 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     beat = None if stuck else analysis_advice.periodic_stalls(s)
     if beat:
         recommendations.append(analysis_advice.stall_advice(beat))
+    unowned = None if stuck else analysis_advice.unowned_work(s)
+    if unowned:
+        recommendations.insert(0, analysis_advice.unowned_advice(unowned))
     limiter = (s.get("gpu_counters") or {}).get("top_limiter")
     start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
     why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
                limiter, start_latency, stuck)
+    if unowned:
+        why.append(f"{unowned['busy_s']} s of GPU work with no owner are not in this verdict: if they are the program's, the GPU "
+                   "works more than it says")
     if bottleneck == "UNKNOWN":
         recommendations.append("No GPU activity data in this recording: there is no bottleneck verdict.")
     elif not recommendations:
@@ -709,6 +715,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
             "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
             "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
             **({"unpresented": stalled} if stalled else {}), **({"pauses": paused} if paused else {}),
+            **({"unowned": unowned} if unowned else {}),
             "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run), stuck)}
 
 

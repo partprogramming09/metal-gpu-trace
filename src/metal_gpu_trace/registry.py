@@ -35,7 +35,7 @@ OUTPUTS = {
         "bottleneck": N, "stuck": OBJ_OR_NULL, "pauses": ARR, "why": STRINGS, "gpu_limiter": OBJ_OR_NULL, "gpu_start_latency_ms_p50": NUM_OR_NULL,
         "stutter_analysis": OBJ, "recommendations": STRINGS, "hitches": OBJ_OR_NULL,
         "display_synced_hz": NUM_OR_NULL, "gpu_idle": OBJ_OR_NULL, "gpu_activity": OBJ_OR_NULL,
-        "by_label": ARR, "too_short": B, "suggested_skip_s": NUM_OR_NULL, "unpresented": UNPRESENTED, "suggested_actions": ACTIONS}),
+        "by_label": ARR, "too_short": B, "suggested_skip_s": NUM_OR_NULL, "unpresented": UNPRESENTED, "unowned": OBJ, "suggested_actions": ACTIONS}),
     "perf_check": output({
         "run": N, "baseline": N, "verdict": {**N, "enum": ["regressed", "improved", "same"]}, "margin_pct": NUM,
         "regressed": {"type": "array", "items": OBJ}, "improved": {"type": "array", "items": OBJ}, "unchecked": STRINGS,

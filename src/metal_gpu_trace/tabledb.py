@@ -327,13 +327,27 @@ def time_rows(conn, table, names, pid=None, where=None):
 
 
 def gpu_work(conn, pid):
-    """Yields (frame, event label, channel, duration in ns) for each GPU interval of one process. ValueError when the file
-    lacks the table or one of those columns."""
+    """Yields (frame, event label, channel, duration in ns, encoder id or None) for each GPU interval of one process.
+    ValueError when the file lacks the table or one of the columns it needs; the encoder id is not one of those."""
     table, needed = "metal-gpu-intervals", ("frame-number", "event-label", "channel-name", "duration", "process__pid")
-    if table not in tables(conn) or set(needed) - set(columns(conn, table)[1]):
+    every = columns(conn, table)[1] if table in tables(conn) else ()
+    if set(needed) - set(every):
         raise ValueError("the tables file has no GPU intervals with a frame, a label and a channel")
-    yield from conn.execute(f'SELECT t."frame-number", {shown("event-label")}, {shown("channel-name")}, t."duration" '
+    encoder = 't."encoder-id"' if "encoder-id" in every else "NULL"
+    yield from conn.execute(f'SELECT t."frame-number", {shown("event-label")}, {shown("channel-name")}, t."duration", {encoder} '
                             f'FROM {quote(table)} AS t WHERE t."process__pid" = ?', [pid])
+
+
+def encoders(conn, pid):
+    """Yields (frame, command buffer id, command buffer label, encoder id, encoder label) for each encoder of one process,
+    in the order the program made them; nothing when the file lacks the table or one of those columns."""
+    table = "metal-application-encoders-list"
+    needed = ("frame-number", "cmdbuffer-id", "cmdbuffer-label", "encoder-id", "encoder-label", "process__pid")
+    if table not in tables(conn) or set(needed) - set(columns(conn, table)[1]):
+        return
+    yield from conn.execute(f'SELECT t."frame-number", t."cmdbuffer-id", {shown("cmdbuffer-label")}, t."encoder-id", '
+                            f'{shown("encoder-label")} FROM {quote(table)} AS t WHERE t."process__pid" = ? '
+                            'ORDER BY t."cmdbuffer-id", t."encoder-id"', [pid])
 
 
 def process_counts(conn, table, top=10):
