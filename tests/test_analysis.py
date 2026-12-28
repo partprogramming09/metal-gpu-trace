@@ -2416,6 +2416,46 @@ def test_periodic_stalls_need_a_steady_beat():
         assert periodic_stalls(broken) is None, broken
 
 
+def test_unowned_work_needs_a_large_share_of_the_gpu_time():
+    """GPU work with no process is told from a tenth of the recording's GPU time on, never for a healthy run or a broken one."""
+    from metal_gpu_trace.analysis_advice import unowned_advice, unowned_work
+    own = {"frames": 682, "channel_busy_s": {"Compute": 1.242, "Fragment": 1.943, "Vertex": 2.368}}  # a game's map menu
+    got = unowned_work({"gpu": own, "gpu_unattributed": {"busy_s": 13.707}})
+    assert got == {"busy_s": 13.707, "share_pct": 71.2, "ms_per_frame": 20.1}, got
+    assert "71.2 %" in unowned_advice(got) and "20.1 ms for each frame" in unowned_advice(got)
+    idle = unowned_work({"gpu": {"frames": 0, "channel_busy_s": {}}, "gpu_unattributed": {"busy_s": 0.5}})
+    assert idle == {"busy_s": 0.5, "share_pct": 100.0, "ms_per_frame": None} and "each frame" not in unowned_advice(idle), idle
+    hidden = unowned_work({"gpu": {**own, "unpresented": {"from_s": 3.0}}, "gpu_unattributed": {"busy_s": 13.707}})
+    assert hidden["ms_per_frame"] is None, "the work may be from the part without frames"
+    for busy in (0.608, 0.0, -1.0, "13.7", True, None, float("nan")):
+        assert unowned_work({"gpu": own, "gpu_unattributed": {"busy_s": busy}}) is None, busy
+    for broken in (None, [], {}, {"gpu_unattributed": {"busy_s": 9.0}}, {"gpu": [], "gpu_unattributed": []},
+                   {"gpu": {"channel_busy_s": {"Vertex": "1"}}, "gpu_unattributed": {"busy_s": 9.0}}):
+        assert unowned_work(broken) is None, broken
+
+
+def test_perf_diagnose_puts_unowned_work_first(tmp_path):
+    """perf_diagnose opens with the work that has no owner, except in a run that hung, which has its own advice."""
+    from metal_gpu_trace import analysis
+
+    def diagnose(**gpu):
+        body = {"encoders": {"per_frame": {"p50": 7}, "command_buffers_per_frame": {"p50": 5}, "short_share": {"25": 0.1, "50": 0.2},
+                             "by_label": []},
+                "gpu": {"frames": 300, "channel_busy_s": {"Vertex": 1.0}, **gpu},
+                "gpu_unattributed": {"busy_s": 9.0, "longest_submission": {"busy_s": 5.0 if gpu else 0.01}}}
+        (tmp_path / "r.json").write_text(json.dumps(body))
+        return analysis.tool_perf_diagnose("r")
+    saved, config.OUT = config.OUT, tmp_path
+    try:
+        got = diagnose()
+        assert got["unowned"]["share_pct"] == 90.0 and got["recommendations"][0].startswith("The recording has 9.0 s of GPU time"), got
+        assert "no owner" in got["why"][-1], got
+        hung = diagnose(frames=0)
+        assert hung["stuck"] and "unowned" not in hung, hung
+    finally:
+        config.OUT = saved
+
+
 def test_last_pause_needs_a_program_that_was_still_running():
     """The pause a recording ends in counts only while the program lived on (its CPU samples go on) with its window in
     sight; one that quit, or drew until the end, did not pause."""

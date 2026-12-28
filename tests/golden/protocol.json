@@ -1301,6 +1301,9 @@
          "too_short": {
           "type": "boolean"
          },
+         "unowned": {
+          "type": "object"
+         },
          "unpresented": {
           "description": "stopped presenting",
           "type": "object"
@@ -3319,6 +3322,9 @@
          },
          "too_short": {
           "type": "boolean"
+         },
+         "unowned": {
+          "type": "object"
          },
          "unpresented": {
           "description": "stopped presenting",

@@ -326,6 +326,87 @@ def test_perf_passes_ranks_the_programs_passes(tmp_path):
         config.OUT = saved
 
 
+ENCODER_COLUMNS = ("start", "process", "frame-number", "cmdbuffer-label", "encoder-label", "cmdbuffer-id", "encoder-id")
+
+
+def passes_of(tmp_path, frames, encoders=True, summary=None):
+    """Returns perf_passes of a run whose `frames` are lists of command buffers, (label, [(pass, fragment ns)]) each."""
+    work, made = [], []
+    for frame, buffers in enumerate(frames, 1):
+        for b, (buffer, held) in enumerate(buffers):
+            for e, (name, ns) in enumerate(held):
+                ids = 1000 * frame + 100 * b, 1000 * frame + 100 * b + e + 1
+                work.append(pass_cells(frame, f"{buffer}:{name}", ns) + [f"<n>{ids[1]}</n>"])
+                made.append([gpu_cells(ids[1], 1)[i] for i in (0, 3)] + [f"<n>{v}</n>" for v in (frame, buffer, name, *ids)])
+    store(tmp_path, {"metal-gpu-intervals": ((*PASS_COLUMNS, "encoder-id"), work),
+                     **({"metal-application-encoders-list": (ENCODER_COLUMNS, made[::-1])} if encoders else {})})
+    (tmp_path / "r.json").write_text(json.dumps({"process": {"pid": "7"}, **(summary or {})}))
+    saved = use(tmp_path)
+    try:
+        return traces.tool_perf_passes("r")
+    finally:
+        config.OUT = saved
+
+
+def ranked(got):
+    return [(p["pass"], p.get("buffer_passes"), p["ms_per_frame"], p["frames_pct"]) for p in got["passes"]]
+
+
+def test_perf_passes_follows_a_pass_whose_buffer_changes_number(tmp_path):
+    """A buffer that comes and goes moves the number of the ones after it: the passes stay apart, under their usual name."""
+    def frame(extra, scene=3_000_000):
+        found = [("Copy", [("Blit Command 0", 100_000)])] if extra else []
+        for held in ([("Render Command 0", scene), ("Render Command 1", 2_000_000)], [("Render Command 0", 1_000_000)]):
+            found.append((f"Command Buffer {len(found)}", held))
+        return found
+    frames = [frame(False), frame(True), frame(False)]
+    want = [("Command Buffer 0:Render Command 0", 2, 3.0, 100.0), ("Command Buffer 0:Render Command 1", 2, 2.0, 100.0),
+            ("Command Buffer 1:Render Command 0", 1, 1.0, 100.0), ("Copy:Blit Command 0", 1, 0.033, 33.3)]
+    assert ranked(passes_of(tmp_path, frames)) == want
+    mixed = ranked(passes_of(tmp_path, frames, encoders=False))  # by name alone, as a file without the list of encoders
+    assert ("Command Buffer 1:Render Command 0", None, 1.667, 100.0) in mixed, mixed
+
+
+def test_perf_passes_places_only_what_it_can_follow(tmp_path):
+    """Equal buffers are told apart by their order, a kind of buffer in few frames and passes the program named go by
+    name, and an unpresented frame does not count."""
+    one = lambda n, ns: (f"Command Buffer {n}", [("Render Command 0", ns)])
+    got = passes_of(tmp_path, [[one(0, 2_000_000), one(1, 1_000_000)]] * 2)
+    assert ranked(got) == [("Command Buffer 0:Render Command 0", 1, 2.0, 100.0), ("Command Buffer 1:Render Command 0", 1, 1.0, 100.0)]
+    rare = [[one(0, 1_000_000)]] * 11 + [[("Command Buffer 0", [("Compute Command 0", 1_000_000)])]]
+    assert ranked(passes_of(tmp_path, rare))[1] == ("Command Buffer 0:Compute Command 0", None, 0.083, 8.3)
+    named = [[("Main", [("Shadow", 1_000_000), ("Shadow", 1_000_000)])]] * 2
+    assert ranked(passes_of(tmp_path, named)) == [("Main:Shadow", None, 2.0, 100.0)]
+    got = passes_of(tmp_path, [[one(0, 1_000_000)], [one(0, 1_000_000), one(1, 9_000_000)]], summary={"gpu": {"unpresented": {"frames": [2]}}})
+    assert ranked(got) == [("Command Buffer 0:Render Command 0", 1, 1.0, 100.0)]
+
+
+def test_perf_passes_keeps_a_pass_whole_when_its_buffer_changes(tmp_path):
+    """A buffer that sometimes holds one more pass is the same buffer, one of two equal buffers may be missing, and two kinds
+    of frame that take turns are both followed."""
+    def scene(extra):
+        return [("Command Buffer 0", [("Shadow", 2_000_000), ("Render Command 1", 4_000_000)] + [("Render Command 2", 1_000_000)] * extra)]
+    assert ranked(passes_of(tmp_path, [scene(n in (1, 3)) for n in range(5)])) == [
+        ("Command Buffer 0:Render Command 1", 2, 4.0, 100.0), ("Command Buffer 0:Shadow", 2, 2.0, 100.0),
+        ("Command Buffer 0:Render Command 2", 2, 0.4, 40.0)]
+    copies = [[(f"Command Buffer {i}", [("Blit Command 0", 1_000_000)]) for i in range(1 + n % 2)] for n in range(4)]
+    assert [r[2:] for r in ranked(passes_of(tmp_path, copies))] == [(1.0, 100.0), (0.5, 50.0)]
+    turns = [[("Command Buffer 0", [("Render Command 0", 1_000_000 * (1 + n % 2))] + [("Render Command 1", 500_000)] * (3 * (n % 2)))] for n in range(5)]
+    got = ranked(passes_of(tmp_path, turns))
+    assert ("Command Buffer 0:Render Command 0", 4, 0.8, 40.0) in got and ("Command Buffer 0:Render Command 0", 1, 0.6, 60.0) in got, got
+
+
+def test_perf_passes_says_when_much_of_the_work_has_no_owner(tmp_path):
+    frames = [[("Command Buffer 0", [("Render Command 0", 1_000_000)])]] * 2
+    summary = {"gpu": {"frames": 2, "channel_busy_s": {"Fragment": 1.0}}, "gpu_unattributed": {"busy_s": 1.0}}
+    got = passes_of(tmp_path, frames, summary=summary)["unowned"]
+    assert (got["busy_s"], got["share_pct"], got["ms_per_frame"]) == (1.0, 50.0, 500.0) and "Metal HUD" in got["note"], got
+    summary["gpu_unattributed"]["busy_s"] = 0.02
+    assert "unowned" not in passes_of(tmp_path, frames, summary=summary)
+    hung = {"gpu": {**summary["gpu"], "unpresented": {"frames": []}}, "gpu_unattributed": {"busy_s": 5.0, "longest_submission": {"busy_s": 5.0}}}
+    assert "unowned" not in passes_of(tmp_path, frames, summary=hung), "perf_diagnose calls that a hang"
+
+
 def test_perf_passes_refuses_a_run_it_cannot_read(tmp_path):
     """No tables file, no process in the summary, no GPU work of the program or a table without labels: each is a ToolError."""
     saved = use(tmp_path)
