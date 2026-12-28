@@ -378,13 +378,15 @@ def layer_change(sa, sb, a, b):
         return {"missing_in": missing, "hint": "runs recorded before version 0.6.0, or with perf_record.sh by hand, "
                                                "do not name their layer"}
     def identity(layer):
-        return (layer_label(layer).split(" ", 1)[-1], layer.get("overrides"), effective_dlls(layer))
+        return (layer_label(layer).split(" ", 1)[-1], layer.get("overrides"), effective_dlls(layer), layer.get("bits"))
     same = layer_label(la) == layer_label(lb) if "fingerprint" not in la or "fingerprint" not in lb \
         else identity(la) == identity(lb)
     out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
            "differs": [d for d in LAYER_DLLS if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
            "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
                    "different layers: this compares two layers, not one change"}
+    if not same and la.get("bits") != lb.get("bits"):
+        out["note"] += "; one runs a 32-bit program and the other does not"
     if la.get("program_env") != lb.get("program_env"):
         out["program_env"] = {"a": la.get("program_env"), "b": lb.get("program_env")}
     return out

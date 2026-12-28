@@ -317,6 +317,18 @@ def test_layer_of_a_32bit_program(tmp_path):
     (tmp_path / "short.exe").write_bytes(b"MZ")
     for program in (pe("x64.exe", 0x8664), pe("anycpu.exe", 0x14C, dotnet=True), tmp_path / "short.exe", tmp_path / "missing.exe"):
         assert layer(program) == wide, program.name
+    def same(one, two):
+        assert (one["fingerprint"] == two["fingerprint"]) == recording.layer_change({"layer": one}, {"layer": two}, "a", "b")["same"]
+        return one["fingerprint"] == two["fingerprint"]
+
+    assert same(x86, layer(tmp_path / "x86.exe")) and not same(x86, wide)
+    (windows / "syswow64" / "d3d11.dll").write_text("another build")
+    assert not same(x86, layer(tmp_path / "x86.exe")), "two layers that differ only in their 32-bit files"
+    assert same(wide, layer()), "which a 64-bit program does not load"
+    for folder in ("i386-windows", "x86_64-windows"):
+        (wine / "lib" / "wine" / folder / "d3d11.dll").write_text("the same bytes")
+    alike = [recording.layer_of(str(wine), str(tmp_path / "no prefix"), "", program) for program in (tmp_path / "x86.exe", None)]
+    assert not same(*alike), "32 and 64 bits are never one layer, even with equal files"
     (windows / "syswow64" / "d3d11.dll").unlink()
     (windows / "syswow64").rmdir()
     assert size(layer(tmp_path / "x86.exe"))["prefix"] == len("system32"), "a 32-bit prefix"
