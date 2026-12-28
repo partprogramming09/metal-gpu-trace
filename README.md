@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.9
+ok       version 0.43.10
 ok: a recording can start
 ```
 
@@ -194,12 +194,14 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.9:
+Version 0.43.10:
 
-- 🐛 **Record 32-bit programs under a Wine built for Apple silicon**, such as FineWine. The recording answered that the program did no GPU work; now it follows it. Not yet tried on a real game. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.9.md#a-32-bit-program-under-a-wine-built-for-apple-silicon)
-- 🐛 **Ctrl-C no longer blocks the next recording** when you run the recording script by hand. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.9.md#stopping-a-recording-with-ctrl-c)
+- 🔍 **See which passes take the GPU time**, without a capture and on macOS recordings you already have: `perf_diagnose` with `action=passes`. Three recordings of one game scene gave the same passes in the same order. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.10.md#the-passes-that-take-the-gpu-time)
+- 🩺 **Know when a stall may come from the recording itself.** `perf_diagnose` names stalls that come at a steady beat, such as every 5 s, and says how to tell whose they are. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.10.md#stalls-at-a-steady-beat)
+- 🩺 **A warning when much of the GPU time has no owner.** A game's menu read 8 ms for each frame while another 20 ms had no program to their name. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.10.md#gpu-time-with-no-owner)
+- 🛠️ **For people who work on this project:** measure a pull request against its base on your own Mac. It is a script of the repository, not of the package. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.10.md#measuring-a-pull-request)
 
-Earlier versions, such as 0.43.8, which measures the stutter of things drawn for the first time: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.9, which records 32-bit programs under a Wine built for Apple silicon: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -241,7 +243,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.9`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.10`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
