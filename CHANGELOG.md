@@ -3,14 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.10 — 2026-12-27
+
+(What takes the GPU time of a recording, without a capture, and two warnings about numbers that mislead. Proof: [docs/evidence/v0.43.10.md](docs/evidence/v0.43.10.md).)
 
 ### Added
 
-- 🔍 `perf_diagnose action=passes` ranks the passes of a macOS recording by GPU time: ms per frame, share and in how many frames each runs, with vertex and fragment work apart. A pass the program did not name is followed by its place in its command buffer, so it stays the same pass when the numbers Instruments gives move. It reads the tables file each recording leaves, so it needs no capture and works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose).
-- 🩺 `perf_diagnose` says when a program stalls at a steady beat (for example every 5 s) with the GPU idle, and suggests attaching again to tell the program's own stutter from one the recording causes; it works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose).
-- 🩺 `perf_diagnose` says when GPU time with no program to its name is a tenth or more of that time and the program's together (`unowned`, macOS), also in `action=passes`: that work may be the program's own, and then its GPU ms per frame reads too low. It works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose).
-- 🛠️ For people who work on this project: `tools/measure_pr.py PR` records the same program with a pull request's recorder and with its base's, and says whether the numbers or the summary's keys differ. You start it on your Mac; it sends nothing to GitHub and is not in the package. [Guide](docs/guides/what-ci-checks.md#measuring-a-pull-request-on-your-mac).
+- 🔍 `perf_diagnose action=passes` ranks the passes of a macOS recording by GPU time: ms per frame, share and in how many frames each runs, with vertex and fragment work apart. A pass the program did not name is followed by its place in its command buffer, so it stays the same pass when the numbers Instruments gives move. It reads the tables file each recording leaves, so it needs no capture and works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose). [proof](docs/evidence/v0.43.10.md#the-passes-that-take-the-gpu-time)
+- 🩺 `perf_diagnose` says when a program stalls at a steady beat (for example every 5 s) with the GPU idle, and suggests attaching again to tell the program's own stutter from one the recording causes; it works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose). [proof](docs/evidence/v0.43.10.md#stalls-at-a-steady-beat)
+- 🩺 `perf_diagnose` says when GPU time with no program to its name is a tenth or more of that time and the program's together (`unowned`, macOS), also in `action=passes`: that work may be the program's own, and then its GPU ms per frame reads too low. It works on recordings you already have. [Guide](docs/guides/summarizing/reading-and-comparing.md#perf_history-and-perf_diagnose). [proof](docs/evidence/v0.43.10.md#gpu-time-with-no-owner)
+- 🛠️ For people who work on this project: `tools/measure_pr.py PR` records the same program with a pull request's recorder and with its base's, and says whether the numbers or the summary's keys differ. You start it on your Mac; it sends nothing to GitHub and is not in the package. [Guide](docs/guides/what-ci-checks.md#measuring-a-pull-request-on-your-mac). [proof](docs/evidence/v0.43.10.md#measuring-a-pull-request)
 
 ## 0.43.9 — 2026-12-27
 
