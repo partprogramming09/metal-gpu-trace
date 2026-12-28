@@ -3,12 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
-## Unreleased
+## 0.43.11 — 2026-12-27
+
+(Nothing left running when a capture's server is killed, and 32-bit layers told from 64-bit ones. Proof: [docs/evidence/v0.43.11.md](docs/evidence/v0.43.11.md).)
 
 ### Fixed
 
-- 🐛 When the server is killed during `perf_record action=capture`, the process that stops the program leaves as soon as the program is gone. It always slept 3 s more and then sent a last signal to a process group number that by then could belong to another program. That sleep is also what failed this project's macOS checks now and then. [Guide](docs/guides/recording/frame-capture.md).
-- 🐛 `perf_compare` never calls a 32-bit and a 64-bit layer the same one. It looked at their Direct3D files and not at `layer.bits`, so with equal files, or with none found, it said `same` for two different fingerprints. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run).
+- 🐛 When the server is killed during `perf_record action=capture`, the process that stops the program leaves as soon as the program is gone. It always slept 3 s more and then sent a last signal to a process group number that by then could belong to another program. That sleep is also what failed this project's macOS checks now and then. [Guide](docs/guides/recording/frame-capture.md). [proof](docs/evidence/v0.43.11.md#a-capture-whose-server-is-killed)
+- 🐛 `perf_compare` never calls a 32-bit and a 64-bit layer the same one. It looked at their Direct3D files and not at `layer.bits`, so with equal files, or with none found, it said `same` for two different fingerprints. [Guide](docs/guides/recording/macos-journey.md#what-identifies-a-run). [proof](docs/evidence/v0.43.11.md#a-32-bit-layer-and-a-64-bit-one)
 
 ## 0.43.10 — 2026-12-27
 
