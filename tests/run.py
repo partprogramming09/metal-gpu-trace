@@ -21,7 +21,7 @@ import unittest
 HERE = pathlib.Path(__file__).resolve().parent
 SKIP = {"test_perf_record_windows"}
 MARK = "METAL_GPU_TRACE_TEST_RUN"
-LEFTOVER_WAIT_S = 6.0  # frame_capture leaves a `sleep 3` on purpose when it stops a program: 3 s was a tie
+LEFTOVER_WAIT_S = 6.0  # a process told to stop needs a moment on a busy Mac; nothing is left on purpose
 
 
 def leftovers():

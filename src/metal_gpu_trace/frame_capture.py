@@ -204,10 +204,13 @@ def stop(proc, mark, wine, env):
     proc.poll()
 
 
-# stops the program when the server dies before `stop` runs: $1 the server, $2 the program's group, $3 wineserver or ""
+# stops the program when the server dies before `stop` runs: $1 the server, $2 the program's group, $3 wineserver or "".
+# It leaves as soon as the group is gone: a fixed sleep outlived it, and by then the number could be another program's
 GUARD = """while kill -0 "$1" 2>/dev/null; do sleep 1; done
 [ -z "$3" ] || "$3" -k
-kill -TERM -"$2" 2>/dev/null && sleep 3 && kill -KILL -"$2" 2>/dev/null"""
+kill -TERM -"$2" 2>/dev/null || exit 0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 0.2; kill -0 -"$2" 2>/dev/null || exit 0; done
+kill -KILL -"$2" 2>/dev/null"""
 
 
 def guard(group, wine, env):
