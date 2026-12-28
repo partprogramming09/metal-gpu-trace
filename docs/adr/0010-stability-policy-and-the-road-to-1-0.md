@@ -3,12 +3,12 @@
 **Reader:** people
 
 - **Status:** proposed (draft: nothing in the code depends on it yet)
-- **Date:** 2026-11-23
+- **Date:** 2026-11-23 (figures updated on 2026-12-27, at 0.43.10; the proposal itself has not changed)
 - **Decided by:** the owner (not yet decided)
 
 ## Context
-The project is at 0.29.0. Its first tag, `v0.2.0`, dates from 2026-10-16 and `v0.29.0` from 2026-11-22: 47 tags in 37 days, one
-maintainer. People who install it with an unpinned `uvx metal-gpu-trace` keep the version they first downloaded, and a
+The project is at 0.43.10. Its first tag, `v0.2.0`, dates from 2026-10-16; there were 47 tags when this was written
+(0.29.0, 2026-11-22) and there are 65 version tags on 2026-12-27, from one maintainer. People who install it with an unpinned `uvx metal-gpu-trace` keep the version they first downloaded, and a
 `--refresh` or a cache clean moves them to the newest without notice, so a renamed argument or a moved key reaches them
 when they least expect it.
 
@@ -28,11 +28,11 @@ Take option A below: publish the surface and the rule in the README and keep thi
 | Option | For | Against | Why yes / no |
 |---|---|---|---|
 | A. Stay in 0.x, but name the public surface and promise the rule for it (proposed) | cheap; tells users what to pin against; no big step for one maintainer | 0.x still allows breaking changes, so users must read the changelog | Yes |
-| B. Declare 1.0 now, with the surface frozen | strongest signal to users | 47 tags in 37 days of history; a freeze this early means a 2.0 soon, or a surface kept too small | No, not yet |
+| B. Declare 1.0 now, with the surface frozen | strongest signal to users | 65 version tags in 72 days of history; a freeze this early means a 2.0 soon, or a surface kept too small | No, not yet |
 | C. Say nothing (today) | no work | users cannot tell what is safe; the pin advice has no meaning | No |
 
 **The public surface proposed for option A** (everything else is internal and may change in any release):
-1. The names of the MCP tools and the names and meaning of their arguments (30 tools in 0.34.0, the count on 2026-12-12; 26 in 0.29.0 when this was written).
+1. The names of the MCP tools and the names and meaning of their arguments (15 tools since 0.37.0, which merged 30 into them: `perf_record action=capture` or `attach`, for example, so the values of `action` belong to the surface too).
 2. The keys of a recording's summary JSON that the documentation lists in `docs/guides/data-and-lifecycle/json-keys.md`,
    and `schema_version`. A key added is not a break; a key removed, renamed or with another meaning is.
 3. The `common` block of the summary, whose keys are defined in `docs/guides/`.
@@ -51,6 +51,10 @@ version (0.Y.Z) only fixes and adds.
 three minor versions in a row; the summary's `schema_version` has stayed at 3 through them; and a recording on each of
 macOS and Windows has been checked by hand for every version of those three (see the checklist of real-hardware checks,
 when it exists). The numbers (three versions) are a starting point, not a measurement.
+
+**Where the bar stands at 0.43.10:** `schema_version` has been 3 throughout. The changelog lists an incompatible removal
+in 0.34.0, and 0.37.0 renamed 20 tools, whose old names answered for one minor version. The checks by hand on each
+version, on macOS and on Windows, are not recorded in one place, so nobody can say yet that the bar is met.
 
 ## Consequences
 - **Positive:** a user can pin against a stated surface; the maintainer has a short test for «is this a break?».
