@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.43.13 — 2026-12-29
+
+(How much memory a program really uses, also on a Mac that is short of it. Proof: [docs/evidence/v0.43.13.md](docs/evidence/v0.43.13.md).)
+
+### Added
+
+- 🔍 Summaries say how much memory macOS charges to the program, the number Activity Monitor shows (`process_footprint_mib`, macOS, every tier). `process_rss_mib` counts only what is resident, so on a Mac short of memory it falls while the program keeps all of it: 45 MiB for a program of 784. `perf_runs` and `perf_compare` show it as `footprint_mib_max`, and `perf_diagnose` counts it in the working set, so a run that seemed small may now answer `MEMORY_PRESSURE_SUSPECTED`. No existing key moves; `<run>.rss.csv` gains a third column. Recordings made before have no such number, and Windows ones have none. [Guide](docs/guides/data-and-lifecycle/json-keys.md). [proof](docs/evidence/v0.43.13.md#how-much-memory-a-program-really-uses)
+
 ## 0.43.12 — 2026-12-29
 
 (Record FPS without Instruments, see every graphics layer down to Metal, and disturb the program less. Proof: [docs/evidence/v0.43.12.md](docs/evidence/v0.43.12.md).)

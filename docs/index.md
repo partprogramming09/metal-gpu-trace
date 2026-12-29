@@ -24,7 +24,7 @@ files of each release. Status as of 2026-12-29.
 
 | | State | Source |
 |---|---|---|
-| Version | 0.43.12, 2026-12-29 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
+| Version | 0.43.13, 2026-12-29 | [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md) |
 | Works, run on a real recording (macOS), 0.31.0 | `gate` against a versioned limits file (exits 0, 1 and 2); `import-bench` of one real VegaFlow result | [0.31.0](evidence/v0.31.0.md) |
 | Works, run on a real recording (macOS), 0.32.0 | The honest A/B (file hashes, variable names, `time_apart`) with a real A B B A; the `busy` GPU check at 67.7 % | [0.32.0](evidence/v0.32.0.md) |
 | Works, run on real inputs (macOS), 0.33.0 | `screenshots_check` on three real captures and on a frozen one; `wine_log_census` on a real 7899-line Wine log | [0.33.0](evidence/v0.33.0.md) |
@@ -33,6 +33,7 @@ files of each release. Status as of 2026-12-29.
 | Works, run on a real recording (macOS), 0.36.0 | A real 24.5 s hung recording of a D3D12 game: 24.16 s of GPU work with no process counted and named `GPU_STUCK_NO_PRESENT`, no false flag on 59 saved recordings; `perf_matrix` `status` and `env_diff` on three real runs | [0.36.0](evidence/v0.36.0.md) |
 | Works, run against the server (macOS), 0.37.1 | `tools/list` with 15 tools, each naming a neighbour, every `action` and its return (39 696 characters); `wine_log_census` and `perf_setup action=gpu_family` answer as their descriptions say | [0.37.1](evidence/v0.37.1.md) |
 | Works, run against the server (macOS), 0.38.0 | `screenshots_check` with `reference` on real bgfx screenshots (SSIM 1.0 between two runs, 0.3752 flagged for another frame); a real `perf_record` with `screenshots` on an unpatched build names the missing frames; Windows prune proven in CI | [0.38.0](evidence/v0.38.0.md) |
+| Works, run on eight open programs and a real recording (macOS), 0.43.13 | The memory of a program as macOS counts it: the same as Apple's `footprint` in all eight; steady in a recording whose resident memory fell by half. A real game still pending | [0.43.13](evidence/v0.43.13.md) |
 | Works, run on a real game and test programs (macOS), 0.43.12 | A real game (Direct3D 11) recorded without Instruments: 40 s in 48 s and 11 KB; the layers DXMT, Mullion, D3DMetal, mtld3d, DXVK, vkd3d-proton and ANGLE told by what the program loaded. A quick recording with the screen unlocked, and how much each tier slows a game, still pending | [0.43.12](evidence/v0.43.12.md) |
 | Works, run on real recordings (macOS), 0.43.10 | One game under Wine: the same costliest passes in the same order in three recordings of a scene; its stalls every 5 s named in those three and in none of 24 others; 71 % of the GPU time of its menu with no owner, and no such warning on 26 others. Whose that work is, and what causes the stalls, not shown | [0.43.10](evidence/v0.43.10.md) |
 | Works, run on bgfx test programs (macOS), 0.43.9 | A 32-bit Direct3D 11 program started and recorded under a Wine built for Apple silicon, where 0.43.8 found no GPU work; a 64-bit one as a control. A real 32-bit game still pending | [0.43.9](evidence/v0.43.9.md) |
