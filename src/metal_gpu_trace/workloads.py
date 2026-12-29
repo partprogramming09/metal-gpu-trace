@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from metal_gpu_trace import config, paths
+from metal_gpu_trace import config, graphics_stack, paths
 
 
 def workload_entry(name):
@@ -235,12 +235,4 @@ def tool_presentmon_install():
     return {"installed": True, "path": str(target), "version": PRESENTMON["version"], "bytes": PRESENTMON["bytes"]}
 
 
-def file_id(path):
-    """Returns a file's size and SHA-256, read in 1 MiB blocks, or None when there is no such file."""
-    if not path.is_file():
-        return None
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 20), b""):
-            digest.update(block)
-    return {"bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+file_id = graphics_stack.file_id

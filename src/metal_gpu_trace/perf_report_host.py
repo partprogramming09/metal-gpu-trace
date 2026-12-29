@@ -118,6 +118,15 @@ def power_block(start, end):
             "changed": any(None not in (start[k], end[k]) and start[k] != end[k] for k in start)}
 
 
+def this_mac(read=read_command):
+    """Returns the `memory-size` and `os-version` of this Mac as an Instruments trace names them, or {} when unreadable."""
+    try:
+        return {"memory-size": read(("sysctl", "-n", "hw.memsize")).strip(),
+                "os-version": f"{read(('sw_vers', '-productVersion')).strip()} ({read(('sw_vers', '-buildVersion')).strip()})"}
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
 def machine_info(device, read=read_command):
     """Returns the chip, CPU and GPU core counts, RAM, macOS and whether the screen is locked (a locked session may leave
     windows unpaced by the display) of this Mac, with no name or UUID, or None when its RAM

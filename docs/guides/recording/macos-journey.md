@@ -70,6 +70,39 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `recording.py::layer_of`) and
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
 
+## Which layers a program draws through
+
+The summary's `graphics_api.chain` says it from the program's API down to Metal. Checked on 2026-12-29 (M1 Pro, macOS 27.2):
+
+| Chain | Seen with |
+|---|---|
+| `d3d11 > dxmt > metal` | an arm64 Wine, 64-bit and 32-bit programs |
+| `d3d11 > mullion > metal`, `d3d12 > mullion > metal` | an arm64 Wine; Direct3D 11 also with an x86-64 one |
+| `d3d12 > vkd3d-proton > vulkan > moltenvk > metal`, and with `kosmickrisp` | an arm64 Wine |
+| `d3d11 > d3dmetal > metal`, `d3d12 > d3dmetal > metal` | CrossOver, whose `wine` drops `WINEDEBUG`, so the answer is `medium`; with Direct3D 12 the layer was told, but the test program did not draw |
+| `d3d9 > dxvk > vulkan > kosmickrisp > metal`, and with `d3d11` | an arm64 Wine; Direct3D 11 from a DLL beside the program |
+| `d3d9 > mtld3d > metal` | an arm64 Wine; mtld3d stops drawing when its window is covered or the screen locked, unless its `debug.presentOccluded` is on |
+| `d3d11 > wined3d > opengl > metal` | Wine's own Direct3D |
+| `vulkan > moltenvk > metal`, `opengles > angle > metal`, `metal` | native programs |
+
+A real game (Direct3D 11) gave `d3d11 > dxmt > metal` and `d3d11 > mullion > metal`, both `medium`: it also loads Wine's Direct3D 9.
+
+- **By what is loaded, not by folders.** `sampler.py` lists the graphics files each process maps, and Wine names the DLLs it loads
+  (`WINEDEBUG=-all,+loaddll,+pid`; a `WINEDEBUG` of your own wins). A launcher and its game write to one log: the `.exe` each Wine
+  process loaded says whose a DLL is. Layers share file names, so each is told by a word its code holds
+  (`graphics_stack.py::MARKS`).
+- **Another layer is not guessed.** It gives `unknown` with `low`, and `files` still tells one build from another.
+- **`medium` is a guess**: two Direct3D that could both draw, a Wine that told nothing (an attached program), DLLs that may be another
+  process's, or a native program. A Direct3D put there beats Wine's own.
+- **A Direct3D 8 or 10 program is named by its own API**, though DXVK and DXMT load their 9 or 11 to answer it.
+- Two runs share a layer when the files both loaded are the same (`perf_compare`: `layer.loaded_differs` names the ones that are
+  not). A Direct3D that only one of them loaded is no other layer.
+- Not seen: a MoltenVK or ANGLE linked into the program itself, as Chrome's, which looks like plain Metal: a native `metal` is
+  `medium`.
+- A recording older than this block cannot tell the layers of a Wine built for arm64, of one given `WINEDLLPATH`, or of
+  one whose own DLLs were replaced:
+  `perf_compare` answers `layer.same: null` and names it in `layer.unknown_in`.
+
 ## A 32-bit program under an arm64 Wine
 
 An arm64 process cannot become a 32-bit x86 program, so a Wine built for Apple silicon opens it through `start.exe` as
@@ -186,8 +219,8 @@ layers" before it says one is faster (`recording.py::layer_change`).
 | **`layer_of`** | The translation layer the recording ran on. `native` gives `{"none": "native Metal, no translation layer"}`, `attach` gives `{"unknown": ...}` | `recording.py::layer_of` |
 | (with Wine) version | `wine_version`, which joins CrossOver's "Product Name" and "Public Version" lines | `recording.py::wine_version` |
 | (with Wine) overrides | The `WINEDLLOVERRIDES` the script will pass, and the prefix's DLL overrides read from `user.reg` (`registry_overrides`) | `recording.py::registry_overrides` |
-| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
+| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`; and `d3d8` and `d3d9` when `WINEDLLPATH` brings them) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
 | **`run_context`** | The short commit and whether tracked files changed, of the repository holding the project file, and `xctrace`'s version. It drops every `GIT_*` variable so none can point git elsewhere, and leaves out branch, path and user name: summaries are shared | `recording.py::run_context` |
 
-- Which of the two DLL copies Wine really loads is **not known** (`recording.py::layer_of`: Instruments does not keep Wine's own log), so the fingerprint treats the prefix's copy as effective when it exists (`recording.py::effective_dlls`).
+- The fingerprint is read before the program runs, so it is where Wine is **expected** to look: the prefix's copy when it exists and is not a stand-in for Wine's own (`prefix_is_builtin`), else that of `WINEDLLPATH` (`dll_path`, in each DLL and with the folders' names), else Wine's (`builtin`) (`recording.py::effective_dlls`). What was loaded is in [`graphics_api.files`](#which-layers-a-program-draws-through).
 - A workload through MoltenVK or Rosetta passes its own `layer` (`workloads.workload_layer`, `workloads.py::workload_layer`), so a comparison against native says "different layers".

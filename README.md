@@ -90,7 +90,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.11
+ok       version 0.43.12
 ok: a recording can start
 ```
 
@@ -194,12 +194,15 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.11:
+Version 0.43.12:
 
-- 🐛 **A capture leaves nothing behind if its server is killed.** The process that stops your program now leaves with it, instead of 3 s later. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.11.md#a-capture-whose-server-is-killed)
-- 🐛 **A 32-bit layer is never taken for a 64-bit one** when you compare two recordings. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.11.md#a-32-bit-layer-and-a-64-bit-one)
+- ⚡ **FPS and GPU time without Instruments.** `perf_record` with `tier=quick` (macOS 27) reads what macOS already keeps: 40 s of a real game took 48 s in all and 11 KB. It has no 1% low, stutter or passes. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.12.md#a-recording-without-instruments)
+- 🔍 **See every graphics layer down to Metal**, such as `d3d12 > mullion > metal` or `d3d9 > dxvk > vulkan > kosmickrisp > metal`, told by what the program really loaded. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.12.md#the-layers-down-to-metal)
+- ⚡ **Watching the program disturbs it less:** the samplers take about a fifth of the processor time. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.12.md#watching-the-program-costs-less)
+- 🐛 **A Wine recording ends with its server**, also while Wine is still starting. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.12.md#a-wine-recording-whose-server-is-killed)
+- 🐛 **Layers of a Wine built for Apple silicon are told apart.** They all had one fingerprint. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.12.md#the-fingerprint-of-an-arm64-wine)
 
-Earlier versions, such as 0.43.10, which ranks the passes of a recording by GPU time: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.11, which leaves nothing running when the server of a capture is killed: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -241,7 +244,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.11`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.12`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 

@@ -14,7 +14,7 @@ It does not repeat [How it works](../how-it-works.md) (which layer calls which) 
 
 [The macOS journey](./macos-journey.md), [Preflight](./preflight.md), [Two rules](./rules.md),
 [The test programs](./test-programs.md), [The Windows engine](./windows-engine.md), [The data files](./data-files.md), [Writing bgfx's own numbers into a recording](./bgfx-telemetry.md),
-[Capturing two frames](./frame-capture.md),
+[Capturing two frames](./frame-capture.md), [A quick recording, without Instruments](./quick.md),
 [When it fails](./failures.md), [Known limits](./limits.md) (14 limits of today's behaviour, written down and not fixed),
 [Evidence](./evidence.md) and [Evidence: data files](./evidence-data.md) (commands E1 to E10 with their real output; what was not reproduced).
 
@@ -41,7 +41,7 @@ perf_record label=mygame program=~/Games/mygame.exe wine=~/wine seconds=30
 | 1 | Server | Checks the request: tier, levers, environment pairs, that the program exists, then the label. Nothing has started | `recording.py::tool_perf_record`, `recording.py::record` |
 | 2 | **Preflight** | Is there a Wine, is `xcrun` installed, is there room on the disk, is the screen unlocked, is another recording running? For 30 s it asks for `2 + (30 × 8 + 9) / 10 = 26` GB free ([E3](./evidence.md)). On a failure the call ends with a sentence that says what to do; no process was started | `preflight.py` |
 | 3 | Server | Starts `perf_record.sh` in its own process group and tells the client the worst case: "recording: up to 630 s including read-back" (15 s per recorded second plus 180). Then looks every second at the clock and the client's cancel flag | `recording.py::run_recording` |
-| 4 | Script | Takes the lock, starts Instruments on the program and two small samplers, waits 30 s, runs the report, deletes the raw `.trace` ([data guide's Figure 2](../data-and-lifecycle/recording-to-disk.md#from-a-recording-to-disk)) | `perf_record.sh` |
+| 4 | Script | Takes the lock, starts Instruments on the program and one small sampler, waits 30 s, runs the report, deletes the raw `.trace` ([data guide's Figure 2](../data-and-lifecycle/recording-to-disk.md#from-a-recording-to-disk)) | `perf_record.sh` |
 | 5 | Server | Reads the summary the report wrote, adds what only it knows (translation layer, where the code came from, tier) and answers with it | `recording.py::run_recording` |
 
 The reply is the same summary every other tool reads. A cancel, or running past 630 s, kills everything and leaves no file.
@@ -66,6 +66,7 @@ The reply is the same summary every other tool reads. A cancel, or running past 
 | Tools, server-side wrapper, what identifies a run | `recording.py` (`tool_perf_record` `recording.py::tool_perf_record`, `tool_perf_attach` `recording.py::tool_perf_attach`, `record` `recording.py::record`, `record_run` `recording.py::record_run`, `finish` `recording.py::finish`, `layer_of` `recording.py::layer_of`, `run_context` `recording.py::run_context`) | Check the request, build the command; preflight, memory pressure, start and watch the script, clean up, finish the summary; the translation layer's fingerprint and where the code came from |
 | The checks | `preflight.py` | What a recording needs, refused in milliseconds |
 | The macOS recorder | `perf_record.sh` | Lock, samplers, `xctrace`, report, cleanup |
+| The quick summary | `quick_report.py` | macOS 27's own numbers, read with `metalperftrace` instead of Instruments (`tier` quick) |
 | The Windows recorder | `perf_record_windows.py` | The whole Windows recording; also runnable by hand |
 | The test programs | `workloads.py`, `data/workloads.json` | The list, the download, the pinned hashes, PresentMon |
 | The GPU facts | `data/apple-gpu-families.json` | Not used by recording itself; read by `gpu_family` |

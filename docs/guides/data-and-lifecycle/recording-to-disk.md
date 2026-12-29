@@ -16,7 +16,7 @@ Numbers are those of the figure; proof in [E11](./evidence-cache-and-flow.md#e11
 |---|---|---|
 | 1 | **The server checks the lock** | `recording.record` calls `preflight.check` (`recording.py::record`): refuses if a live process owns the lock; never takes it |
 | 2 | **The script takes the lock** | Writes its pid; the folder now belongs to this recording |
-| 3 | **Samplers and Instruments write** | Two background loops write `.rss.csv` and `.agx.csv` once a second while `xctrace` writes the `.trace` |
+| 3 | **Samplers and Instruments write** | One background process (`sampler.py`) writes `.rss.csv`, `.agx.csv`, `.disk.csv`, `.pressure.csv` and `.window.csv` once a second while `xctrace` writes the `.trace` |
 | 4 | **The script starts the report** | `python3 -I perf_report.py <trace> --label <stem> --out <folder>` |
 | 5 | **The report writes the tables, then a first summary** | Memory table (`perf_report.py::summarize`), frames table (`perf_report.py::summarize`), then the `.json` (`perf_report.py::summarize`) |
 | 6 | **The script deletes the `.trace`** | Unless `KEEP_TRACE=1`; then applies `KEEP_RUNS` if set (it removes the older runs' other files, never their `.trace`; see [Retention](./retention.md)) |

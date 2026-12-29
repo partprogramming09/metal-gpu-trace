@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, crash_reports, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, crash_reports, disk_io, graphics_stack, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -575,6 +575,40 @@ def busiest(path, pids):
     return work.most_common(1)[0][0] if work else pids[0]
 
 
+def add_samples(summary, trace, launched):
+    """Adds what sampler.py wrote beside `trace` (which may not exist: a quick recording has none) to the summary, and
+    returns the disk rates, memory pressure levels and window states on the trace's clock, for its hitches. `launched` is
+    the recording's .t0."""
+    # the process's resident memory, sampled by sampler.py beside the trace
+    rss_csv = trace.with_suffix(".rss.csv")
+    if rss_csv.exists():
+        with open(rss_csv) as f:
+            rss = [int(r["rss_kib"]) / 1024 for r in csv.DictReader(f) if r["rss_kib"].isdigit()]
+        summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
+    disk_rates = []
+    disk_csv = trace.with_suffix(".disk.csv")
+    if disk_csv.is_file():
+        disk_rows = disk_io.read_samples(disk_csv)
+        per_second = disk_io.rates([(t, total) for t, _, total in disk_rows])
+        summary["process_disk_read_mib_s"] = stats([rate for _, rate in per_second]) if per_second else {"count": 0}
+        disk_rates = disk_io.rates(disk_io.on_trace_clock(disk_rows, summary.get("started_unix_ms"), launched))
+    # the pressure and window samplers stamp the wall clock too; hitches are matched to them from started_unix_ms, as app_events are
+    pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
+    pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
+    if pressure_csv.is_file():
+        summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
+    if window_csv.is_file():
+        summary["window_visibility"] = window_state.summary(window)
+    if found := graphics_stack.read(trace.with_suffix(""), (summary.get("process") or {}).get("pid")):
+        summary["graphics_api"] = found
+    t0 = summary.get("started_unix_ms")
+    pressure, window = perf_report_frames.since(t0, pressure), perf_report_frames.since(t0, window)
+    activity = agx_summary(trace.with_suffix(".agx.csv"))
+    if activity:
+        summary["gpu_activity"] = activity
+    return disk_rates, pressure, window
+
+
 def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True, pids=None, arguments=""):
     """Summarizes `trace`, writes the JSON and CSV files into `out` (default: beside it) and returns the summary.
     With `memory` false the Metal memory table, the slowest to read, is skipped: no metal_memory_mib and no CSV.
@@ -743,12 +777,6 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             table_files.write(out, f"{label}.metal_memory", ["time_ms", "metal_allocated_bytes"],
                               ((round(t, 3), size) for t, size in allocated))
 
-        # the process's resident memory, sampled by perf_record.sh beside the trace
-        rss_csv = trace.with_suffix(".rss.csv")
-        if rss_csv.exists():
-            with open(rss_csv) as f:
-                rss = [int(r["rss_kib"]) / 1024 for r in csv.DictReader(f) if r["rss_kib"].isdigit()]
-            summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
         # the trace's own start is the zero of its timestamps; .t0 is stamped before xctrace starts (about 2 s earlier)
         trace_start = start_date_ms(toc.findtext(".//summary/start-date"))
         t0_path, launched = trace.with_suffix(".t0"), None
@@ -758,25 +786,8 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                 launched = int(t0_text)
         if trace_start is not None or launched is not None:
             summary["started_unix_ms"] = trace_start if trace_start is not None else launched
-        disk_rates = []
-        disk_csv = trace.with_suffix(".disk.csv")
-        if disk_csv.is_file():
-            disk_rows = disk_io.read_samples(disk_csv)
-            per_second = disk_io.rates([(t, total) for t, _, total in disk_rows])
-            summary["process_disk_read_mib_s"] = stats([rate for _, rate in per_second]) if per_second else {"count": 0}
-            disk_rates = disk_io.rates(disk_io.on_trace_clock(disk_rows, summary.get("started_unix_ms"), launched))
-        # the pressure and window samplers stamp the wall clock too; hitches are matched to them from started_unix_ms, as app_events are
-        pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
-        pressure, window = perf_report_frames.read_pressure(pressure_csv), window_state.read_samples(window_csv)
-        if pressure_csv.is_file():
-            summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
-        if window_csv.is_file():
-            summary["window_visibility"] = window_state.summary(window)
-        t0 = summary.get("started_unix_ms")
-        pressure, window = perf_report_frames.since(t0, pressure), perf_report_frames.since(t0, window)
-        activity = agx_summary(trace.with_suffix(".agx.csv"))
-        if activity:
-            summary["gpu_activity"] = activity
+        disk_rates, pressure, window = add_samples(summary, trace, launched)
+        activity = summary.get("gpu_activity")
         noisy = noisy_environment(activity, summary.get("gpu_idle"))
         if noisy:
             summary["noisy_environment"] = noisy["flag"]

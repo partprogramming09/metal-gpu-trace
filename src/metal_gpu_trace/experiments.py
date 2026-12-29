@@ -8,13 +8,21 @@ import sys
 from metal_gpu_trace import analysis, app_metrics, fingerprint, metrics, paths, recording, workloads
 
 
+def check_quick(record, skip_s=0, hitches=False):
+    """Checks skip_s, and refuses before the first recording what tier quick could not answer after the last one."""
+    if record.get("tier") == "quick" and (paths.check_skip(skip_s) or hitches):
+        raise paths.ToolError(f"tier quick keeps averages and no frame of its own: {'cold_warm' if hitches else 'skip_s'} needs "
+                              "tier light or more")
+    paths.check_skip(skip_s)
+
+
 def tool_perf_baseline_record(name, count=3, skip_s=0, cooldown_s=0, **record):
     """Records the same program `count` times with perf_record's arguments and saves the runs as the reference `name` for
     perf_check, returning the range each number spans. Runs are `name`-1, `name`-2, ... Each takes its seconds plus
     about a minute of read-back."""
     if not paths.name_ok(name):
         raise paths.ToolError("a reference name holds only letters, digits, '.', '_' and '-'")
-    paths.check_skip(skip_s)
+    check_quick(record, skip_s)
     cooldown_s = paths.check_cooldown(cooldown_s)
     count = int(count)
     if not 1 <= count <= 10:
@@ -125,7 +133,7 @@ def tool_perf_ab(name, env_a, env_b, rounds=1, equivalence_pct=3, skip_s=0, cool
     recording if one of those files changed."""
     if not paths.name_ok(name):
         raise paths.ToolError("a name holds only letters, digits, '.', '_' and '-'")
-    paths.check_skip(skip_s)
+    check_quick(record, skip_s)
     cooldown_s = paths.check_cooldown(cooldown_s)
     rounds = int(rounds)
     if not 1 <= rounds <= 5:
@@ -191,6 +199,7 @@ def tool_perf_cold_warm(name, **record):
         raise paths.ToolError("a name holds only letters, digits, '.', '_' and '-'")
     if sys.platform == "win32":
         raise paths.ToolError("perf_experiment (action=cold_warm) reads Metal's shader-compile and hitch tables: it runs on macOS only")
+    check_quick(record, hitches=True)
     runs = []
     for part in ("first", "second"):
         label = f"{name}-{part}"
@@ -254,7 +263,7 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     number>-r<round>; each takes its seconds plus about a minute of read-back. `metric` app_metrics.<column> adds that telemetry column per value, with a fit."""
     if not paths.name_ok(name):
         raise paths.ToolError("a name holds only letters, digits, '.', '_' and '-'")
-    paths.check_skip(skip_s)
+    check_quick(record, skip_s)
     cooldown_s = paths.check_cooldown(cooldown_s)
     rounds = int(rounds)
     if not 1 <= rounds <= 5:
