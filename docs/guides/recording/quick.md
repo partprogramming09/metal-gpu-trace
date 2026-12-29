@@ -15,8 +15,8 @@ with macOS. Nothing records beside the program but the once-a-second sampler, an
 
 ## What it needs
 
-macOS 27 or newer and a native program (`wine=native`) whose window stays visible. It refuses a program under Wine: that has not
-been verified. It also refuses `memory`, `counters`, `memory_faults`, `watch` and Metal validation, which need Instruments.
+macOS 27 or newer and a native program (`wine=native`) whose window stays visible. It refuses a program under Wine, where the recording
+script cannot yet tell which process draws (see [Wine](#wine)). It also refuses `memory`, `counters`, `memory_faults`, `watch` and Metal validation, which need Instruments.
 
 ## What the numbers mean
 
@@ -24,6 +24,9 @@ been verified. It also refuses `memory`, `counters`, `memory_faults`, `watch` an
   number (118.3 against 124.3 in the run below). For that reason a quick recording compares only with quick ones.
 - `gpu.frames` counts every frame the program sent; `gpu.on_glass_frames` those that reached the display. With the screen locked
   it is 0.
+- `gpu.frame_gpu_ms` is how long the GPU was busy with a frame. Other tiers add up the vertex, fragment and compute work, which can
+  run at the same time, so they give more for a program whose passes overlap. Under Wine with DXMT the same run gave 3.49 ms here
+  and 6.24 ms there; the time the GPU was busy, by that recording's own `gpu_idle`, was 3.47 ms.
 - `gpu.frame_gpu_ms` has the mean and the maximum. The 1% low, stutter and percentiles are `null`: macOS keeps no time per frame.
 - `noisy_environment` compares the whole GPU's use with the program's frames. GPU work the program does outside its frames counts
   as another program's here, so a program with much of it can be flagged on a quiet Mac.
@@ -41,6 +44,15 @@ A test program that times its own GPU work, on an Apple M1 Pro with macOS 27.2.1
 
 Over the same frames, the GPU ms were 1.2 % and 2.9 % under the program's own in two runs. Not measured yet: a visible window with
 the screen unlocked, and how much each way slows the program down.
+
+## Wine
+
+`tier=quick` does not record Wine programs yet. macOS does keep their numbers when the layer draws with Metal: checked by hand with
+Wine 12.0-rc1, DXMT and the screen locked, 64-bit and 32-bit programs, and one that another program started. What is missing:
+
+- Wine gives a program started by another one a process group of its own, and the script looks only at the first group.
+- Wine's start-up took over 10 s of a recording here, and those seconds have no frames.
+- A layer that draws with OpenGL (Wine's own Direct3D 11) leaves nothing to read. Layers over MoltenVK are not checked.
 
 ## How it works
 
