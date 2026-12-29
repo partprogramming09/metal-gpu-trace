@@ -1,6 +1,6 @@
 # The macOS journey
 
-**Reader:** people who change `recording.py` or `perf_record.sh`. Reviewed 2026-11-18. Labels: see [Recording](./index.md#how-to-read-the-labels).
+**Reader:** people who change `recording.py` or `perf_record.sh`. Reviewed 2026-12-29. Labels: see [Recording](./index.md#how-to-read-the-labels).
 
 **In short:** a recording request goes through five stages: it becomes a command, a wrapper checks and prepares the Mac,
 a script is started with a clean environment, the server watches it once a second, and when the script returns the
@@ -10,7 +10,7 @@ everything the run created. Every run also records which translation layer it ra
 Everything below is **confirmed** by the lines named. The files it leaves are in the
 [data guide](../data-and-lifecycle/files-on-disk.md#what-a-recording-leaves-on-disk).
 
-![Boxes left to right: request, tool checks, wrapper with preflight, script in its own process group, watch loop every second, finish and reply. Below the watch loop an arrow for cancel or overrun leads to the kill sequence.](./img/macos-journey.png)
+![Boxes left to right: request, tool checks, wrapper with preflight, script in its own process group (which runs the program with Instruments or, with tier quick, without), watch loop every second, finish and reply. Below the watch loop an arrow for cancel or overrun leads to the kill sequence.](./img/macos-journey.png)
 *Figure 1. One macOS recording and the exit by cancel or overrun. HTML source: `img/macos-journey.html`.*
 
 ## Step 1: the request becomes a command
@@ -21,11 +21,12 @@ Everything below is **confirmed** by the lines named. The files it leaves are in
 
    | Tier | Metal memory | GPU counters | `.trace` kept | What it costs |
    |---|---|---|---|---|
+   | `quick` (macOS 27) | no | no | none is made | no Instruments: FPS and mean GPU time only ([A quick recording](./quick.md)) |
    | `light` | no | no | no | seconds of read-back: to iterate |
    | `standard` (default) | yes | no | no | the memory table is the slowest to read |
    | `deep` | yes | yes | yes (unless the disk limit drops it) | counters add about 40 s of read-back per recorded second (`recording.py::tool_perf_record`) |
 
-   A `memory` or `counters` passed on its own replaces that part of the tier. `deep` is refused on Windows (`recording.py::tool_perf_record`).
+   A `memory` or `counters` passed on its own replaces that part of the tier, except in `quick`, which refuses both (`recording.py::check_quick`). `deep` is refused on Windows (`recording.py::tool_perf_record`).
 2. `check_levers` refuses a `memory_free_pct` outside 20 to 60 and either lever on Windows (`recording.py::check_levers`).
 3. `check_env` accepts only space-separated `NAME=VALUE` pairs (`recording.py::check_env`): the script splits on spaces.
 4. With `workload`, `workloads.workload_command` supplies the program, Wine mode, arguments and environment
@@ -58,10 +59,11 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 |---|---|---|
 | `PERF_OUT` | always | the runs folder (`config.OUT`) |
 | `PERF_LOCK` | always | the lock folder (`config.LOCK`), shared with the server |
-| `PERF_PARENT_PID` | always | the server's pid: the script stops its program if the server dies (`perf_record.sh:82-92`) |
+| `PERF_PARENT_PID` | always | the server's pid: the script stops its program if the server dies (`perf_record.sh:174-187`) |
 | `PERF_ENV` | always | the program's `NAME=VALUE` variables, from the environment plus `env` and the workload |
 | `PERF_MEMORY=0` | `memory` is false | skip the Metal memory table |
 | `KEEP_TRACE=1` | tier `deep` | keep the `.trace` |
+| `PERF_QUICK=1` | tier `quick` | run the program without Instruments |
 | `PERF_PREFIX` | `background` | run the program under `taskpolicy -b` (`recording.py::BACKGROUND_PREFIX`) |
 | `PERF_INSTRUMENTS` | counters | add the `Metal GPU Counters` instrument |
 | `PERF_FOLLOW` | a 32-bit program under a Wine built for arm64 | record every process, and summarize the program's ([below](#a-32-bit-program-under-an-arm64-wine)) |
@@ -71,6 +73,9 @@ Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
 
 ## Which layers a program draws through
+
+![Six roads from a program to Metal: Direct3D through a layer that draws with Metal (DXMT, Mullion, D3DMetal, mtld3d); Direct3D through DXVK, vkd3d or vkd3d-proton, then Vulkan with MoltenVK or KosmicKrisp; Direct3D through Wine's own wined3d, then OpenGL; Vulkan through MoltenVK or KosmicKrisp; OpenGL ES through ANGLE; and Metal itself.](./img/graphics-layers.png)
+*Figure 2. The layers told apart. HTML source: `img/graphics-layers.html`.*
 
 The summary's `graphics_api.chain` says it from the program's API down to Metal. Checked on 2026-12-29 (M1 Pro, macOS 27.2):
 

@@ -22,15 +22,15 @@ svg{width:100%;height:auto;display:block}
 <p class="eyebrow">Sequence · Diagram Design</p>
 <h1>One tool call: the transport queues it, the worker runs it, the transport answers</h1>
 <div class="diagram-container">
-<svg viewBox="0 0 800 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="srs-title srs-desc">
+<svg viewBox="0 0 800 784" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="srs-title srs-desc">
 <title id="srs-title">One tools/call through the server, from the client to the worker and back</title>
-<desc id="srs-desc">Five actors: the MCP client, the transport, the worker, the protocol and the registry. Eight numbered steps show one tools/call: the client sends it, the transport queues it in the worker with a limit of 64, the worker asks the protocol to answer it, the protocol checks the era, the _meta and the tool name, the worker checks the arguments and runs the tool from the registry, the registry returns a result or an error, the worker hands the reply to the transport with a limit of 40 000 characters, and the transport writes one stdout line or an HTTP 200. The worker is busy from step 3 to step 7, so the next call waits in the queue.</desc>
+<desc id="srs-desc">Five actors: the MCP client, the transport, the worker, the protocol and the registry. Eight numbered steps show one tools/call: the client sends it, the transport queues it in the worker with a limit of 64, the worker asks the protocol to answer it, the protocol checks the era, the _meta and the tool name, the worker checks the arguments and runs the tool from the registry, the registry returns a result or an error, the worker hands the reply to the transport with a limit of 40 000 characters, and the transport writes one stdout line or an HTTP 200. The recording thread is busy from step 3 to step 7, so the next recording waits in the queue; tools that only read have up to four threads of their own.</desc>
 <defs>
 <marker id="srs-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="srs-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
 </defs>
 
-<rect width="800" height="760" fill="#f5f5f5"/>
+<rect width="800" height="784" fill="#f5f5f5"/>
 
 <!-- worker-busy band, step 3 to step 7 -->
 <rect x="388" y="200" width="24" height="176" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-dasharray="5,4"/>
@@ -94,23 +94,24 @@ svg{width:100%;height:auto;display:block}
 <!-- key -->
 <line x1="24" y1="448" x2="776" y2="448" stroke="#2d3142" stroke-opacity="0.2"/>
 <rect x="24" y="464" width="24" height="14" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-dasharray="5,4"/>
-<text x="56" y="476" font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">worker busy from step 3 to step 7: the next call waits in the queue</text>
+<text x="56" y="476" font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">busy from step 3 to step 7: the next recording waits in the queue</text>
+<text x="56" y="496" font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">tools that only read have up to 4 threads of their own, so they answer meanwhile</text>
 
 <!-- source of each step -->
 <g font-family="Geist Mono, monospace" font-size="14" fill="#4f5d75">
-<text x="24" y="512">1  stdio.py:38 · http_transport.py:143</text>
-<text x="24" y="534">2  stdio.py:43 · http_transport.py:154</text>
-<text x="24" y="556">3  worker.py:72 · protocol.py:191</text>
-<text x="24" y="578">4  protocol.py:100-105, 168-171</text>
-<text x="24" y="600">5  worker.py:155-158</text>
-<text x="24" y="622">6  worker.py:159-168</text>
-<text x="24" y="644">7  worker.py:72, 161-163 · 40 000 chars at most</text>
-<text x="24" y="666">8  stdio.py:12 · http_transport.py:162</text>
+<text x="24" y="536">1  stdio.py::serve_stdio · http_transport.py::do_POST</text>
+<text x="24" y="558">2  worker.py::submit</text>
+<text x="24" y="580">3  worker.py::work · protocol.py::answer</text>
+<text x="24" y="602">4  protocol.py::handle</text>
+<text x="24" y="624">5  worker.py::call, check_arguments</text>
+<text x="24" y="646">6  worker.py::call</text>
+<text x="24" y="668">7  worker.py::work · 40 000 characters at most</text>
+<text x="24" y="690">8  stdio.py::send · http_transport.py::reply</text>
 </g>
 <g font-family="Geist Mono, monospace" font-size="14" fill="#4f5d75">
-<text x="24" y="696">ping and tools/list skip the queue (stdio.py:45)</text>
-<text x="24" y="718">cancel on stdio: the reader sets the flag (worker.py:93)</text>
-<text x="24" y="740">cancel on HTTP, modern era: the client closes (http_transport.py:155-159)</text>
+<text x="24" y="720">ping and tools/list skip the queue</text>
+<text x="24" y="742">cancel on stdio: the reader sets the flag (worker.py::cancel_call)</text>
+<text x="24" y="764">cancel on HTTP, modern era: the client closes (worker.py::cancel_item)</text>
 </g>
 </svg>
 </div>

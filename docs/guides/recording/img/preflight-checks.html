@@ -21,14 +21,14 @@ svg{width:700px;max-width:100%;display:block}
 <p class="eyebrow">Flow · Diagram Design</p>
 <h1>Preflight: six checks, in order, before anything starts</h1>
 <div class="diagram-container">
-<svg viewBox="0 0 800 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="preflight-checks-title preflight-checks-desc">
+<svg viewBox="0 0 800 344" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="preflight-checks-title preflight-checks-desc">
 <title id="preflight-checks-title">Checks before a recording starts</title>
-<desc id="preflight-checks-desc">Seven boxes in a row: arguments, program, xcrun, disk, screen, lock and start. Each of the first six can refuse the recording, and the message it gives is written under it; when all six pass, the recording starts.</desc>
+<desc id="preflight-checks-desc">Seven boxes in a row: arguments, program, xcrun, disk, screen, lock and start. Each of the first six can refuse the recording, and the message it gives is written under it; when all six pass, the recording starts. Tier quick skips the xcrun check and asks for 1 GB of disk.</desc>
 <defs>
 <marker id="pf-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="pf-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
 </defs>
-<rect width="800" height="320" fill="#f5f5f5"/>
+<rect width="800" height="344" fill="#f5f5f5"/>
 <g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">
 <text x="24" y="32">The first check that fails stops the recording. No process has started yet.</text>
 <text x="24" y="56">The screen is checked only here; perf_record.sh repeats checks 1, 2, 4 and 6.</text>
@@ -85,18 +85,18 @@ svg{width:700px;max-width:100%;display:block}
 <g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#2d3142" text-anchor="middle">
 <text x="64" y="196">seconds must</text><text x="64" y="214">be 1 to 3600</text>
 <text x="176" y="196">no Wine at</text><text x="176" y="214">bin/wine, or</text><text x="176" y="232">not executable</text>
-<text x="288" y="196">not on PATH:</text><text x="288" y="214">install Xcode</text>
-<text x="400" y="196">not enough</text><text x="400" y="214">free disk:</text><text x="400" y="232">N GB free,</text><text x="400" y="250">M GB needed</text>
+<text x="288" y="196">no xctrace:</text><text x="288" y="214">install Xcode</text><text x="288" y="250" fill="#bf4520">tier quick:</text><text x="288" y="268" fill="#bf4520">not checked</text>
+<text x="400" y="196">not enough</text><text x="400" y="214">free disk:</text><text x="400" y="232">N GB free,</text><text x="400" y="250">M GB needed</text><text x="400" y="268" fill="#bf4520">(quick: 1 GB)</text>
 <text x="512" y="196">screen locked</text><text x="512" y="214">unlock to run</text>
 <text x="624" y="196">another run</text><text x="624" y="214">is running;</text><text x="624" y="232">remove lock</text><text x="624" y="250">if none is</text>
 </g>
 
-<line x1="24" y1="276" x2="776" y2="276" stroke="#2d3142" stroke-opacity="0.2"/>
+<line x1="24" y1="296" x2="776" y2="296" stroke="#2d3142" stroke-opacity="0.2"/>
 <g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">
-<line x1="24" y1="300" x2="56" y2="300" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#pf-arrow)"/>
-<text x="66" y="305">the check passed</text>
-<line x1="260" y1="300" x2="292" y2="300" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#pf-arrow)"/>
-<text x="302" y="305">refused, with the message written under the check</text>
+<line x1="24" y1="320" x2="56" y2="320" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#pf-arrow)"/>
+<text x="66" y="325">the check passed</text>
+<line x1="260" y1="320" x2="292" y2="320" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#pf-arrow)"/>
+<text x="302" y="325">refused, with the message written under the check</text>
 </g>
 </svg>
 </div>

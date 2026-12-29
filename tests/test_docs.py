@@ -338,3 +338,19 @@ def test_the_readme_counts_the_public_tools():
     from metal_gpu_trace import registry
     count = re.search(r"^(\d+) tools in four groups", (ROOT / "README.md").read_text(encoding="utf-8"), re.M)
     assert count and int(count.group(1)) == len(registry.PUBLIC_ORDER)
+
+
+def test_every_guide_is_in_the_site_menu():
+    """A guide left out of the VitePress menu is only found by following a link."""
+    menu = (ROOT / "docs" / ".vitepress" / "config.mts").read_text(encoding="utf-8")
+    guides = [p.relative_to(ROOT / "docs").with_suffix("").as_posix() for p in (ROOT / "docs" / "guides").rglob("*.md")]
+    assert [g for g in guides if f"link: '/{g.removesuffix('index')}'" not in menu] == []
+
+
+def test_no_line_of_the_site_starts_with_a_tag():
+    """A code span broken before `<name>` leaves an HTML tag at the start of a line, and the site no longer builds."""
+    found = []
+    for page in [*(ROOT / "docs" / "guides").rglob("*.md"), *(ROOT / "docs" / "evidence").glob("*.md")]:
+        prose = re.sub(r"^```.*?^```", "", page.read_text(encoding="utf-8"), flags=re.S | re.M)
+        found += [f"{page.name}: {line[:60]}" for line in prose.splitlines() if re.match(r"<[a-z][a-z0-9-]*>", line)]
+    assert found == []

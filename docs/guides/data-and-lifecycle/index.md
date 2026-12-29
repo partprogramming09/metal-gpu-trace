@@ -28,7 +28,7 @@ v070-d3d12_20261018-021158.rss.csv
 v070-d3d12_20261018-021158.trace          <- a folder, 259 MiB
 ```
 
-Files of one recording share a **stem** (the common start of the file name): the label, an underscore and the start time (`<label>_<YYYYMMDD-HHMMSS>`, `perf_record.sh:26`). There is no database and no index. The small `.json` is the **summary** (what an agent reads); the `.trace` is the raw Instruments recording and is almost the whole folder ([E2](./evidence-runs.md#e2-size): 259 MiB of 259 MiB).
+Files of one recording share a **stem** (the common start of the file name): the label, an underscore and the start time (`<label>_<YYYYMMDD-HHMMSS>`, `perf_record.sh:45`). There is no database and no index. The small `.json` is the **summary** (what an agent reads); the `.trace` is the raw Instruments recording and is almost the whole folder ([E2](./evidence-runs.md#e2-size): 259 MiB of 259 MiB).
 
 ## The pages
 

@@ -17,7 +17,7 @@ this guide says only what the code does and its tests construct. The record layo
 
 ## What the code assumes
 
-Confirmed as assumptions (the module docstring of `gputrace_read.py`, `:48-69`):
+Confirmed as assumptions (the module docstring of `gputrace_read.py`, `gputrace_read.py::records`, `gputrace_read.py::stream_of`):
 
 | Element | Assumption | Line |
 |---|---|---|
@@ -26,7 +26,7 @@ Confirmed as assumptions (the module docstring of `gputrace_read.py`, `:48-69`):
 | Records | one after the other, each `[u32 size][i32 call id]`, little-endian (`struct.unpack_from("<Ii", ...)`); `size` is the **whole** record, those 8 bytes included, so the next starts `size` bytes later | `gputrace_read.py::records` |
 | Signature | at offset `0x24` (36) of a record: a short ASCII string ended by a zero byte (`Cuu` in the tests, `tests/test_capture.py::record`). **Speculation:** it names the argument types | `gputrace_read.py::records` |
 | Arguments | not decoded: the **printable ASCII runs of 3 or more characters** after the signature (`re.findall(rb"[ -~]{3,}", tail)`) are `strings`. In a `pushDebugGroup` the first is the **label** the program gave the group: the only argument anything depends on | `gputrace_read.py::records` |
-| A `u32` at `+0x20` | listed in the docstring; the code never reads it | `:5` |
+| A `u32` at `+0x20` | listed in the docstring; the code never reads it | the module docstring |
 
 **Bad data.** A record that cannot be parsed stops the read: if `size` is under 8 or the record runs past the end, `ValueError`:
 `<bundle name>: record at 0x<offset> has size <n>; the stream is not MTSP as expected` (`gputrace_read.py::records`; bundle name only, never its

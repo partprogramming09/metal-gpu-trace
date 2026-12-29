@@ -11,12 +11,12 @@ Back to the [index](./index.md). Example: three recordings of 259 MiB; `KEEP_RUN
 | | `KEEP_RUNS=N` | `METAL_TRACE_MAX_DISK_MB=M` |
 |---|---|---|
 | Counts | Runs (by modification time of their `.json`) | Bytes (MiB) of the whole top level of the folder |
-| Runs in | `perf_record.sh:164` calls `prune_runs.sh`; the deletion is `prune_runs.sh:10` | `recording.finish` (`recording.py::finish`) calls `retention.prune_to_quota` (`retention.py::kind_of`) |
+| Runs in | `perf_record.sh:401` calls `prune_runs.sh`; the deletion is `prune_runs.sh:10` | `recording.finish` (`recording.py::finish`) calls `retention.prune_to_quota` (`retention.py::kind_of`) |
 | Read from | The process environment, by the script and the Windows engine (`perf_record_windows.py::record_windows`); the server passes its own on (`recording.py::record_run`) | `config.py::reload`, at server start and every `config.reload` |
-| Deletes | Every file of each run older than the newest N except its `.trace`: `${old:r}.*~*.trace` (`prune_runs.sh:10`): `.json`, tables, samplers, `.chrome-trace` | Only heavy files: `.trace`, then `.chrome-trace`, then tables (`retention.py:8-10`, `retention.py::kind_of`) |
+| Deletes | Every file of each run older than the newest N except its `.trace`: `${old:r}.*~*.trace` (`prune_runs.sh:10`): `.json`, tables, samplers, `.chrome-trace` | Only heavy files: `.trace`, then `.chrome-trace`, then `.tables.sqlite`, then the other tables (`retention.py::kind_of`) |
 | Never deletes | `baselines.json`, `panel.json` (`prune_runs.sh:10`), the mark (not a `.json` stem), a `.trace` (`prune_runs.sh:10`, `perf_record_windows.py::clean_runs`) | A `.json`, samplers, `baselines.json`, the mark, `.presentmon.csv` (`retention.py::kind_of`) |
 | Order | Newest N survive | Oldest first inside each kind; kinds in the order above; the current run's `.trace` last |
-| Skipped when | `KEEP_RUNS` is not a whole number of 1 or more (`perf_record.sh:164`); `prune_runs.sh` exits with 2 on a bad value (`prune_runs.sh:9`) | Limit unset or invalid; another recording running (`recording.py::finish`) |
+| Skipped when | `KEEP_RUNS` is not a whole number of 1 or more (`perf_record.sh:401`); `prune_runs.sh` exits with 2 on a bad value (`prune_runs.sh:9`) | Limit unset or invalid; another recording running (`recording.py::finish`) |
 | Tells you | Nothing | `retention` in the summary of the recording that triggered it, if a file went |
 
 Figure 1 on [Files on disk](./files-on-disk.md#what-a-recording-leaves-on-disk) shows the same split per file kind.

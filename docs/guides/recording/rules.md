@@ -14,9 +14,9 @@ The server's instructions say it ("One recording runs at a time", `metal_trace_m
 |---|---|---|
 | The worker thread | Two tool calls of one server running at once | the module docstring of `worker.py` |
 | The lock folder, read by preflight | A recording starting while another one, from any server or by hand, holds the lock | `preflight.py::lock_owner_alive`, `preflight.py::recording_running`, `preflight.py::check` |
-| The lock folder, taken by the script (or the Windows engine) | The same, at the moment that matters: `mkdir` is atomic, so only one process can create it | `perf_record.sh:52-62`, `perf_record_windows.py::record_windows` |
+| The lock folder, taken by the script (or the Windows engine) | The same, at the moment that matters: `mkdir` is atomic, so only one process can create it | `perf_record.sh:87-97`, `perf_record_windows.py::record_windows` |
 
-**Why.** `perf_record.sh:40`: "two programs sharing the GPU spoil both measurements" (confirmed). After the fact,
+**Why.** `perf_record.sh:67`: "two programs sharing the GPU spoil both measurements" (confirmed). After the fact,
 `noisy_environment` compares the GPU's total use with the program's own busy share and flags a gap of 20 points or more,
 a provisional threshold (`how-it-works.md`, "What to do next"; the key is in the
 [data guide](../data-and-lifecycle/json-keys.md#keys-of-a-macos-summary-present-only-on-a-condition)).
@@ -31,7 +31,7 @@ one runs at a time. If none is, remove the lock folder (METAL_TRACE_LOCK names i
 ## Why 30 seconds or more under Wine
 
 The instruction: "Under Wine record 30 s or more: Wine's start-up takes part of the recording" (`metal_trace_mcp.py::INSTRUCTIONS`;
-also `registry.py::RECORD_PROPS` and `README.md:138`): **confirmed as the project's stated reason**. Behind it:
+also `registry.py::RECORD_PROPS` and `README.md`, "Recording"): **confirmed as the project's stated reason**. Behind it:
 
 | Part | What the code says | Label |
 |---|---|---|
@@ -41,5 +41,5 @@ also `registry.py::RECORD_PROPS` and `README.md:138`): **confirmed as the projec
 The cost side is why the deadline is what it is:
 
 - A 30 s Wine D3D12 recording took a 614 MB trace and about 93 s just to read (`CHANGELOG.md`, 0.8.1).
-- Each recorded second needs about 0.8 GB of temporary disk (`perf_record.sh:33`, a code comment: **probable**).
-- Native Metal runs are shorter: a changelog entry mentions native 10 s runs next to 30 s runs under Wine (`CHANGELOG.md:309`).
+- Each recorded second needs about 0.8 GB of temporary disk (`perf_record.sh:56`, a code comment: **probable**).
+- Native Metal runs are shorter: a changelog entry mentions native 10 s runs next to 30 s runs under Wine (`CHANGELOG.md`).

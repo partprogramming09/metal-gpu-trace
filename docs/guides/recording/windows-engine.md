@@ -18,7 +18,7 @@ and ends in the same `finish` as macOS (`recording.py::run_recording`). It can r
 ## Why a separate engine, and what it measures
 
 Instruments exists only on macOS: no `xctrace`, no Metal System Trace, no per-encoder timing, no `.trace`. The engine
-measures **when frames were presented** and builds the same summary shape through `metrics.py` (`:24-28`, `perf_record_windows.py::record_windows`),
+measures **when frames were presented** and builds the same summary shape through `metrics.py` (`perf_record_windows.py::record_windows`),
 with several blocks empty or fixed: `missing_tables` lists three Metal tables by name, `metal_memory_mib` is
 `{"samples": 0}`, and `encoders` and `gpu_idle` come from the spans of the one source that has any ([E8](./evidence.md)).
 The keys are in the [data guide](../data-and-lifecycle/json-keys.md#a-windows-summary).

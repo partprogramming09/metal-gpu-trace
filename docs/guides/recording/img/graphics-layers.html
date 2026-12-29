@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The graphics layers</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{--color-paper:#f5f5f5;--color-ink:#2d3142;--color-muted:#4f5d75;--color-accent:#bf4520;--font-sans:'Geist',system-ui,sans-serif;--font-serif:'Instrument Serif','Noto Serif',serif;--font-mono:'Geist Mono',ui-monospace,monospace}
+body{font-family:var(--font-sans);background:var(--color-paper);color:var(--color-ink);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:3rem 2rem}
+.frame{max-width:700px;width:100%}
+.diagram-container{width:100%;overflow-x:auto}
+.eyebrow{font-family:var(--font-mono);font-size:14px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--color-muted);margin-bottom:.5rem}
+h1{font-family:var(--font-serif);font-size:28px;font-weight:400;letter-spacing:-.02em;line-height:1.15;margin-bottom:1.5rem}
+svg{width:700px;max-width:100%;display:block}
+</style>
+</head>
+<body>
+<div class="frame">
+<p class="eyebrow">Flow · Diagram Design</p>
+<h1>The graphics layers between a program and Metal</h1>
+<div class="diagram-container">
+<svg viewBox="0 0 800 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="gl-title gl-desc">
+<title id="gl-title">The graphics layers between a program and Metal</title>
+<desc id="gl-desc">Six ways down to Metal. Direct3D through DXMT, Mullion, D3DMetal or mtld3d goes straight to Metal; through DXVK, vkd3d or vkd3d-proton it goes to Vulkan and then MoltenVK or KosmicKrisp; through Wine's own wined3d it goes to OpenGL. A Vulkan program goes through MoltenVK or KosmicKrisp, an OpenGL ES program through ANGLE, and a Metal program has nothing between.</desc>
+<defs>
+<marker id="gl-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+</defs>
+<rect width="800" height="624" fill="#f5f5f5"/>
+<g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">
+<text x="20" y="32">On Apple silicon, all that a program draws with the GPU ends in Metal. The summary says by which road.</text>
+</g>
+<g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75" text-anchor="middle">
+<text x="85" y="80">the program uses</text><text x="286" y="80">the layer that answers</text><text x="518" y="80">what the layer draws with</text>
+</g>
+<g stroke="#4f5d75" stroke-width="1.2" fill="none">
+<line x1="150" y1="130" x2="196" y2="130" marker-end="url(#gl-arrow)"/>
+<line x1="376" y1="130" x2="660" y2="130" marker-end="url(#gl-arrow)"/>
+<line x1="150" y1="202" x2="196" y2="202" marker-end="url(#gl-arrow)"/>
+<line x1="376" y1="202" x2="422" y2="202" marker-end="url(#gl-arrow)"/>
+<line x1="614" y1="202" x2="660" y2="202" marker-end="url(#gl-arrow)"/>
+<line x1="150" y1="274" x2="196" y2="274" marker-end="url(#gl-arrow)"/>
+<line x1="376" y1="274" x2="422" y2="274" marker-end="url(#gl-arrow)"/>
+<line x1="614" y1="274" x2="660" y2="274" marker-end="url(#gl-arrow)"/>
+<line x1="150" y1="346" x2="422" y2="346" marker-end="url(#gl-arrow)"/>
+<line x1="614" y1="346" x2="660" y2="346" marker-end="url(#gl-arrow)"/>
+<line x1="150" y1="418" x2="196" y2="418" marker-end="url(#gl-arrow)"/>
+<line x1="376" y1="418" x2="660" y2="418" marker-end="url(#gl-arrow)"/>
+<line x1="150" y1="490" x2="660" y2="490" marker-end="url(#gl-arrow)"/>
+</g>
+<g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#2d3142" text-anchor="middle">
+<rect x="20" y="104" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="135">Direct3D</text>
+<rect x="196" y="104" width="180" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="286" y="126">DXMT, Mullion,</text>
+<text x="286" y="144">D3DMetal, mtld3d</text>
+<rect x="20" y="176" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="207">Direct3D</text>
+<rect x="196" y="176" width="180" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="286" y="198">DXVK, vkd3d,</text>
+<text x="286" y="216">vkd3d-proton</text>
+<rect x="422" y="176" width="192" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="518" y="198">Vulkan:</text>
+<text x="518" y="216">MoltenVK, KosmicKrisp</text>
+<rect x="20" y="248" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="279">Direct3D</text>
+<rect x="196" y="248" width="180" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="286" y="270">wined3d</text>
+<text x="286" y="288">(Wine's own)</text>
+<rect x="422" y="248" width="192" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="518" y="279">OpenGL</text>
+<rect x="20" y="320" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="351">Vulkan</text>
+<rect x="422" y="320" width="192" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="518" y="351">MoltenVK, KosmicKrisp</text>
+<rect x="20" y="392" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="423">OpenGL ES</text>
+<rect x="196" y="392" width="180" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="286" y="423">ANGLE</text>
+<rect x="20" y="464" width="130" height="52" rx="6" fill="#f5f5f5" stroke="#2d3142"/>
+<text x="85" y="495">Metal</text>
+</g>
+<rect x="660" y="104" width="120" height="412" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
+<text x="720" y="315" text-anchor="middle" font-family="Geist, system-ui, sans-serif" font-size="16" font-weight="600" fill="#2d3142">Metal</text>
+<line x1="20" y1="544" x2="780" y2="544" stroke="#2d3142" stroke-opacity="0.2"/>
+<text x="20" y="572" font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75">In the summary, <tspan font-family="'Geist Mono', monospace" fill="#bf4520">graphics_api.chain</tspan>, for example the second road:</text>
+<text x="20" y="598" font-family="'Geist Mono', monospace" font-size="14" fill="#2d3142">d3d12 &gt; vkd3d-proton &gt; vulkan &gt; moltenvk &gt; metal</text>
+</svg>
+</div>
+</div>
+</body>
+</html>

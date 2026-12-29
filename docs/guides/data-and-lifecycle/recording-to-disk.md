@@ -1,6 +1,6 @@
 # From a recording to disk
 
-**Reader:** people who change the order in which a recording writes, locks and cleans up. Reviewed 2026-11-16.
+**Reader:** people who change the order in which a recording writes, locks and cleans up. Reviewed 2026-12-29.
 
 > **In short:** a recording goes through eight steps: check the lock, take it, write the data, build the numbers, clean
 > up, free the lock, and let the server finish. The summary is written twice. A recording started by hand skips the last step, so it has no size limit.
@@ -22,6 +22,12 @@ Numbers are those of the figure; proof in [E11](./evidence-cache-and-flow.md#e11
 | 6 | **The script deletes the `.trace`** | Unless `KEEP_TRACE=1`; then applies `KEEP_RUNS` if set (it removes the older runs' other files, never their `.trace`; see [Retention](./retention.md)) |
 | 7 | **The script frees the lock** | When it exits |
 | 8 | **The server finishes** | `recording.finish` adds `layer`, `context`, `tier`, applies the disk limit if no other recording runs, and **rewrites** the `.json` |
+
+## With `tier` quick
+
+The same eight steps with less in them: in step 3 only the sampler writes, since there is no Instruments and no `.trace`; in
+step 4 the script runs `quick_report.py`, which asks macOS for the numbers it kept; step 5 writes the `.json` and no tables; step 6
+has no `.trace` to delete.
 
 ## Consequences worth knowing
 

@@ -1,13 +1,13 @@
 # How it works
 
-**Reader:** people who change the code. Reviewed 2026-11-15.
+**Reader:** people who change the code. Reviewed 2026-12-29.
 
 **In short:** the server is plain Python, speaks two MCP versions at once and runs recordings and other writing tools one at a time on a worker thread and read-only tools on their own, while the transport keeps listening so a recording can be cancelled.
 
 ## Why it is shaped this way
 
-The server has to run on a fresh Mac with nothing but the `python3` macOS ships, so it is standard library only
-([ADR-0003](../adr/0003-python-3-9-floor.md)). It speaks two MCP eras at once ([ADR-0002](../adr/0002-dual-era-mcp.md)).
+The server has to start with one `uvx` command and nothing else to install, so its base has no dependencies
+([ADR-0008](../adr/0008-lift-the-standard-library-only-rule.md)) and needs only Python 3.11 or newer ([ADR-0011](../adr/0011-python-3-11-floor.md)). It speaks two MCP eras at once ([ADR-0002](../adr/0002-dual-era-mcp.md)).
 And a recording takes 30 seconds or more, so recordings run one at a time on a worker thread (read-only tools on reader threads, so they answer meanwhile) while the transport
 keeps reading messages (to cancel, or to answer `tools/list` meanwhile).
 
@@ -26,14 +26,19 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 7 | `metal_trace_mcp` | Entry point: `INSTRUCTIONS`, version, `main()`; configures `protocol` and `worker`; applies the project file at start-up |
 | 6 | `stdio` | Newline-delimited JSON-RPC on stdin and stdout |
 | 6 | `http_transport` | `POST /mcp` on 127.0.0.1 with a bearer token |
+| 6 | `cli` | The commands of a shell (`doctor`, `runs`, `compare`, `gate`, `watch-window`), through the same functions as the tools |
 | 5 | `protocol` | One JSON-RPC request in, one reply out; picks the era, checks `_meta`, decorates results |
 | 4 | `worker` | One tool call at a time, cancel, progress |
 | 3 | `registry` | Tool list and schemas, resources, prompts (`compare-layer`, `diagnose-stutter`, `bisect-regression`: text for the agent; the server runs no command) |
 | 2 | `recording` | Records a run (`perf_record`, `perf_attach`) and writes its `context` |
 | 2 | `frame_capture` | Launches a program, captures two of its frames into a `.gputrace` with Apple's `gpucapture` and stops it (`perf_record action=capture`, macOS 27) |
 | 2 | `bench_import` | `metal-gpu-trace import-bench`: turns a `bench.ps1` result into a summary the readers list and compare (only the jitter is shared; the other numbers keep their own names) |
-| 2 | `preflight` | What a recording needs, checked before any process starts: program, Wine, `xcrun`, disk, screen, lock |
-| 2 | `analysis` | Runs, compare, baselines, checks, gates, diagnose |
+| 2 | `preflight` | What a recording needs, checked before the program starts: program, Wine, `xcrun` (not for `tier` quick), disk, screen, lock |
+| 2 | `init` | `metal-gpu-trace init`: writes the server into the config of the AI apps found |
+| 2 | `background_load` | Loads the processor, memory or disk on purpose while a recording runs |
+| 2 | `analysis`, `analysis_compare`, `analysis_advice` | Runs, compare, baselines, checks, gates, diagnose; the comparison and the advice have a file each |
+| 2 | `budgets` | `metal-gpu-trace gate`: fixed limits in a versioned file |
+| 2 | `run_delete` | `perf_runs_delete`: only the files each run owns, never through a link |
 | 2 | `experiments` | A/B, cold/warm, sweeps |
 | 2 | `workloads` | Test programs, downloads, PresentMon |
 | 2 | `traces` | `.trace` and `.gputrace` files (`trace_query` with `window_ms`, `capture_diff`), GPU families |
@@ -47,15 +52,21 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 0 | `fingerprint` | A short hash of the files a run is declared to use, and the names (never the values) of its variables |
 | 0 | `config` | Settings, read as `config.NAME` at use time |
 | 0 | `logs` | One stderr line per tool call |
-| 0 | `fingerprint` | A short hash of the files a run is declared to use, and the names (never the values) of its variables |
 | 0 | `tables` | Reads and writes the per-frame and Metal memory tables, `.csv.gz` or the plain `.csv` of older recordings |
 | 0 | `tabledb` | The `<run>.tables.sqlite` file: writes the tables a summary reads, reads them back through declarative filters ([ADR-0007](../adr/0007-sqlite-tables-beside-the-compressed-tables.md)) |
 | 0 | `metrics` | Numbers that Mac and Windows summaries share |
-| 0 | `perf_report` | Summarizes a `.trace` (also a script) |
-| 0 | `perf_record_windows` | Windows recording (also a script) |
+| 0 | `perf_report`, `perf_report_frames`, `perf_report_host` | Summarizes a `.trace` (also a script); frame pacing and the facts of the Mac have a file each |
+| 0 | `quick_report` | Summarizes a `tier` quick recording from the numbers macOS 27 keeps, with its `metalperftrace` (also a script) |
+| 0 | `sampler` | The one process that watches a macOS recording once a second: memory, disk reads, window, GPU counters, memory pressure and the graphics files loaded (a script) |
+| 0 | `mac_probes` | What `sampler` asks macOS, through its libraries and without starting `ps` or `ioreg` |
+| 0 | `graphics_stack` | The graphics layers between the program and Metal (`graphics_api`), from the files it loaded |
+| 0 | `disk_io`, `window_state` | A program's disk reads and the state of its window |
+| 0 | `crash_reports` | How the program crashed, from macOS's report or Wine's own words |
+| 0 | `app_metrics`, `app_events` | The numbers and the events a program writes about itself |
+| 0 | `perf_record_windows`, `perf_record_windows_processes`, `perf_record_windows_system`, `perf_record_windows_presentmon` | Windows recording (also a script); its processes, its machine and PresentMon have a file each |
 | 0 | `gputrace_read` | Reads a `.gputrace` (also a script) |
 
-`perf_record.sh` (zsh) drives Instruments and calls `perf_report.py`; `src/metal_gpu_trace/data/` holds the GPU
+`perf_record.sh` (zsh) starts `sampler.py`, then either drives Instruments and calls `perf_report.py` or, with `tier` quick, runs the program alone and calls `quick_report.py`; `src/metal_gpu_trace/data/` holds the GPU
 family facts and the workload list.
 
 ## Two rules that keep it testable
@@ -117,10 +128,11 @@ Think of the runs folder as one drawer per project: everything about a project (
   lock checks; only the locked screen is checked just here (`METAL_TRACE_ALLOW_LOCKED=1` allows it).
 - **What to do next.** `analysis.suggested_actions` turns a summary into `{tool, arguments, reason}` items (shown by
   `perf_diagnose` and `perf_compare`); `recording.cooldown` rests between recordings of `perf_baseline_record`,
-  `perf_ab` and `perf_sweep`; `perf_report.noisy_environment` compares the GPU's total use (`gpu_activity`) with the
+  `perf_experiment` (`ab`, `sweep`); `perf_report.noisy_environment` compares the GPU's total use (`gpu_activity`) with the
   program's own busy share (`gpu_idle`) and flags a gap of 20 points or more, a provisional threshold.
-- **Capture tiers.** `recording.resolve_tier` turns `tier` (`light`, `standard`, `deep`) into memory, counters and
-  keep-trace; a `memory` or `counters` passed on its own wins. The summary keeps the `tier`.
+- **Capture tiers.** `recording.resolve_tier` turns `tier` (`quick`, `light`, `standard`, `deep`) into memory, counters and
+  keep-trace; a `memory` or `counters` passed on its own wins, except in `quick`, which runs without Instruments and
+  refuses them (`recording.check_quick`). The summary keeps the `tier`.
 - **One recording at a time, everywhere.** The lock is not per project: `config.LOCK` (`recording.lock` in the user's
   cache folder, moved by `METAL_TRACE_LOCK`; `PERF_LOCK` for `perf_record.sh` run by hand) is taken by every recording,
   because two programs sharing the GPU spoil both measurements whatever folder they write to.
