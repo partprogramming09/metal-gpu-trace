@@ -1759,6 +1759,10 @@ def test_diagnose_memory_is_a_share_of_the_ram_and_gpu_saturation_wins(tmp_path)
                                      (0.05, 2500.0, 4 << 30, "GPU_BOUND"), (0.05, 2500.0, None, "GPU_BOUND")):
             (tmp_path / "m.json").write_text(json.dumps(summary(idle, rss, ram)))
             assert analysis.tool_perf_diagnose("m")["bottleneck"] == want, (idle, rss, ram, want)
+        # what macOS compressed still counts: 200 MiB resident of a 2500 MiB program
+        (tmp_path / "z.json").write_text(json.dumps(summary(0.18, 200.0, 4 << 30, process_footprint_mib={"max": 2500.0})))
+        assert analysis.tool_perf_diagnose("z")["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"
+        assert analysis.tool_perf_compare("m", "z")["metrics"]["footprint_mib_max"]["b"] == 2500.0
         (tmp_path / "bad.json").write_text(json.dumps(summary(0.18, 2500.0, "lots")))
         assert analysis.tool_perf_diagnose("bad")["bottleneck"] == "MEMORY_PRESSURE_SUSPECTED"  # unreadable RAM: old limit
         limiter = {"name": "Texture Sample Limiter", "mean": 41.2}

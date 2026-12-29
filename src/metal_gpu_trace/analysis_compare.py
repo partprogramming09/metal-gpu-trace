@@ -179,6 +179,7 @@ def compare_summaries(sa, sb, a, b, short_us=25):
         "gpu_start_latency_ms_p50": lambda s: (s["gpu"].get("start_latency_ms") or {}).get("p50"),
         "metal_mib_peak": lambda s: s.get("metal_memory_mib", {}).get("peak"),
         "rss_mib_max": lambda s: s.get("process_rss_mib", {}).get("max"),
+        "footprint_mib_max": lambda s: s.get("process_footprint_mib", {}).get("max"),
     }
     out = {}
     for name, get in numbers.items():

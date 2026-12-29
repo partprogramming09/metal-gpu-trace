@@ -1,6 +1,7 @@
 """The samplers' seconds keep to the clock, whatever each tick's own work costs: disk_io.ticks, sampler.py and perf_record.sh."""
 import mmap
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -51,7 +52,7 @@ def sample(tmp_path, ticks, pids, args=("game",), **probes):
         for now[0] in ticks:
             yield now[0]
     fakes = {"gpu_counters": lambda: [None] * 6, "pressure_level": lambda: None, "windows": lambda *_: None,
-             "resident_bytes": lambda _: 1024, **probes}
+             "resident_bytes": lambda _: 1024, "footprint_bytes": lambda _: 4096, **probes}
     with (mock.patch.object(disk_io, "ticks", each_second), mock.patch.multiple(mac_probes, **fakes),
           mock.patch.object(disk_io, "read_bytes", fakes.get("read_bytes", lambda _: 0)),
           mock.patch.object(sampler.Programs, "matching", lambda _, t: pids(t))):
@@ -79,12 +80,14 @@ def test_the_disk_sampler_stamps_each_reading_with_the_wall_clock(tmp_path):
 def test_each_number_that_cannot_be_read_costs_only_itself(tmp_path):
     """A second whose processes could not be listed has no memory, disk or window row and keeps the GPU's and the memory
     pressure's; one with no program running has 0 KiB and no_window; an attached program that ended has no more memory
-    rows; a counter the driver lacks is empty."""
+    rows; a footprint that one process hides, and a counter the driver lacks, are empty."""
     gpu = {"gpu_counters": lambda: [51, 50, None, 7, 0, 3 * 2**20 + 5], "pressure_level": lambda: 2}
     with mock.patch.object(sampler.time, "time", lambda: 9.0):
         rows = sample(tmp_path, [0, 1, 3], lambda t: {0: [], 1: None, 3: [5, 6]}[t], **gpu)
         ended = sample(tmp_path, [0, 1], None, ("game", "999999999"), resident_bytes=lambda _: None)
-    assert rows["rss"] == ["0,0", "3,2"], rows
+        part = sample(tmp_path, [0], lambda _: [5, 6], footprint_bytes={5: 4096, 6: None}.get)
+    assert rows["rss"] == ["0,0,0", "3,2,8"], rows
+    assert part["rss"] == ["0,2,"], part
     assert rows["agx"] == ["0,51,50,,7,0,3", "1,51,50,,7,0,3", "3,51,50,,7,0,3"], rows
     assert rows["pressure"] == ["9000,2"] * 3 and rows["window"] == ["9000,no_window,"], rows
     assert ended["rss"] == [] and len(ended["agx"]) == 2, ended
@@ -173,11 +176,14 @@ def test_the_probes_say_what_the_commands_say():
             assert mac_probes.command_line(program.pid) == ask("ps", "-ww", "-o", "command=", "-p", str(program.pid))
             listed = int(ask("ps", "-o", "rss=", "-p", str(program.pid)))
             assert abs(mac_probes.resident_bytes(program.pid) // 1024 - listed) <= max(64, listed // 10)
+            told = re.search(r"phys_footprint: (\d+) KB", ask("footprint", "-p", str(program.pid)))
+            assert told and abs(mac_probes.footprint_bytes(program.pid) // 1024 - int(told[1])) <= 64, told
         finally:
             subprocess.run(["pkill", "-P", str(program.pid)])
             program.kill()
     assert mac_probes.pressure_level() == int(ask("sysctl", "-n", "kern.memorystatus_vm_pressure_level"))
     assert mac_probes.command_line(999999) is None and mac_probes.resident_bytes(999999) is None
+    assert mac_probes.footprint_bytes(999999) is None
     if '"SplitSceneCount"=' in ask("ioreg", "-c", "AGXAccelerator", "-r", "-d", "1"):
         counters = mac_probes.gpu_counters()
         assert None not in counters and all(0 <= pct <= 100 for pct in counters[:3]) and counters[5] > 0, counters

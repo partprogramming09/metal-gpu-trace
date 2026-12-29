@@ -16,7 +16,7 @@ if __package__ in (None, ""):  # run by path (perf_record.sh does): make the pac
 from metal_gpu_trace import disk_io, graphics_stack, mac_probes, window_state  # noqa: E402
 
 HEADERS = {
-    "rss": "time_s,rss_kib",
+    "rss": "time_s,rss_kib,footprint_kib",
     "agx": "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib",
     # stamped with the wall clock and not the tick: the summary subtracts started_unix_ms to match them to hitches
     "disk": "time_s,read_bytes,unix_ms",
@@ -155,6 +155,13 @@ def memory_kib(pids, attached):
     return None if attached and not sizes else sum(sizes)
 
 
+def footprint_kib(pids):
+    """Returns the footprint of the program's processes together, or None when one of them could not be read (it ended, or
+    is another user's): a sum without it would pass for a program that shrank."""
+    sizes = [mac_probes.footprint_bytes(pid) for pid in pids]
+    return None if None in sizes else sum(sizes) // 1024
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -206,7 +213,7 @@ def main(argv=None):
         modules.look(t, pids)
         rss = memory_kib(pids, attached)
         if rss is not None:
-            write("rss", f"{t},{rss}")
+            write("rss", f"{t},{rss},{text(footprint_kib(pids))}")
         *counters, in_use = mac_probes.gpu_counters()
         write("agx", ",".join(map(text, (t, *counters, None if in_use is None else in_use // 2**20))))
         total = reads.add(pids)

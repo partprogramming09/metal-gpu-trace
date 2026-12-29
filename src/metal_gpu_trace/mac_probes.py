@@ -10,7 +10,7 @@ import threading
 CTL_KERN, KERN_PROCARGS2 = 1, 49
 ARGS_MAX = 1 << 20  # kern.argmax: no command line is longer
 RUSAGE_INFO_V2 = 2
-RESIDENT_OFFSET, BYTESREAD_OFFSET = 64, 144  # in rusage_info_v2: a 16-byte uuid, then uint64 fields
+RESIDENT_OFFSET, FOOTPRINT_OFFSET, BYTESREAD_OFFSET = 64, 72, 144  # in rusage_info_v2: a 16-byte uuid, then uint64 fields
 PROC_PIDREGIONPATHINFO = 8
 REGION_ADDRESS_OFFSET, REGION_PATH_OFFSET, REGION_BYTES = 80, 248, 1272  # in proc_regionwithpathinfo
 REGIONS_MAX = 100_000  # a game has some thousands
@@ -106,6 +106,12 @@ def _usage(pid, offset):
 
 def resident_bytes(pid):
     return _usage(pid, RESIDENT_OFFSET)
+
+
+def footprint_bytes(pid):
+    """Returns the memory macOS charges to `pid`, the number Activity Monitor shows: unlike the resident one, it keeps what
+    macOS compressed or moved to disk because the Mac ran short."""
+    return _usage(pid, FOOTPRINT_OFFSET)
 
 
 def read_bytes(pid):
