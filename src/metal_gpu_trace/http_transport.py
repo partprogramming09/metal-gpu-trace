@@ -164,7 +164,7 @@ def http_handler(token):
                 reply = protocol.handle(message)
             except Exception as error:  # a malformed request must not stop the server
                 logs.log(f"internal error {type(error).__name__}")
-                reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": "internal error"}}
+                reply = protocol.internal_error(message)
             self.reply(202 if reply is None else 200, reply)
 
         def do_DELETE(self):

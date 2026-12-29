@@ -34,6 +34,7 @@ def serve_stdio():
             continue
         if not line.strip():
             continue
+        message = None
         try:
             message = json.loads(line)
             if isinstance(message, dict) and message.get("method") == "notifications/cancelled":
@@ -51,7 +52,7 @@ def serve_stdio():
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
         except Exception as error:  # a malformed request must not stop the server
             logs.log(f"internal error {type(error).__name__}")
-            reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": "internal error"}}
+            reply = protocol.internal_error(message)
         if reply is not None:
             send(reply)
     worker.stop_worker()
