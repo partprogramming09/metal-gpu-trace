@@ -287,7 +287,7 @@ def layer_kind(summary):
         if f"{dll}=n" in overrides or f"{dll}.dll" in overrides:
             return {"value": None, "confidence": "low", "basis": [f"override:{dll}"]}
     builtin_or_prefix = [d for d in _dict(layer.get("dlls")).values() if isinstance(d, dict)]
-    if any(d.get("prefix") and d.get("prefix") != d.get("builtin") for d in builtin_or_prefix):
+    if any(d.get("prefix") and not d.get("prefix_is_builtin") and d.get("prefix") != d.get("builtin") for d in builtin_or_prefix):
         return {"value": None, "confidence": "low", "basis": ["prefix_dll_differs"]}
     return {"value": None, "confidence": "low", "basis": []}
 

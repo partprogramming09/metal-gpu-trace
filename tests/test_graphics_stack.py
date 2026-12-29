@@ -114,7 +114,8 @@ def test_native_programs(tmp_path):
     for path, chain in (("", ["metal"]), ("/x/libMoltenVK.dylib", ["vulkan", "moltenvk", "metal"]), ("/a/libGLESv2.dylib", ["opengles", "angle", "metal"]),
                         ("/System/Library/Extensions/AppleMetalOpenGLRenderer.bundle/Contents/MacOS/AppleMetalOpenGLRenderer", ["opengl", "metal"])):
         (tmp_path / "n.modules.txt").write_text(f"7\t{path}\n")
-        assert graphics_stack.read(run, "7", {"PERF_WINE_DIR": "native"})["chain"] == chain, path
+        found = graphics_stack.read(run, "7", {"PERF_WINE_DIR": "native"})
+        assert found["chain"] == chain and (found["confidence"] == "medium") == (chain[0] in ("metal", "vulkan")), (path, found)
     (tmp_path / "n.modules.txt").write_text("")
     assert graphics_stack.read(run, "7", {}) is None and graphics_stack.read(tmp_path / "none", "7", {}) is None, "nobody looked: no claim"
 
@@ -165,6 +166,22 @@ def test_the_stack_decides_the_layer_and_whether_two_runs_share_it():
     assert fields == ["graphics_api.driver"], fields
 
 
+def test_an_old_run_of_an_arm64_wine_is_not_judged():
+    """Its fingerprint was one for every layer: the same layer looked different from a new run's, and two layers the same."""
+    def run(builtin, env="", version="1", **more):
+        dlls = {"d3d11": {"builtin": builtin and {"sha256": builtin}, "prefix": None if builtin else {"sha256": "stand-in"}}}
+        return {"layer": {"fingerprint": builtin or "old", "wine": "w", "wine_version": version, "overrides": {}, "dlls": dlls, "program_env": env},
+                "common": {"api": {"runtime": "metal", "translation_layer": builtin or "old"}}, **more}
+    new, other = run("a", "WINEDLLPATH=dxmt"), run("b", "WINEDLLPATH=dxvk")  # nobody could look at what they loaded
+    new["layer"]["dll_path"], other["layer"]["dll_path"] = ["dxmt"], ["dxvk"]
+    assert recording.layer_change(new, other, "a", "b")["same"] is False
+    for old, unknown in ((run(None), True), (run("b", "WINEDLLPATH=dxmt"), True), (run("b"), False), (run(None, version="2"), False)):
+        answer, fields = recording.layer_change(old, new, "a", "b"), analysis_compare.setup_mismatch(old, new)
+        assert (answer["same"], answer.get("unknown_in")) == ((None, ["a"]) if unknown else (False, None)), answer
+        assert ("api.translation_layer" in [f["field"] for f in fields]) != unknown, fields
+    assert recording.layer_change(run(None), run(None), "a", "b")["unknown_in"] == ["a", "b"]
+
+
 def test_an_arm64_wine_and_its_dll_path_have_a_fingerprint_of_their_own(tmp_path):
     """Every layer of an arm64 Wine had one fingerprint: its DLLs were looked for in x86_64-windows, and the stand-in that
     Wine leaves in the prefix was taken for the DLL loaded."""
@@ -174,6 +191,14 @@ def test_an_arm64_wine_and_its_dll_path_have_a_fingerprint_of_their_own(tmp_path
     (system / "d3d11.dll").write_bytes(b"\0" * 64 + b"Wine builtin DLL" + b"\0" * 32)
     plain, dxmt = (recording.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
     assert plain["fingerprint"] != dxmt["fingerprint"] and plain["dlls"]["d3d11"]["builtin"], (plain, dxmt)
+    for layer in ("dxvk", "mtld3d"):
+        folder = wine / "lib" / layer / "aarch64-windows"
+        folder.mkdir(parents=True)
+        (folder / "d3d9.dll").write_bytes(layer.encode())
+    dxvk, mtld3d = (recording.layer_of(wine, tmp_path / "prefix", f"WINEDLLPATH={wine}/lib/{layer}") for layer in ("dxvk", "mtld3d"))
+    assert len({plain["fingerprint"], dxvk["fingerprint"], mtld3d["fingerprint"]}) == 3 and "d3d9" not in plain["dlls"], (dxvk, mtld3d)
+    assert recording.layer_change({"layer": dxvk}, {"layer": mtld3d}, "a", "b")["differs"] == ["d3d9"]
+    assert dxvk["dll_path"] == ["dxvk"] and metrics.layer_kind({"layer": dxvk})["basis"] == [], "a stand-in is no layer"
     (system / "d3d11.dll").write_bytes(b"\0" * 64 + b"a native DLL")  # one the user put there wins over both
     one, two = (recording.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
     assert recording.effective_dlls(one)["d3d11"] == recording.effective_dlls(two)["d3d11"] == one["dlls"]["d3d11"]["prefix"]

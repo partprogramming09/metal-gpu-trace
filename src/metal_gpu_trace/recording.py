@@ -287,7 +287,10 @@ def layer_of(wine, prefix, program_env="", program=None):
         version = None
     caller = os.environ.get("WINEDLLOVERRIDES")
     windows, bits32 = prefix / "drive_c" / "windows", program is not None and is_32bit(program)
-    folders = graphics_stack.dll_folders(wine, bits32, graphics_stack.variable("WINEDLLPATH", program_env, os.environ))
+    dll_path = graphics_stack.variable("WINEDLLPATH", program_env, os.environ) or ""
+    folders = graphics_stack.dll_folders(wine, bits32, dll_path)
+    # Direct3D 8 and 9 count where WINEDLLPATH brings them (DXVK, mtld3d): on every run they would change old fingerprints
+    names = [*LAYER_DLLS, *(name for name in ("d3d8", "d3d9") if any((folder / f"{name}.dll").is_file() for folder in folders[:-1]))]
     # a prefix made for 32 bits only has no syswow64
     system = windows / ("syswow64" if bits32 and (windows / "syswow64").is_dir() else "system32")
     identity = {
@@ -298,12 +301,13 @@ def layer_of(wine, prefix, program_env="", program=None):
         "dlls": {name: {"builtin": next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders)), None),
                         "prefix": workloads.file_id(system / f"{name}.dll"),
                         **({"prefix_is_builtin": True} if graphics_stack.stands_for_builtin(system / f"{name}.dll") else {})}
-                 for name in LAYER_DLLS},
+                 for name in names},
     }
     # a prefix copy identical to Wine's (Wine's first boot makes one) is the same DLL, so it changes nothing
     layer_hash = hashlib.sha256(json.dumps({**identity, "dlls": effective_dlls(identity)},
                                             sort_keys=True).encode()).hexdigest()[:12]
-    return {"fingerprint": layer_hash, **identity, "program_env": env}
+    return {"fingerprint": layer_hash, **identity, "dll_path": [pathlib.Path(folder).name for folder in dll_path.split(":") if folder],
+            "program_env": env}
 
 
 def effective_dlls(layer):
@@ -385,9 +389,19 @@ def context_change(sa, sb, a, b):
     return out
 
 
+def layer_untold(summary):
+    """Whether the `layer` of a recording made before `dll_path` was kept may be another one: no DLL of a Wine built for
+    arm64 was found, and WINEDLLPATH was not read, so its fingerprint is the same for several layers."""
+    layer = summary.get("layer") or {}
+    copies = [found for found in (layer.get("dlls") or {}).values() if found]
+    blind = any(found.get("prefix") for found in copies) and not any(found.get("builtin") for found in copies)
+    return "dll_path" not in layer and (blind or "WINEDLLPATH=" in (layer.get("program_env") or ""))
+
+
 def layer_change(sa, sb, a, b):
     """Returns whether two runs share a translation layer, which DLLs differ and whether the program's variables
-    differ; a run recorded before 0.6.0, or with perf_record.sh by hand, is named in missing_in."""
+    differ; a run recorded before 0.6.0, or with perf_record.sh by hand, is named in missing_in, and one whose layer was not
+    well told (layer_untold) in unknown_in: `same` is then null, unless something else already tells the two apart."""
     la, lb = sa.get("layer"), sb.get("layer")
     missing = [r for r, layer in ((a, la), (b, lb)) if not layer]
     if missing:
@@ -405,8 +419,12 @@ def layer_change(sa, sb, a, b):
         # what was loaded settles it: the DLLs of `layer` are where Wine was expected to look before the program ran
         # (one of them that was loaded is in both `files`, so it is not another copy)
         same = not other_files and all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
+    untold = [r for r, s in ((a, sa), (b, sb)) if layer_untold(s)]
+    if untold and all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits")):
+        return {"same": None, "unknown_in": untold, "a": layer_label(la), "b": layer_label(lb),
+                "note": "not known: those runs are from a version that could not tell the layers of this Wine apart; record again to compare"}
     out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
-           "differs": [d for d in LAYER_DLLS if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
+           "differs": [d for d in (*LAYER_DLLS, "d3d8", "d3d9") if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
            "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
                    "different layers: this compares two layers, not one change"}
     if same and out["differs"]:

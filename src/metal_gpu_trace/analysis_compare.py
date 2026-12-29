@@ -149,10 +149,13 @@ def setup_mismatch(sa, sb):
     kinds = [(metrics.layer_kind(s) or {}).get("value") for s in (sa, sb)]
     if bool(ga) != bool(gb) and all("none" in (s.get("layer") or {}) for s in (sa, sb)):
         kinds = [None, None]  # an older run called every native program `native`, one that draws with MoltenVK too
+    layers = [c["api"].get("translation_layer") for c in (ca, cb)]
+    if (recording.layer_change(sa, sb, "a", "b") if sa.get("layer") and sb.get("layer") else {}).get("unknown_in"):
+        layers = [None, None]
     pairs = (
         ("graphics_api.driver", ga.get("driver"), gb.get("driver")),
         ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),
-        ("api.translation_layer", ca["api"].get("translation_layer"), cb["api"].get("translation_layer")),
+        ("api.translation_layer", *layers),
         ("layer_kind", *kinds),
         ("present_mode", _dominant_present_mode(sa), _dominant_present_mode(sb)),
         *((f"machine.{k}", ma.get(k), mb.get(k)) for k in MACHINE_FIELDS),

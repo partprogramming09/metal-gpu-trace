@@ -18,7 +18,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Fixed
 
 - 🐛 When the server is killed while Wine is still starting, `perf_record` ends its recording at once, in every tier. `wineserver -k` fails when no Wine server runs yet, and that failure ended the process that stops the recording, which went on to its time limit. A recording stopped this way no longer leaves its lock behind either.
-- 🐛 The layer fingerprint of a Wine built for arm64 tells its layers apart. Its DLLs were looked for in the x86-64 folder and `WINEDLLPATH` was not read, so DXMT, vkd3d-proton and no layer at all had the same one, and `perf_compare` called them the same layer. Those recordings get a new fingerprint.
+- 🐛 The layer fingerprint of a Wine built for arm64 tells its layers apart. Its DLLs were looked for in the x86-64 folder and `WINEDLLPATH` was not read, so DXMT, vkd3d-proton and no layer at all had the same one, and `perf_compare` called them the same layer. New recordings get another fingerprint, and beside one made before, `perf_compare` answers `same: null` with the run in `unknown_in`.
 
 ## 0.43.11 — 2026-12-27
 

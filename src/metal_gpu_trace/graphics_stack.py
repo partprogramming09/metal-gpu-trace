@@ -179,9 +179,10 @@ def stack(files, under_wine, sure=True):
     ids = {n if n.endswith(".dll") else files[n].name: found for n in parts if files[n] and (found := file_id(files[n]))}
     return {"runtime": runtime, "translation_layer": layer, "driver": driver,
             "chain": [step for i, step in enumerate(chain) if step and step != next((s for s in chain[i + 1:] if s), None)],
-            # two Direct3D that could both draw: the newest is a guess; a native program may hold MoltenVK and draw with Metal
+            # two Direct3D that could both draw: the newest is a guess; a native program may hold MoltenVK and draw with Metal,
+            # or have it or ANGLE linked inside, as Chrome does, and look like Metal
             "confidence": "low" if "unknown" in chain
-            else "medium" if len(seen) > 1 or not sure or (runtime == "vulkan" and not under_wine) else "high",
+            else "medium" if len(seen) > 1 or not sure or (runtime in ("vulkan", "metal") and not under_wine) else "high",
             **({"also_loaded": [other[0] for other in seen[1:]]} if len(seen) > 1 else {}),
             **({"files": ids} if ids else {}), "source": "loaded-files"}
 
