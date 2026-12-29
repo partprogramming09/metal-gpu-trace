@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Records a Wine or macOS program with Metal System Trace into $PERF_OUT, keeping the newest KEEP_RUNS runs.
 # Usage: [PERF_OUT=dir] [KEEP_TRACE=1] [KEEP_RUNS=N] [PERF_MEMORY=0 skips the Metal memory table] [PERF_TABLES=0 skips the .tables.sqlite] perf_record.sh <label> <seconds> <wine dir|native> <prefix> <working dir> <program> [args...]
-#    PERF_QUICK=1, with native, records without Instruments: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
+#    PERF_QUICK=1, for a program it starts, records without Instruments: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
 #    or: perf_record.sh <label> <seconds> attach - - <pid|name>   (records a running program, left running afterwards)
 set -euo pipefail
 
@@ -50,7 +50,7 @@ mkdir -p $out
 tmp=${TMPDIR:-/tmp}
 quick=
 [[ ${PERF_QUICK:-0} != 1 ]] || quick=1
-[[ -z $quick || $wine == native ]] || { echo "PERF_QUICK records a native program only" >&2; exit 2; }
+[[ -z $quick || $wine != attach ]] || { echo "PERF_QUICK records a program it starts, not a running one" >&2; exit 2; }
 [[ -z $quick || -x /usr/bin/metalperftrace ]] || { echo "PERF_QUICK needs macOS 27 or newer (metalperftrace)" >&2; exit 2; }
 
 # Instruments' temporary files peak at about 0.8 GB per recorded second (48 GB measured for 60 s of Wine D3D12); a
@@ -97,8 +97,11 @@ fi
 echo $$ > $lock/pid
 before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
+cleaned=
 cleanup() {
-  local rc=$?
+  local rc=${1:-$?}
+  [[ -z $cleaned ]] || return 0
+  cleaned=1
   kill ${watchdog:-} ${sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} 2>/dev/null || true
   # stopped while it recorded every process: nothing else ends the recording and the program, each in the background.
   # KILL, as the server does: on INT xctrace would go on for a minute saving a trace that is thrown away
@@ -107,15 +110,19 @@ cleanup() {
     WINEPREFIX=$prefix $wine/bin/wineserver -k 2>/dev/null || true
     [[ -z $leader ]] || kill -KILL -- -$leader 2>/dev/null || true  # a Wine that had not started its server yet
   fi
-  if (( rc )) && [[ -n $quick && -n ${leader:-} ]]; then stop_program; fi
+  if (( rc )) && [[ -n $quick && -n ${leader:-} ]]; then
+    [[ $wine == native ]] || WINEPREFIX=$prefix $wine/bin/wineserver -k 2>/dev/null || true
+    stop_program
+  fi
   rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
   if (( rc )); then rm -rf $out/$name.*(N); fi
 }
 trap cleanup EXIT
-trap 'rm -rf $out/$name.*(N); exit 143' TERM
-trap 'exit 130' INT  # else zsh ends without cleanup
+# zsh skips the EXIT trap when a signal's trap exits from inside a function, as the waits below are
+trap 'cleanup 143; exit 143' TERM
+trap 'cleanup 130; exit 130' INT
 
 [[ $wine == attach ]] || cd $workdir
 exe=${1:t}
@@ -169,16 +176,21 @@ if [[ -n ${PERF_PARENT_PID:-} ]]; then
   (
     while kill -0 $PERF_PARENT_PID 2>/dev/null; do sleep 1; done
     if [[ $wine == native ]]; then stop_program
-    elif [[ $wine != attach ]]; then WINEPREFIX=$prefix $wine/bin/wineserver -k
+    elif [[ $wine != attach ]]; then
+      WINEPREFIX=$prefix $wine/bin/wineserver -k || true  # it fails while Wine starts, and `set -e` would end this watchdog
+      [[ -z $quick ]] || stop_program
     fi
-    pkill -TERM -P $$ -f 'xctrace|perf_report|quick_report'
+    pkill -TERM -P $$ -f 'xctrace|perf_report|quick_report' || true  # a quick run has none of them while its program runs
     kill -TERM $$
   ) &
   watchdog=$!
 fi
 zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): .t0 stamps the wall clock
 # the program's memory, disk reads and window, the GPU driver's counters and the memory pressure, once a second
-"$py" -I $here/sampler.py $out/$name $seconds $exe ${pid:-} &
+# under Wine a quick run also needs the pids of the prefix's programs: a launcher ends, and the game it starts is in no group of ours
+wine_pids=()
+[[ -z $quick || $wine == native ]] || wine_pids=(wine $prefix $lock/wine)
+"$py" -I $here/sampler.py $out/$name $seconds $exe ${pid:-} $wine_pids &
 sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
 extra=()
@@ -278,21 +290,33 @@ end_wine_lines() {
   kill $wine_lines 2>/dev/null || true
   rm -f $pipe
 }
+# whether the program still runs: the one started or, under Wine, another of its prefix
+quick_runs() {
+  local pid rc=1
+  kill -0 $leader 2>/dev/null && rc=0
+  for pid in $(cat $lock/wine 2>/dev/null); do
+    members+=($pid)
+    kill -0 $pid 2>/dev/null && rc=0
+  done
+  return $rc
+}
 # the program alone, as the leader of a process group of its own; macOS keeps its frames, read once it has ended
 record_quick() {
-  local start left signal rc=0
-  start=$EPOCHREALTIME
-  start_program ${PERF_PREFIX:+${=PERF_PREFIX}} "$@"
+  local start left signal rc=0 left_at=$SECONDS last outlived=
+  start=$EPOCHREALTIME last=$start
+  if [[ $wine == native ]]; then start_program ${PERF_PREFIX:+${=PERF_PREFIX}} "$@"; else start_program; fi
   echo $leader > $lock/program.tmp && mv -f $lock/program.tmp $lock/program
-  while kill -0 $leader 2>/dev/null; do
+  # the sampler takes a second or two to see the game that a launcher started before it ended: under Wine that is waited for
+  while { quick_runs && { left_at=$SECONDS last=$EPOCHREALTIME; kill -0 $leader 2>/dev/null || outlived=1 } } || { [[ $wine != native ]] && (( SECONDS - left_at < 4 )) }; do
     left=$(( start + seconds - EPOCHREALTIME ))
     (( left > 0 )) || break
     sleep $(( left < 1 ? left : 1 ))
     members+=($(pgrep -g $leader)) || true  # a child may be the one that draws, and end before the program
   done
   took=$(( EPOCHREALTIME - start ))
-  if kill -0 $leader 2>/dev/null; then
+  if quick_runs; then
     ended="stopped at the time limit"
+    [[ $wine == native ]] || WINEPREFIX=$prefix $wine/bin/wineserver -k || true
     stop_program
   else
     wait $leader || rc=$?
@@ -300,13 +324,25 @@ record_quick() {
     (( rc <= 128 || rc - 127 > $#signals )) || signal=$signals[rc-127]
     ended=${signal:+SIG$signal}
     ended=${ended:-exited (code $rc)}
+    [[ $wine == native ]] || took=$(( last - start ))  # not the wait for a game that never came
+    # nobody is told the exit code of a program that this script did not start
+    [[ -z $outlived ]] || ended="ended by itself, after the program that started it $ended"
+    [[ $wine == native ]] || WINEPREFIX=$prefix $wine/bin/wineserver -k || true
     stop_program  # children that outlived it
   fi
 }
+# the sampler creates its list once it knows what already runs: a program started before that would pass for an old one
+if (( $#wine_pids )); then for _ in {1..50}; do [[ ! -e $lock/wine ]] || break; sleep 0.1; done; fi
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
 if [[ -n $quick ]]; then
-  program=(${=PERF_ENV:-} --)
+  if [[ $wine == native ]]; then
+    program=(${=PERF_ENV:-} --)
+  else
+    overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
+    program=(WINEPREFIX=$prefix WINEDEBUG=-all "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-} -- $launcher $wine/bin/wine "$@")
+  fi
   record_quick "$@"
+  end_wine_lines
 elif [[ $wine == attach ]]; then
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $instruments --attach $pid || true
@@ -341,8 +377,11 @@ else
 fi
 kill $sampler ${finder:-} 2>/dev/null || true
 if [[ -n $quick ]]; then
+  called=(--name $exe "--arguments=${*:2}")
+  [[ $wine == native ]] || called=(--name wine "--arguments=$*")  # as an Instruments run names it
   # what macOS hands over names every program that drew: inside the lock it goes with it, also when this is killed
-  TMPDIR=$lock "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} --name $exe "--arguments=${*:2}" --duration $took "--ended=$ended"
+  TMPDIR=$lock "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} $called --duration $took "--ended=$ended"
+  rm -f $out/$name.wine.log
   if [[ ${KEEP_RUNS:-} == <1-> ]]; then zsh $here/prune_runs.sh $out $KEEP_RUNS; fi
   exit 0
 fi

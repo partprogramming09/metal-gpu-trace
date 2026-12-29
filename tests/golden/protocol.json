@@ -159,7 +159,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. quick: FPS and mean GPU ms only, no Instruments (native, macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). Compare same tier",
+        "description": "(launch) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "quick",
          "light",
@@ -2185,7 +2185,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. quick: FPS and mean GPU ms only, no Instruments (native, macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). Compare same tier",
+        "description": "(launch) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "quick",
          "light",

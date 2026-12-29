@@ -42,8 +42,8 @@ def check_quick(wine, memory, counters, memory_faults, watch, env):
     """Refuses a quick recording that cannot be made, or asked for something only Instruments records."""
     if sys.platform != "darwin" or not pathlib.Path(quick_report.TOOL).exists():
         raise paths.ToolError("tier quick needs macOS 27 or newer, which brings metalperftrace; use tier light")
-    if wine != "native":
-        raise paths.ToolError("tier quick records native macOS programs only: under Wine it has not been verified; use tier light")
+    if wine == "attach":
+        raise paths.ToolError("tier quick records a program it starts, not a running one; use tier light")
     asked = [name for name, on in (("memory", memory), ("counters", counters), ("memory_faults", memory_faults), ("watch", watch),
                                    ("Metal validation", any(re.match("(MTL_SHADER_VALIDATION|MTL_DEBUG_LAYER)=[^0]", pair) for pair in env.split()))) if on]
     if asked:
@@ -758,7 +758,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         left = limit - (time.monotonic() - started)
         if left <= 0 or cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
-            group = launched_group(proc.pid) if wine == "native" else None
+            group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
             leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()

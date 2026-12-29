@@ -1,4 +1,5 @@
 """The samplers' seconds keep to the clock, whatever each tick's own work costs: disk_io.ticks, sampler.py and perf_record.sh."""
+import mmap
 import os
 import secrets
 import subprocess
@@ -8,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from support import PKG, hang_stubs, pids_named, posix_only, slow, stubborn_program  # also puts src/ on sys.path
+from support import PKG, darwin_only, hang_stubs, pids_named, posix_only, slow, stubborn_program  # also puts src/ on sys.path
 
 from metal_gpu_trace import disk_io, mac_probes, sampler
 
@@ -371,3 +372,34 @@ def test_an_attached_program_is_sampled_by_its_pid(tmp_path):
         finally:
             program.kill()
     assert len(rows["rss"]) >= 4 and rows["rss"][:4] == rows["agx"][:4], rows
+
+
+@darwin_only
+def test_a_process_is_known_by_the_folder_whose_files_it_maps(tmp_path):
+    folder = tmp_path.resolve() / "server-1-2"
+    folder.mkdir()
+    (folder / "tmpmap").write_bytes(b"x" * 16384)
+    with open(folder / "tmpmap", "rb") as mapped, mmap.mmap(mapped.fileno(), 0, access=mmap.ACCESS_READ):
+        assert mac_probes.maps_file_under(os.getpid(), str(folder))
+        assert not mac_probes.maps_file_under(os.getpid(), str(folder)[:-1]), "a prefix of the name is another folder"
+    assert not mac_probes.maps_file_under(os.getpid(), str(folder)) and not mac_probes.maps_file_under(2**22, str(folder))
+
+
+def test_wine_programs_are_the_new_ones_of_the_prefix(tmp_path):
+    """Neither what already ran, nor another prefix's program, nor Wine's own services; one that maps the server's files late
+    is asked again, and none is reported twice."""
+    lines = {5: "game.exe", 6: "C:\\windows\\system32\\services.exe", 7: "other.exe", 8: "late.exe"}
+    listed, asked = [[1, 2], [1, 2, 9], [1, 2, 5, 6, 7, 8], [1, 2, 5, 6, 7, 8], [1, 7, 8]], []
+
+    def maps(pid, folder):
+        asked.append(pid)
+        return folder.endswith(f"/server-{at.st_dev:x}-{at.st_ino:x}") and (pid in (5, 6) or pid == 8 and asked.count(8) > 1)
+    at = tmp_path.stat()
+    with (mock.patch.object(mac_probes, "pids", lambda: listed.pop(0)), mock.patch.object(mac_probes, "maps_file_under", maps),
+          mock.patch.object(mac_probes, "command_line", lines.get), mock.patch.object(sampler.os, "getuid", lambda: 501, create=True)):
+        programs = sampler.WinePrograms(tmp_path / "new")
+        assert programs.look() == [] and not asked, "Wine has not created the prefix"
+        listed.insert(0, [1, 2])
+        programs = sampler.WinePrograms(tmp_path)
+        assert [programs.look() for _ in range(3)] == [[5], [8], []] and programs.found == [5, 8]
+    assert not {1, 2} & set(asked) and asked.count(5) == 1, asked

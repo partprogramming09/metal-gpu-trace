@@ -269,8 +269,6 @@ def tool_perf_sweep(name, variable, values, rounds=1, skip_s=0, cooldown_s=0, me
     if not 1 <= rounds <= 5:
         raise paths.ToolError("rounds is 1 to 5")
     values = sweep_values(variable, values)
-    if record.get("tier") == "quick" and variable == "api" and set(values) != {"metal"}:
-        raise paths.ToolError("tier quick records native programs only, and an api other than metal runs under Wine: use tier light")
     column = app_column(metric)
     if column:
         record.setdefault("tier", "light")

@@ -11,6 +11,9 @@ CTL_KERN, KERN_PROCARGS2 = 1, 49
 ARGS_MAX = 1 << 20  # kern.argmax: no command line is longer
 RUSAGE_INFO_V2 = 2
 RESIDENT_OFFSET, BYTESREAD_OFFSET = 64, 144  # in rusage_info_v2: a 16-byte uuid, then uint64 fields
+PROC_PIDREGIONPATHINFO = 8
+REGION_ADDRESS_OFFSET, REGION_PATH_OFFSET, REGION_BYTES = 80, 248, 1272  # in proc_regionwithpathinfo
+REGIONS_MAX = 100_000  # a game has some thousands
 UTF8 = 0x08000100
 SINT64, FLOAT64 = 4, 6  # CFNumberType
 ALL_WINDOWS, ON_SCREEN = 0, 1  # CGWindowListOption
@@ -108,6 +111,24 @@ def resident_bytes(pid):
 def read_bytes(pid):
     """Returns the bytes `pid` has read from disk since it started."""
     return _usage(pid, BYTESREAD_OFFSET)
+
+
+def maps_file_under(pid, folder):
+    """Whether `pid` has a file of `folder` (a real path) in its memory. False for a process that ended or of another user."""
+    lib = _library("/usr/lib/libproc.dylib")
+    if lib is None:
+        return False
+    raw, address, inside = ctypes.create_string_buffer(REGION_BYTES), 0, folder.encode() + b"/"
+    for _ in range(REGIONS_MAX):
+        if lib.proc_pidinfo(ctypes.c_int(pid), PROC_PIDREGIONPATHINFO, ctypes.c_uint64(address), raw, REGION_BYTES) <= 0:
+            return False
+        if raw.raw[REGION_PATH_OFFSET:].startswith(inside):
+            return True
+        start, size = struct.unpack_from("=QQ", raw.raw, REGION_ADDRESS_OFFSET)
+        if start + size <= address:
+            return False
+        address = start + size
+    return False
 
 
 def pressure_level():

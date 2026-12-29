@@ -2,6 +2,8 @@
 its own metalperftrace once the program has ended. No Instruments: nothing records beside the program but sampler.py.
 perf_record.sh runs it as `python -I quick_report.py <runs folder>/<run> --pids 1,2 --name <program>`."""
 import argparse
+import csv
+import datetime
 import json
 import pathlib
 import subprocess
@@ -12,7 +14,7 @@ import time
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from metal_gpu_trace import metrics, paths, perf_report, perf_report_host  # noqa: E402
+from metal_gpu_trace import crash_reports, metrics, paths, perf_report, perf_report_host  # noqa: E402
 
 TOOL = "/usr/bin/metalperftrace"
 SOURCE = "metalperftrace"
@@ -83,6 +85,28 @@ def gpu_block(stats):
             **{key: None for key in metrics.PACING_KEYS if key != "fps_estimate"}}
 
 
+def device_pct(agx, stats, launched):
+    """Returns the mean GPU use while the layer drew, from the sampler's file: a program that takes long to start (Wine)
+    would otherwise hide what another one used. None without the file, the layer's dates or a sample between them."""
+    try:
+        first, last = (datetime.datetime.fromisoformat(stats[key]).timestamp() - launched / 1000 for key in ("Start Date", "End Date"))
+        with open(agx, encoding="utf-8") as lines:
+            used = [float(row["device_pct"]) for row in csv.DictReader(lines) if row["device_pct"] and first <= float(row["time_s"]) <= last]
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    return sum(used) / len(used) if used else None
+
+
+def why_no_frame(run, name):
+    """What is known of a program under Wine that left no frame, for the error."""
+    if name != "wine":
+        return ""
+    said = "; under Wine the layer must draw with Metal, as DXMT does: Wine's own Direct3D draws with OpenGL"
+    log = run.with_name(f"{run.name}.wine.log")
+    caught = crash_reports.wine_unhandled(log.read_text(errors="replace").splitlines()) if log.is_file() else None
+    return said + (f"; Wine caught an unhandled {caught['reports'][0]['exception']}" if caught else "")
+
+
 def summarize(run, pids, name, arguments="", duration_s=0.0, ended=None, sleep=time.sleep):
     """Writes the summary of the recording whose sampler files are `run`.*.csv and returns it. Raises RuntimeError when
     macOS kept no frame of `pids`."""
@@ -96,7 +120,7 @@ def summarize(run, pids, name, arguments="", duration_s=0.0, ended=None, sleep=t
     if not found:
         raise RuntimeError("macOS kept no frame of the program: it drew none with Metal, ended within a second, or stopped "
                            "drawing because its window was hidden or the screen locked"
-                           f" (how it ended: {ended or 'unknown'})")
+                           f" (how it ended: {ended or 'unknown'}){why_no_frame(run, name)}")
     pid, stats = found
     device = {"platform": "macOS", **perf_report_host.this_mac()}
     summary = {"schema_version": metrics.SCHEMA_VERSION, "label": run.name,
@@ -109,11 +133,15 @@ def summarize(run, pids, name, arguments="", duration_s=0.0, ended=None, sleep=t
     # the program's share of the time, as gpu_idle gives it to an Instruments run
     timed = gpu["frame_gpu_ms"]
     idle = {"idle_share": max(0.0, 1 - timed["mean"] * timed["count"] / 1000 / gpu["measured_s"])} if timed["count"] and gpu["measured_s"] else None
-    noisy = perf_report_host.noisy_environment(summary.get("gpu_activity"), idle)
+    used = device_pct(run.with_name(f"{run.name}.agx.csv"), stats, launched)
+    noisy = perf_report_host.noisy_environment(summary.get("gpu_activity") if used is None else {"device_pct": {"mean": used}}, idle)
     if noisy:
         summary["noisy_environment"] = noisy["flag"]
         if noisy["flag"]:
             summary["noisy_basis"] = {k: v for k, v in noisy.items() if k != "flag"}
+    log = run.with_name(f"{run.name}.wine.log")
+    if log.is_file() and (caught := crash_reports.wine_unhandled(log.read_text(errors="replace").splitlines())):
+        summary["wine_crash"] = caught
     summary["common"] = metrics.common_block(summary)
     paths.write_file(run.with_name(f"{run.name}.json"), json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     return summary

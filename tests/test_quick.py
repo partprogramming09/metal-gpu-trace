@@ -4,6 +4,8 @@ import json
 import os
 import pathlib
 import subprocess
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -78,6 +80,20 @@ def test_a_program_with_no_frame_is_an_error_after_one_more_try(tmp_path):
     assert not (tmp_path / "none_20261228-210000.json").exists()
 
 
+def test_a_wine_run_without_frames_says_why(tmp_path):
+    """The layer that draws with OpenGL is named, and so is the exception Wine wrote."""
+    (tmp_path / "w.t0").write_text("1798510258494\n")
+    (tmp_path / "w.wine.log").write_text("wine: Unhandled page fault on read access to 0000000000000000 at address 0000000140001000 (thread 0024), starting debugger...\n")
+    with mock.patch.object(quick_report, "collect", lambda since: []):
+        for name, words in (("wine", ("OpenGL", "page fault")), ("game", ())):
+            try:
+                quick_report.summarize(tmp_path / "w", [7], name, sleep=lambda s: None)
+            except RuntimeError as error:
+                assert all(word in str(error) for word in words) and ("Wine" in str(error)) is bool(words), error
+            else:
+                raise AssertionError(name)
+
+
 def refusal(call):
     try:
         call()
@@ -93,7 +109,8 @@ def test_quick_refuses_what_only_instruments_records(tmp_path):
         assert "macOS 27" in refusal(lambda: recording.check_quick(**asked))
         here.touch()
         recording.check_quick(**asked)
-        for change, word in (({"wine": "/w"}, "Wine"), ({"memory": True}, "memory"), ({"counters": True}, "counters"),
+        recording.check_quick(**{**asked, "wine": "/w"})
+        for change, word in (({"wine": "attach"}, "not a running one"), ({"memory": True}, "memory"), ({"counters": True}, "counters"),
                              ({"memory_faults": True}, "memory_faults"), ({"watch": True}, "watch"),
                              ({"env": "A=1 MTL_DEBUG_LAYER=1"}, "Metal validation")):
             assert word in refusal(lambda change=change: recording.check_quick(**{**asked, **change})), change
@@ -145,8 +162,6 @@ def test_an_experiment_quick_cannot_answer_is_refused_before_recording():
                      lambda: experiments.tool_perf_baseline_record("x", skip_s=5, tier="quick"),
                      lambda: experiments.tool_perf_cold_warm("x", tier="quick")):
             assert "tier light or more" in refusal(call)
-        mixed_api = refusal(lambda: experiments.tool_perf_sweep("x", "api", ["metal", "d3d12"], tier="quick"))
-        assert "native programs only" in mixed_api, mixed_api
 
 
 def test_another_program_on_the_gpu_is_flagged(tmp_path):
@@ -156,15 +171,32 @@ def test_another_program_on_the_gpu_is_flagged(tmp_path):
         (tmp_path / "fast_20261228-210000.agx.csv").write_text(header + f"0,{used},1,1,0,0,9\n")
         summary = quick_run(tmp_path)
         assert summary["noisy_environment"] is flag and ("noisy_basis" in summary) is flag, (used, summary)
+    # a slow start does not hide the other program: only the seconds the layer drew count
+    (tmp_path / "fast_20261228-210000.agx.csv").write_text(header + "".join(f"{t},{5 if t < 20 else 80},1,1,0,0,9\n" for t in range(24)))
+    dated = session(7)
+    dated["Layers"][0]["Total Session Stats"] |= {"Start Date": "2026-12-29T02:11:18.000Z", "End Date": "2026-12-29T02:11:23.000Z"}
+    summary = quick_run(tmp_path, sessions=[[dated]])
+    assert summary["noisy_environment"] is True and summary["gpu_activity"]["device_pct"]["mean"] < 20, summary
     untimed = quick_run(tmp_path, sessions=[[no_gpu_times(session(7))]])
     assert "noisy_environment" not in untimed, untimed  # frames without a GPU time say nothing about who used it
 
 
-def script(tmp_path, program, seconds="2", **env):
+def fake_wine(tmp_path, wine):
+    """Writes a Wine whose `wine` is the given shell lines and whose wineserver writes that it was asked to stop."""
+    folder = tmp_path / "wine"
+    (folder / "bin").mkdir(parents=True)
+    for name, lines in (("wine", wine), ("wineserver", f'echo "$WINEPREFIX $*" >> {tmp_path}/server.log')):
+        (folder / "bin" / name).write_text(f"#!/bin/sh\n{lines}\n")
+        (folder / "bin" / name).chmod(0o755)
+    (tmp_path / "prefix").mkdir()
+    return folder
+
+
+def script(tmp_path, program, seconds="2", wine=("native", "-"), **env):
     """Runs a quick recording of `program` that draws nothing and returns it with the files it left."""
     out = tmp_path / "runs"
     env = dict(os.environ, **{"PERF_QUICK": "1", "PERF_OUT": str(out), "PERF_LOCK": str(tmp_path / "lock"), "PERF_MIN_FREE_GB": "0", **env})
-    done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "q", seconds, "native", "-", str(tmp_path), str(program)], env=env,
+    done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "q", seconds, *map(str, wine), str(tmp_path), str(program)], env=env,
                           capture_output=True, text=True, timeout=60)
     return done, [*out.iterdir(), *(p for p in [tmp_path / "lock"] if p.exists())]
 
@@ -204,3 +236,34 @@ def test_the_script_says_how_a_quick_program_ended(tmp_path):
         program.chmod(0o755)
         done, files = script(tmp_path, program)
         assert said in done.stderr.splitlines()[-1] and files == [], done
+
+
+@slow
+@darwin_only
+def test_the_script_runs_a_quick_wine_program_and_stops_its_prefix(tmp_path):
+    """Wine gets the prefix and the program, a leader that ends is waited for no longer than a launcher needs, and the
+    prefix's server is told to stop."""
+    needs_metalperftrace()
+    wine = fake_wine(tmp_path, f'echo "$WINEPREFIX $*" > {tmp_path}/ran; echo "wine: Unhandled page fault" >&2; exit 3')
+    done, files = script(tmp_path, tmp_path / "game.exe", "20", (wine, tmp_path / "prefix"))
+    assert (tmp_path / "ran").read_text().split() == [str(tmp_path / "prefix"), str(tmp_path / "game.exe")]
+    assert (tmp_path / "server.log").read_text().split()[:2] == [str(tmp_path / "prefix"), "-k"]
+    assert "exited (code 3)" in done.stderr.splitlines()[-1] and "OpenGL" in done.stderr and files == [], done
+
+
+@slow
+@darwin_only
+def test_a_wine_recording_ends_with_its_server(tmp_path):
+    """Also when the server dies before Wine's own server runs, and `wineserver -k` therefore fails."""
+    needs_metalperftrace()
+    program = stubborn_program(tmp_path / f"wquick-{os.getpid()}")
+    wine = fake_wine(tmp_path, f"exec {program}")
+    (wine / "bin" / "wineserver").write_text("#!/bin/sh\nexit 1\n")
+    server = subprocess.Popen(["sleep", "3"])
+    threading.Thread(target=server.wait, daemon=True).start()  # reaped: a zombie would look alive
+    started = time.monotonic()
+    try:
+        (done, files), left = script(tmp_path, tmp_path / "game.exe", "40", (wine, tmp_path / "prefix"), PERF_PARENT_PID=str(server.pid)), pids_named(program.name)
+    finally:
+        subprocess.run(["pkill", "-KILL", "-x", program.name], capture_output=True)
+    assert time.monotonic() - started < 20 and done.returncode == 143 and left == [] and files == [], (done, left, files)

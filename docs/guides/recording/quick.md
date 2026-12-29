@@ -1,6 +1,6 @@
 # A quick recording, without Instruments
 
-**Reader:** people who want the frame rate of a native Mac program at the lowest cost. Measured 2026-12-28.
+**Reader:** people who want the frame rate of a Mac or Wine program at the lowest cost. Measured 2026-12-28.
 
 macOS 27 keeps the frame rate and GPU time of every program that draws with Metal, whether anyone asks or not. `perf_record`
 with `tier=quick` starts the program, lets it run, stops it and then reads those numbers with `metalperftrace`, a tool that comes
@@ -15,8 +15,8 @@ with macOS. Nothing records beside the program but the once-a-second sampler, an
 
 ## What it needs
 
-macOS 27 or newer and a native program (`wine=native`) whose window stays visible. It refuses a program under Wine, where the recording
-script cannot yet tell which process draws (see [Wine](#wine)). It also refuses `memory`, `counters`, `memory_faults`, `watch` and Metal validation, which need Instruments.
+macOS 27 or newer and a program that draws with Metal, whose window stays visible. A program under Wine has its own
+conditions (see [Wine](#wine)). It refuses `memory`, `counters`, `memory_faults`, `watch` and Metal validation, which need Instruments.
 
 ## What the numbers mean
 
@@ -47,12 +47,25 @@ the screen unlocked, and how much each way slows the program down.
 
 ## Wine
 
-`tier=quick` does not record Wine programs yet. macOS does keep their numbers when the layer draws with Metal: checked by hand with
-Wine 12.0-rc1, DXMT and the screen locked, 64-bit and 32-bit programs, and one that another program started. What is missing:
+The layer must draw with Metal. DXMT does; Wine's own Direct3D draws with OpenGL, macOS keeps nothing of it, and the recording ends
+with an error that says so. Layers over MoltenVK are not checked.
 
-- Wine gives a program started by another one a process group of its own, and the script looks only at the first group.
-- Wine's start-up took over 10 s of a recording here, and those seconds have no frames.
-- A layer that draws with OpenGL (Wine's own Direct3D 11) leaves nothing to read. Layers over MoltenVK are not checked.
+- **Record 30 s or more.** Wine's start-up is part of the recording: it took over 10 s here. Those seconds have no frames and do not
+  lower the FPS, because `gpu.measured_s` starts at the first frame.
+- **A launcher is followed.** The recording goes on while any program that started in the prefix runs, and reads the one with the
+  most frames. Programs of another prefix are never read, even if they draw at the same time. A program that was already running in
+  the prefix is not read either.
+- After a launcher, `process.termination-reason` says that the game ended by itself, not its exit code: only the launcher's is known.
+- When it ends, every program of the prefix is stopped (`wineserver -k`), as in the other tiers.
+
+The same run read both ways (Wine 12.0-rc1, DXMT, M1 Pro, screen locked), at two loads:
+
+| Measured by | Frames | FPS | GPU busy ms per frame |
+|---|---|---|---|
+| `metalperftrace` | 728 / 706 | 103.4 / 100.2 | 3.49 / 4.58 |
+| Instruments | 729 / 707 | 101.3 / 102.3 | 3.47 / 4.56 (interval less `gpu_idle`) |
+
+A 32-bit program and one started by a launcher were recorded too. Not checked yet: a real game, and the screen unlocked.
 
 ## How it works
 

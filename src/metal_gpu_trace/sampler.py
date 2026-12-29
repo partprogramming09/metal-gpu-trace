@@ -1,6 +1,8 @@
 """The once-a-second sampler of a macOS recording, one process for all of it: the program's memory, disk reads and window,
 the GPU driver's counters and the system's memory pressure. perf_record.sh runs it as
-`python -I sampler.py <runs folder>/<run> <seconds> <exe> [pid]`."""
+`python -I sampler.py <runs folder>/<run> <seconds> <exe> [pid | wine <prefix> <file>]`; with `wine` it also writes to
+`file` the pid of each program that starts in that prefix."""
+import os
 import pathlib
 import re
 import subprocess
@@ -63,6 +65,47 @@ class Programs:
         return [pid for pid in self.hidden if pid in known]
 
 
+class WinePrograms:
+    """Finds the programs that start in one Wine prefix, whoever starts them. Wine gives each a process group of its own and
+    launchd as its parent, and writes its command line over its environment; what tells one prefix from another is the
+    folder of its wineserver, which holds files that every process of the prefix maps."""
+
+    TRIES = 5  # a process maps them a moment after it starts
+    SERVICES = "c:\\windows\\"  # Wine's own processes, which outlive the program
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+        self.left = dict.fromkeys(mac_probes.pids() or [], 0)  # pid: tries left; what already ran is not the program
+        self.found = []
+
+    def folder(self):
+        """Returns the folder of the prefix's wineserver (server_dir in Wine's own sources) by its real path, as mapped files
+        are listed; None while Wine has not created the prefix."""
+        try:
+            at = os.stat(self.prefix)
+        except OSError:
+            return None
+        return f"{os.path.realpath('/tmp')}/.wine-{os.getuid()}/server-{at.st_dev:x}-{at.st_ino:x}"
+
+    def look(self):
+        """Returns the programs found since the last call."""
+        new = []
+        listed, folder = mac_probes.pids(), self.folder()
+        if listed is None or folder is None:
+            return new
+        self.left = {pid: self.left.get(pid, self.TRIES) for pid in listed}
+        for pid, left in self.left.items():
+            if not left:
+                continue
+            self.left[pid] = left - 1
+            if mac_probes.maps_file_under(pid, folder):
+                self.left[pid] = 0
+                if not (mac_probes.command_line(pid) or "").lower().startswith(self.SERVICES):
+                    new.append(pid)
+        self.found += new
+        return new
+
+
 def resident_kib(pid):
     """Returns the resident memory of `pid` in KiB, None when it ended."""
     size = mac_probes.resident_bytes(pid)
@@ -103,10 +146,13 @@ def window_row(pids):
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     if len(args) < 3:
-        print("usage: sampler <runs folder>/<run> <seconds> <exe> [pid]", file=sys.stderr)
+        print("usage: sampler <runs folder>/<run> <seconds> <exe> [pid | wine <prefix> <file>]", file=sys.stderr)
         return 2
     run, seconds, exe = args[0], int(args[1]), args[2]
     attached = [int(args[3])] if len(args) > 3 and args[3].isdigit() else None
+    wine = WinePrograms(args[4]) if args[3:4] == ["wine"] else None
+    if wine is not None:
+        open(args[5], "a").close()  # perf_record.sh waits for it to start the program
     files = {kind: open(f"{run}.{kind}.csv", "w", encoding="utf-8") for kind in HEADERS}
 
     def write(kind, row):
@@ -122,6 +168,11 @@ def main(argv=None):
             write("window", row)
     for t in disk_io.ticks(seconds + 5):
         pids = attached or programs.matching(t)
+        if wine is not None:
+            if new := wine.look():
+                with open(args[5], "a", encoding="utf-8") as list_file:
+                    list_file.write("".join(f"{pid}\n" for pid in new))
+            pids = None if pids is None else sorted({*pids, *(pid for pid in wine.found if pid in wine.left)})
         rss = memory_kib(pids, attached)
         if rss is not None:
             write("rss", f"{t},{rss}")
