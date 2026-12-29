@@ -41,7 +41,7 @@ perf_record label=mygame program=~/Games/mygame.exe wine=~/wine seconds=30
 | 1 | Server | Checks the request: tier, levers, environment pairs, that the program exists, then the label. Nothing has started | `recording.py::tool_perf_record`, `recording.py::record` |
 | 2 | **Preflight** | Is there a Wine, is `xcrun` installed, is there room on the disk, is the screen unlocked, is another recording running? For 30 s it asks for `2 + (30 × 8 + 9) / 10 = 26` GB free ([E3](./evidence.md)). On a failure the call ends with a sentence that says what to do; no process was started | `preflight.py` |
 | 3 | Server | Starts `perf_record.sh` in its own process group and tells the client the worst case: "recording: up to 630 s including read-back" (15 s per recorded second plus 180). Then looks every second at the clock and the client's cancel flag | `recording.py::run_recording` |
-| 4 | Script | Takes the lock, starts Instruments on the program and two small samplers, waits 30 s, runs the report, deletes the raw `.trace` ([data guide's Figure 2](../data-and-lifecycle/recording-to-disk.md#from-a-recording-to-disk)) | `perf_record.sh` |
+| 4 | Script | Takes the lock, starts Instruments on the program and one small sampler, waits 30 s, runs the report, deletes the raw `.trace` ([data guide's Figure 2](../data-and-lifecycle/recording-to-disk.md#from-a-recording-to-disk)) | `perf_record.sh` |
 | 5 | Server | Reads the summary the report wrote, adds what only it knows (translation layer, where the code came from, tier) and answers with it | `recording.py::run_recording` |
 
 The reply is the same summary every other tool reads. A cancel, or running past 630 s, kills everything and leaves no file.

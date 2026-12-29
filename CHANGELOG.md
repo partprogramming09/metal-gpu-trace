@@ -3,6 +3,13 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Changed
+
+- ⚡ Watching the program while macOS records it takes a tenth of the processor time: 21 ms a second instead of 210 (M1 Pro, 20 s). One process (`sampler.py`) asks the system directly for the memory, disk reads, window, GPU counters and memory pressure, where `ps`, `ioreg`, `sysctl` and `osascript` were started every second. The files and the summary's keys are the same. Instruments' own cost does not change. [Guide](docs/guides/data-and-lifecycle/files-on-disk.md#the-tables-and-the-samplers).
+- ⚡ `screenshots_check` with `process` finds the program's window without starting `osascript` for each picture.
+
 ## 0.43.11 — 2026-12-27
 
 (Nothing left running when a capture's server is killed, and 32-bit layers told from 64-bit ones. Proof: [docs/evidence/v0.43.11.md](docs/evidence/v0.43.11.md).)

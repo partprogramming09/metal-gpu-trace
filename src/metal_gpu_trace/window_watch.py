@@ -1,7 +1,6 @@
 """Watching the window of a running program (macOS): a picture of it every fraction of a second, judged as it is taken,
 so a drawing fault is named while it is on screen, and so is a program that stops drawing. The pictures of a finding
 are kept, and a few of the whole watch for the faults no rule here can see."""
-import json
 import math
 import os
 import pathlib
@@ -11,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from metal_gpu_trace import config, disk_io, paths, perf_report_host, preflight, recording, screenshots, window_state
+from metal_gpu_trace import config, disk_io, mac_probes, paths, perf_report_host, preflight, recording, screenshots, window_state
 
 EVERY_S = 0.5
 MIN_EVERY_S, MAX_EVERY_S = 0.25, 10  # taking, shrinking and reading one picture costs about 0.2 s
@@ -29,20 +28,6 @@ STOPPED_S = 5  # and stopped when it then gives none for this long
 SAMPLES = 4  # pictures kept of every watch, faults or not
 SAMPLE_SIDE = 1280
 LOST = 3  # tries in a row without a picture before the window counts as gone
-# lists the windows on screen of the given pids: the ordinary ones, or those at a higher level when there is none, as
-# window_state.JXA does; needs no permission
-JXA = """
-ObjC.import('CoreGraphics');
-function run(argv) {
-  const pids = argv.map(Number);
-  const read = opt => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(opt, 0))) || [];
-  const all = read($.kCGWindowListOptionOnScreenOnly);
-  const owned = w => pids.includes(w.kCGWindowOwnerPID);
-  const plain = all.some(w => owned(w) && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 64 && w.kCGWindowBounds.Height >= 64);
-  return JSON.stringify(all.filter(w => owned(w) && (plain ? w.kCGWindowLayer === 0 : w.kCGWindowLayer >= 0))
-    .map(w => [w.kCGWindowNumber, w.kCGWindowBounds.Width, w.kCGWindowBounds.Height, w.kCGWindowOwnerPID]));
-}
-"""
 NO_PICTURE = ("the window could not be pictured: allow Screen Recording for the app that runs this (System Settings, "
               "Privacy & Security), then start it again")
 NOT_JUDGED = ("deformed, missing or misplaced objects and wrong colours are not detected: look at the pictures in samples, "
@@ -197,13 +182,8 @@ def state_of(pids):
 
 def window_of(pids):
     """Returns [window id, width, height, pid] of the largest window on screen of `pids` (in points), or None."""
-    try:
-        raw = subprocess.run(["osascript", "-l", "JavaScript", "-e", JXA, *map(str, pids)], capture_output=True,
-                             text=True, timeout=10).stdout
-        found = [w for w in json.loads(raw) if min(w[1], w[2]) >= window_state.MIN_SIDE]
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
-    return max(found, key=lambda w: w[1] * w[2], default=None)
+    found = [w for w in window_state.own_windows(mac_probes.windows() or [], pids) if min(w[5:7]) >= window_state.MIN_SIDE]
+    return max(([w[0], w[5], w[6], w[1]] for w in found), key=lambda w: w[1] * w[2], default=None)
 
 
 def shoot(window, target):

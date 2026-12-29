@@ -1,51 +1,26 @@
-"""Per-process disk read sampler: reads cumulative disk-read bytes via libproc on macOS or GetProcessIoCounters on
-Windows, computes MiB/s interval rates, and runs as `python -I -m metal_gpu_trace.disk_io <out_csv> <seconds> <exe> [pid]`."""
+"""A program's disk reads: cumulative bytes per process (libproc on macOS, GetProcessIoCounters on Windows), their total over
+its processes and MiB/s between readings; also the clock of the samplers and how a program's processes are found."""
 import csv
-import ctypes
-import pathlib
 import re
-import signal
-import struct
 import subprocess
 import sys
 import time
 
-if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from metal_gpu_trace import mac_probes
 
-RUSAGE_INFO_V2 = 2
-RI_DISKIO_BYTESREAD_OFFSET = 144  # 16-byte uuid + 16 uint64 fields before ri_diskio_bytesread in rusage_info_v2
-_RUSAGE_BUF_SIZE = 512
 MIN_INTERVAL_S = 0.5
 MAX_FILLED_S = 60  # a longer gap is the clock being set, not missed readings
 # the recorder's own processes in `ps -axo pid=,command=` lines: their arguments hold the program's name too. A helper's
 # name counts only as the command itself, bare or from a bin folder (Blackhawk.exe holds "awk", a folder may be called
 # "ps games"), or where a shell runs the recorder. A client whose command names the tool and the program is not the
 # program either. perf_record.sh has the same text for awk
-HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](disk_io|window_state|perf_report)"
-_LIBPROC = None
-
-
-def _mac_read_bytes(pid):
-    """Returns cumulative disk-read bytes for `pid` on macOS via libproc.proc_pid_rusage, or None on error."""
-    global _LIBPROC
-    if pid <= 0:
-        return None
-    try:
-        if _LIBPROC is None:
-            _LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib")
-        buf = ctypes.create_string_buffer(_RUSAGE_BUF_SIZE)
-        if _LIBPROC.proc_pid_rusage(ctypes.c_int(pid), ctypes.c_int(RUSAGE_INFO_V2), buf) != 0:
-            return None
-        return struct.unpack_from("=Q", buf.raw, RI_DISKIO_BYTESREAD_OFFSET)[0]
-    except OSError:
-        return None
+HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report)"
 
 
 def read_bytes(pid):
     """Returns cumulative bytes `pid` has read from disk, or None when unavailable or unsupported."""
     if sys.platform == "darwin":
-        return _mac_read_bytes(pid)
+        return mac_probes.read_bytes(pid)
     if sys.platform == "win32":
         from metal_gpu_trace import perf_record_windows_processes
         return perf_record_windows_processes.get_process_read_bytes(pid)
@@ -163,36 +138,3 @@ def ticks(last_s, stopped=lambda: False, clock=time.monotonic, sleep=time.sleep)
             return
         sleep(max(0.0, start + t + 1 - clock()))
         t = max(int(clock() - start), t + 1)
-
-
-def main(argv=None):
-    """Samples cumulative disk-read bytes once per second for `seconds + 5` seconds into `out_csv`, each
-    row with the wall clock of its reading: the summary matches it to hitches from started_unix_ms."""
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) < 3:
-        print("usage: disk_io <out_csv> <seconds> <exe> [pid]", file=sys.stderr)
-        return 2
-    out_csv, seconds, exe = args[0], int(args[1]), args[2]
-    fixed_pid = int(args[3]) if len(args) >= 4 and args[3].isdigit() else None
-    stop, reads = False, ReadTotal()
-
-    def _on_term(_signum, _frame):
-        nonlocal stop
-        stop = True
-
-    signal.signal(signal.SIGTERM, _on_term)
-    signal.signal(signal.SIGINT, _on_term)
-    with open(out_csv, "w", encoding="utf-8") as handle:
-        handle.write("time_s,read_bytes,unix_ms\n")
-        handle.flush()
-        for t in ticks(seconds + 5, lambda: stop):
-            total = reads.add([fixed_pid] if fixed_pid is not None else matching_pids(exe))
-            if total is None:  # no row: the next interval spans this second too, instead of a made-up 0
-                continue
-            handle.write(f"{t},{total},{int(time.time() * 1000)}\n")
-            handle.flush()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

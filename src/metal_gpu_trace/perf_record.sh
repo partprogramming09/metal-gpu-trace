@@ -21,7 +21,7 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 # disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
-helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](disk_io|window_state|perf_report)'
+helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report)'
 # ps can fail for a moment on a busy Mac: up to three tries, for the answers a recording cannot start without
 steady_ps() {
   local try
@@ -93,7 +93,7 @@ before=(${tmp%/}/instruments*.ktrace(N))
 # Frees the lock and the temporary .ktrace files that xctrace left in $TMPDIR during this run.
 cleanup() {
   local rc=$?
-  kill ${watchdog:-} ${sampler:-} ${disk_sampler:-} ${window_sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} 2>/dev/null || true
   # stopped while it recorded every process: nothing else ends the recording and the program, each in the background.
   # KILL, as the server does: on INT xctrace would go on for a minute saving a trace that is thrown away
   if (( rc )) && [[ -n ${recorder:-} ]] && (( $#program )); then
@@ -111,7 +111,6 @@ trap 'rm -rf $out/$name.*(N); exit 143' TERM
 trap 'exit 130' INT  # else zsh ends without cleanup
 
 [[ $wine == attach ]] || cd $workdir
-# the resident memory of the program's Wine process, once a second, while Instruments records
 exe=${1:t}
 # xctrace launches the program as the leader of a process group of its own (so does its DTServiceHub): the finder
 # looks for it by name among this script's descendants only and keeps its group in the lock, where the stops below and
@@ -168,49 +167,10 @@ if [[ -n ${PERF_PARENT_PID:-} ]]; then
   ) &
   watchdog=$!
 fi
-# one line of the AGX driver's counters (whole GPU): device, renderer and tiler utilization, split scenes, recoveries, MiB in use
-zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): the samplers and .t0 stamp the wall clock
-agx_sample() {
-  local raw line key values=()
-  raw=$(ioreg -c AGXAccelerator -r -d 1 2>/dev/null) || true
-  line=${${(f)raw}[(r)*PerformanceStatistics*]}
-  for key in 'Device Utilization %' 'Renderer Utilization %' 'Tiler Utilization %' SplitSceneCount recoveryCount 'In use system memory'; do
-    if [[ $line =~ "\"$key\"=([0-9]+)" ]]; then values+=($match[1]); else values+=(""); fi
-  done
-  [[ -n $values[6] ]] && values[6]=$((values[6] / 1048576))
-  print -r -- ${(j:,:)values}
-}
-(
-  echo "time_s,rss_kib" > $out/$name.rss.csv
-  echo "time_s,device_pct,renderer_pct,tiler_pct,split_scenes,recovery_count,in_use_mib" > $out/$name.agx.csv
-  # the system's memory pressure level: 1 normal, 2 warning, 4 critical. Stamped with the wall clock, not the tick (each
-  # tick takes longer than its sleep): the summary subtracts started_unix_ms to match it to hitches
-  echo "unix_ms,level" > $out/$name.pressure.csv
-  # each tick is the whole second it starts in, as disk_io.ticks counts: a slow tick (ps, ioreg) skips a second instead
-  # of pushing every later sample off the clock
-  start=$EPOCHREALTIME t=0
-  while (( t <= seconds + 5 )); do
-    # a ps that fails (`|| rss=`) leaves this second without a row; under `set -e` it would end the sampler
-    if [[ $wine == attach ]]; then
-      rss=$(ps -o rss= -p $pid | awk '{print $1 + 0}') || rss=
-    else
-      rss=$(ps -axo rss=,command= | awk -v helpers="$helpers" -v exe="$exe" 'index($0, exe) && $0 !~ helpers {sum += $1} END {print sum + 0}') || rss=
-    fi
-    [[ -z $rss ]] || echo "$t,$rss" >> $out/$name.rss.csv
-    echo "$t,$(agx_sample)" >> $out/$name.agx.csv
-    echo "$(( int(EPOCHREALTIME * 1000) )),$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)" >> $out/$name.pressure.csv
-    (( t >= seconds + 5 )) && break
-    wait_s=$(( start + t + 1 - EPOCHREALTIME ))
-    (( wait_s > 0 )) && sleep $wait_s
-    next=$(( int(EPOCHREALTIME - start) ))
-    t=$(( next > t ? next : t + 1 ))
-  done
-) &
+zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): .t0 stamps the wall clock
+# the program's memory, disk reads and window, the GPU driver's counters and the memory pressure, once a second
+"$py" -I $here/sampler.py $out/$name $seconds $exe ${pid:-} &
 sampler=$!
-"$py" -I $here/disk_io.py $out/$name.disk.csv $seconds $exe ${pid:-} &
-disk_sampler=$!
-"$py" -I $here/window_state.py $out/$name.window.csv $seconds $exe ${pid:-} &
-window_sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
 extra=()
 for pair in ${=PERF_ENV:-}; do extra+=(--env $pair); done
@@ -338,7 +298,7 @@ else
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
   end_wine_lines
 fi
-kill $sampler ${disk_sampler:-} ${window_sampler:-} ${finder:-} 2>/dev/null || true
+kill $sampler ${finder:-} 2>/dev/null || true
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
 
 report=(--label $name --out $out)
