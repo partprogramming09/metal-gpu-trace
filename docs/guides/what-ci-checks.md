@@ -29,6 +29,7 @@ The `gitleaks` job installs the gitleaks CLI at a fixed version and checks its S
 
 | Needs | Why CI cannot | Where it is recorded |
 |---|---|---|
+| A Mac with macOS 27 | a quick recording reads what macOS keeps of a program that really draws | [A quick recording](./recording/quick.md) |
 | A Mac with Xcode and a free GPU | Instruments records through the GPU of a Mac, and a locked or busy Mac changes the numbers | [Recording](./recording/index.md) |
 | Wine or CrossOver and a Windows program | the prefix, the layer and the program are the user's | [Recording](./recording/index.md) |
 | A Windows PC, PresentMon and administrator rights | no hosted runner gives them | `windows/` scripts and their notes |
@@ -45,9 +46,10 @@ Ten minutes, on a Mac with Xcode, the screen unlocked and nothing else using the
 | 2 | `uvx ruff@0.14.0 check src tests tools` | `All checks passed!` |
 | 3 | `metal-gpu-trace doctor` | `ok` on `xctrace`, both disks, `screen`, `gpu` and `lock`, and the last line `ok: a recording can start` (a `busy` on `gpu` means close the other program first) |
 | 4 | ask the agent: "fetch the drawstress workload and record it for 15 seconds, natively" | a summary with `gpu.frames` of 100 or more and a `fps_estimate` |
-| 5 | record it again, then `metal-gpu-trace compare FIRST SECOND` (the two run names from `metal-gpu-trace runs`) | a `metrics` block and `context.same: true`; two equal runs are `same` |
-| 6 | `metal-gpu-trace gate FIRST --budgets FILE` with a file whose limits you know the run meets | exit code 0, then a limit it misses gives exit code 1 |
-| 7 | `perf_record` with `fingerprint_paths` naming the program | `context.fingerprint` with the program's name, a 16-digit hash and its size, and `context.env_keys` with names only |
+| 5 | the same recording with `tier=quick` (macOS 27) | `gpu.source` is `metalperftrace`, and `graphics_api.chain` is `metal` |
+| 6 | record the one of step 4 again, then `metal-gpu-trace compare FIRST SECOND` (the two run names from `metal-gpu-trace runs`) | a `metrics` block and `context.same: true`; two equal runs are `same` |
+| 7 | `metal-gpu-trace gate FIRST --budgets FILE` with a file whose limits you know the run meets | exit code 0, then a limit it misses gives exit code 1 |
+| 8 | `perf_record` with `fingerprint_paths` naming the program | `context.fingerprint` with the program's name, a 16-digit hash and its size, and `context.env_keys` with names only |
 
 ## Measuring a pull request on your Mac
 

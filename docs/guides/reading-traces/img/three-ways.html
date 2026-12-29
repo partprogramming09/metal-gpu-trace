@@ -61,7 +61,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 800 796" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="three-ways-title three-ways-desc">
         <title id="three-ways-title">Three ways to read a recording, and where each one stops</title>
-        <desc id="three-ways-desc">Three rows of three boxes, each a flow from left to right: reading a .trace with xctrace, reading a .gputrace without Xcode, and exporting a run's frames table to a Chrome trace file, with an accent box in each row marking where that way stops.</desc>
+        <desc id="three-ways-desc">Three rows of three boxes, each a flow from left to right: reading a .trace with xctrace or the tables file when the .trace is gone, reading a .gputrace without Xcode, and exporting a run's frames table to a Chrome trace file, with an accent box in each row marking where that way stops.</desc>
         <defs>
           <marker id="tw-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
         </defs>
@@ -80,7 +80,7 @@
 
         <!-- lane labels -->
         <g font-family="Geist Mono, monospace" font-size="14" fill="#4f5d75">
-          <text x="28" y="34">.trace · read with xctrace</text>
+          <text x="28" y="34">.trace, or the tables file a run leaves · only the .trace needs xctrace</text>
           <text x="28" y="264">.gputrace · no Xcode needed</text>
           <text x="28" y="494">frames table · no .trace needed</text>
         </g>
@@ -90,8 +90,8 @@
           <rect x="28" y="44" width="232" height="188" rx="6"/>
           <rect x="284" y="44" width="232" height="188" rx="6" stroke="#bf4520" stroke-width="1.5"/>
           <rect x="540" y="44" width="232" height="188" rx="6"/>
-          <rect x="28" y="274" width="232" height="188" rx="6" stroke="#bf4520" stroke-width="1.5"/>
-          <rect x="284" y="274" width="232" height="188" rx="6"/>
+          <rect x="28" y="274" width="232" height="188" rx="6"/>
+          <rect x="284" y="274" width="232" height="188" rx="6" stroke="#bf4520" stroke-width="1.5"/>
           <rect x="540" y="274" width="232" height="188" rx="6"/>
           <rect x="28" y="504" width="232" height="188" rx="6" stroke="#bf4520" stroke-width="1.5"/>
           <rect x="284" y="504" width="232" height="188" rx="6"/>
@@ -107,21 +107,20 @@
         <g font-family="Geist Mono, monospace" font-size="14" fill="#4f5d75">
           <text x="44" y="96">a run name, or a path</text>
           <text x="44" y="116">in METAL_TRACE_READ</text>
-          <text x="300" y="96">one xctrace export,</text>
-          <text x="300" y="116">to a temp XML</text>
+          <text x="300" y="96">one xctrace export;</text>
+          <text x="300" y="116">no .trace: the tables</text>
           <text x="556" y="96">pid keeps one process</text>
           <text x="556" y="116">a page of 500 rows</text>
         </g>
         <g font-family="Geist Mono, monospace" font-size="14" fill="#bf4520">
-          <text x="300" y="144">no .trace folder:</text>
-          <text x="300" y="164">FileNotFoundError</text>
-          <text x="300" y="184">xctrace fails:</text>
-          <text x="300" y="204">RuntimeError</text>
+          <text x="300" y="136" fill="#4f5d75">file (.tables.sqlite)</text>
+          <text x="300" y="162">neither: ToolError</text>
+          <text x="300" y="182">xctrace fails: error</text>
         </g>
         <g font-family="Geist Mono, monospace" font-size="14" fill="#5a6580">
-          <text x="44" y="222">traces.py:98-101</text>
-          <text x="300" y="222">perf_report.py:49-66</text>
-          <text x="556" y="222">traces.py:92-114</text>
+          <text x="44" y="222">traces.py::source_of</text>
+          <text x="300" y="222">perf_report.py::export</text>
+          <text x="556" y="222">tool_trace_query</text>
         </g>
 
         <!-- row 2: .gputrace -->
@@ -144,9 +143,9 @@
           <text x="300" y="414">nothing is guessed</text>
         </g>
         <g font-family="Geist Mono, monospace" font-size="14" fill="#5a6580">
-          <text x="44" y="452">paths.py:17-22</text>
-          <text x="300" y="452">gputrace_read.py:48-60</text>
-          <text x="556" y="452">gputrace_read.py:72-141</text>
+          <text x="44" y="452">paths.py::allowed</text>
+          <text x="300" y="452">gputrace_read::records</text>
+          <text x="556" y="452">gputrace_read::diff</text>
         </g>
 
         <!-- row 3: frames table -->
@@ -168,15 +167,15 @@
           <text x="44" y="624">record it again</text>
         </g>
         <g font-family="Geist Mono, monospace" font-size="14" fill="#5a6580">
-          <text x="44" y="682">traces.py:14-17</text>
-          <text x="300" y="682">traces.py:18-27</text>
-          <text x="556" y="682">traces.py:28-30</text>
+          <text x="44" y="682">tool_perf_export_trace</text>
+          <text x="300" y="682">tool_perf_export_trace</text>
+          <text x="556" y="682">tool_perf_export_trace</text>
         </g>
 
         <!-- footer -->
         <line x1="28" y1="724" x2="772" y2="724" stroke="#2d3142" stroke-opacity="0.2" stroke-width="1"/>
         <g font-family="Geist Mono, monospace" font-size="14" fill="#4f5d75">
-          <text x="28" y="748">every failure comes back as error text: worker.py:165-168</text>
+          <text x="28" y="748">every failure comes back as error text: worker.py::call</text>
           <text x="28" y="772">accent box: where that way stops</text>
         </g>
       </svg>

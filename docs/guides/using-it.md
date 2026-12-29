@@ -5,7 +5,7 @@ description: You installed metal-gpu-trace. What now? Five typical jobs, step by
 
 # Using it: "I installed it, now what?"
 
-**Reader:** people who installed the server and want to measure something, with no need to read code. Reviewed 2026-11-23.
+**Reader:** people who installed the server and want to measure something, with no need to read code. Reviewed 2026-12-29.
 
 **In short:** you do not run commands yourself. You tell your AI agent what you want, in plain words, and it calls the server. Each job below has the sentence to say and how to read the answer. Words in *italics* are explained in the [glossary](https://github.com/partprogramming09/metal-gpu-trace#words-used-here).
 
@@ -16,7 +16,7 @@ Not installed yet? Follow "Start in 4 steps" in the [README](https://github.com/
 - Keep the program's window **visible** while it records: a hidden window stops drawing and the numbers are wrong.
 - Keep the Mac **unlocked** and keep other heavy work (a game, a render, a video call) off it.
 - One recording at a time. The server refuses a second one.
-- Free disk: a recording needs about 0.8 GB per second while it runs (26 GB for 30 s). The space comes back when it ends.
+- Free disk: a recording needs about 0.8 GB per second while it runs (26 GB for 30 s). The space comes back when it ends. A quick recording (below) needs 1 GB.
 
 ## 1. Measure a game under Wine
 
@@ -36,6 +36,18 @@ Read the answer like this:
 
 One recording says little by itself. Jobs 2 and 3 are how you make it mean something.
 
+### Only the FPS, fast and without Xcode
+
+Say: **"Give me a quick recording of my game: only the FPS."**
+
+On macOS 27 the agent uses `tier=quick`, which reads what macOS keeps of every program that draws with Metal. Nothing heavy runs beside the game, and 40 seconds of a real game took 48 in all. It gives FPS and the mean GPU time, and **not** the 1 % low, the stutters or the memory: for those, ask for a normal recording. Compare a quick recording only with other quick ones; the server refuses to mix them. What it needs and how exact it is: [A quick recording](./recording/quick.md).
+
+### What stands between the game and the Mac
+
+Say: **"Which graphics layers does my game go through?"**
+
+A Windows game speaks Direct3D and a Mac speaks Metal, so one or more *translation layers* stand between them. The answer is a chain such as `d3d11 > dxmt > metal`, read from the files the game really loaded, with how sure it is (`high`, `medium` or `low`). It helps when you change the layer and want to know that the game took the new one. [All the layers it can name](./recording/macos-journey.md#which-layers-a-program-draws-through).
+
 ## 2. Compare before and after a change
 
 Say: **"I changed my graphics setting (or my code). Record it with and without the change, three times each, and tell me which is better."**
@@ -47,7 +59,7 @@ Rules that keep the answer honest:
 - Use the same program, the same scene and the same length for both sides.
 - At least two recordings per side; three is better. Repeat a run before calling a difference real.
 - On a laptop, ask for a pause between recordings ("wait 60 seconds between runs") so the Mac cools down.
-- Name the files that must not change ("fingerprint the game's .exe and the translation layer's DLLs"): the summary keeps a short hash of each, `perf_ab` stops before the next recording if one changes in the middle (a rebuild would make A and B differ by more than your setting), and a later comparison says which file changed. Only the file's base name, its hash and its size are kept; the folder never is.
+- Name the files that must not change ("fingerprint the game's .exe and the translation layer's DLLs"): the summary keeps a short hash of each, `perf_experiment` stops before the next recording if one changes in the middle (a rebuild would make A and B differ by more than your setting), and a later comparison says which file changed. Only the file's base name, its hash and its size are kept; the folder never is.
 - A comparison also lists the names (never the values) of the environment variables each run used, and warns when the two runs were recorded more than 24 hours apart.
 
 To just see how two recordings differ, with no verdict: **"Compare these two recordings."** That lists what moved and warns when the comparison may mean nothing (for example, one run stopped drawing).
@@ -109,9 +121,10 @@ Most failures are a refusal **before** anything starts, and the message says wha
 
 | The message says | What to do |
 |---|---|
-| `xctrace` is missing | Install Xcode from the App Store, open it once, then point the Mac at it: `sudo xcode-select --switch /Applications/Xcode.app` (`sudo` runs a command as administrator and asks for your Mac password). The Command Line Tools alone are not enough. |
+| `xctrace` is missing | Install Xcode from the App Store, open it once, then point the Mac at it: `sudo xcode-select --switch /Applications/Xcode.app` (`sudo` runs a command as administrator and asks for your Mac password). The Command Line Tools alone are not enough. On macOS 27, a quick recording works without it. |
 | The screen is locked | Unlock the Mac and keep it unlocked. |
-| Not enough free disk | Free the space the message names. |
+| Not enough free disk | Free the space the message names, or ask for a quick recording, which needs 1 GB. |
+| `tier quick needs macOS 27` or `runs without Instruments` | Ask for a `light` recording: a quick one cannot give what you asked for. |
 | Another recording is running | Wait. If none is running, the message names a folder that marks a recording in progress; delete that folder only if you are sure none is running. |
 | No Wine at `bin/wine`, or not an executable file | Check the path you gave. |
 

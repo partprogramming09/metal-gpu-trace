@@ -6,11 +6,11 @@
 
 **In short:** the worker is the one employee who does the work, with up to four helpers who only read. Requests wait in a line of at most 64; the employee takes the ones that record or write one at a time, checks each, runs it and hands back the answer, and the helpers (`READERS`, from `READS`) take the tools marked `readOnlyHint`, so a read answers while a recording runs. A client's "stop" is a flag the running tool looks at. With one recording thread, two recordings never run together; one lock (`WAKE`) guards both lines, `CALLS` and `CANCELLED`.
 
-`worker.py` state is five module-level objects (`:30-33`):
+`worker.py` state is these module-level objects:
 
 | Name | What it holds |
 |---|---|
-| `QUEUE`, with `WAKE` (a `Condition`) | Waiting calls: `(message, reply, event)` tuples |
+| `QUEUE` and `READS`, with `WAKE` (a `Condition`) | Waiting calls, those that record or write and those that only read: `(message, reply, event)` tuples |
 | `WORKER` | A list, empty until the first call, then the one thread (**speculation:** a list so the module can test and set it without `global`) |
 | `CALLS` | Request id to cancel flag, for calls in flight |
 | `CANCELLED` | Ids the client cancelled whose reply is not out yet |
@@ -55,4 +55,4 @@ The recording notices the flag through `recording.cancelled()`, a thread-local (
 
 ## Progress
 
-Only a request with a `progressToken` has progress. `worker.call` sets `recording.RUN.progress` to a function sending `notifications/progress` (`worker.py::_take`), unless the id is already cancelled; `recording.progress` calls it every `config.PROGRESS_TICKS` (5) seconds while recording. It goes out through `_send`, which `metal_trace_mcp.py:50` set to `stdio.send`: right for stdio, wrong for HTTP, which is why the HTTP handler removes `progressToken` before queueing (`http_transport.py::do_POST`; [limit 11](./limits.md)).
+Only a request with a `progressToken` has progress. `worker.call` sets `recording.RUN.progress` to a function sending `notifications/progress` (`worker.py::_take`), unless the id is already cancelled; `recording.progress` calls it every `config.PROGRESS_TICKS` (5) seconds while recording. It goes out through `_send`, which `metal_trace_mcp.py` set to `stdio.send`: right for stdio, wrong for HTTP, which is why the HTTP handler removes `progressToken` before queueing (`http_transport.py::do_POST`; [limit 11](./limits.md)).

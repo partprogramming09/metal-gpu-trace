@@ -100,27 +100,31 @@
 
           <!-- row 2: .json -->
           <text x="32" y="204" font-weight="600">&lt;run&gt;.json</text>
-          <text x="264" y="194" fill="#4f5d75">perf_report.py</text>
-          <text x="264" y="214" fill="#4f5d75">+ recording.py</text>
+          <text x="264" y="184" fill="#4f5d75">perf_report.py or</text>
+          <text x="264" y="204" fill="#4f5d75">quick_report.py,</text>
+          <text x="264" y="224" fill="#4f5d75">+ recording.py</text>
           <text x="444" y="204">kept</text>
           <text x="624" y="204" font-weight="600">goes with run</text>
           <text x="804" y="204">never</text>
 
           <!-- row 3: tables -->
-          <text x="32" y="270" font-weight="600">.frames.csv.gz</text>
-          <text x="32" y="290" font-weight="600">.metal_memory.csv.gz</text>
+          <text x="32" y="260" font-weight="600">.frames.csv.gz</text>
+          <text x="32" y="280" font-weight="600">.metal_memory.csv.gz</text>
+          <text x="32" y="300" font-weight="600">.tables.sqlite</text>
           <text x="264" y="270" fill="#4f5d75">perf_report.py</text>
-          <text x="264" y="290" fill="#4f5d75">(:745, :831)</text>
+          <text x="264" y="290" fill="#4f5d75">(not tier quick)</text>
           <text x="444" y="280">kept</text>
           <text x="624" y="280">goes with run</text>
-          <text x="804" y="270">3rd; the current</text>
-          <text x="804" y="290">run: never</text>
+          <text x="804" y="260">.sqlite 3rd, the</text>
+          <text x="804" y="280">others 4th; the</text>
+          <text x="804" y="300">current: never</text>
 
           <!-- row 4: samplers -->
-          <text x="32" y="346" font-weight="600">.rss.csv</text>
-          <text x="32" y="366" font-weight="600">.agx.csv</text>
-          <text x="264" y="346" fill="#4f5d75">perf_record.sh</text>
-          <text x="264" y="366" fill="#4f5d75">(samplers)</text>
+          <text x="32" y="336" font-weight="600">.rss.csv .agx.csv</text>
+          <text x="32" y="356" font-weight="600">.disk.csv .window.csv</text>
+          <text x="32" y="376" font-weight="600">.pressure.csv</text>
+          <text x="264" y="346" fill="#4f5d75">sampler.py, once</text>
+          <text x="264" y="366" fill="#4f5d75">a second</text>
           <text x="444" y="356">kept</text>
           <text x="624" y="356">goes with run</text>
           <text x="804" y="356">never</text>
@@ -176,8 +180,8 @@
         <rect x="24" y="724" width="28" height="16" fill="rgba(191,69,32,0.08)"/>
         <text x="64" y="740" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">removable here</text>
         <rect x="300" y="724" width="28" height="16" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.5"/>
-        <text x="340" y="740" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">only KEEP_RUNS removes a .json</text>
-        <text x="24" y="776" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">quota order: 1st .trace, 2nd .chrome-trace, 3rd tables</text>
+        <text x="340" y="740" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">only KEEP_RUNS (or perf_runs_delete) removes a .json</text>
+        <text x="24" y="776" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">quota order: 1st .trace, 2nd .chrome-trace, 3rd .tables.sqlite, 4th tables</text>
         <text x="24" y="808" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">the current run keeps its tables and .chrome-trace</text>
       </svg>
     </div>

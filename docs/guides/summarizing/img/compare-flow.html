@@ -21,7 +21,7 @@ svg{width:700px;max-width:100%;height:auto;display:block}
 <h1>How runs are compared and judged</h1>
 <svg viewBox="0 0 800 488" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="cf-title cf-desc">
 <title id="cf-title">How analysis.py compares and judges runs</title>
-<desc id="cf-desc">Eight boxes in two rows: the summaries are read, perf_compare and perf_baseline (a range from equal runs) feed perf_check, which gives each metric the verdict regressed, improved or same; perf_ab and perf_gate are other ways to decide, the gate with a pass or fail, and the warnings are reported without ever changing a verdict.</desc>
+<desc id="cf-desc">Eight boxes in two rows: the summaries are read, perf_compare and perf_baseline (a range from equal runs) feed perf_check, which gives each metric the verdict regressed, improved or same; perf_experiment with action=ab and perf_check with action=budgets are other ways to decide, the budgets with a pass or fail, and the warnings are reported without ever changing a verdict.</desc>
 <defs>
 <marker id="cf-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="cf-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -62,13 +62,17 @@ svg{width:700px;max-width:100%;height:auto;display:block}
 <text x="112" y="343">Verdict:</text>
 <text x="112" y="361">regressed /</text>
 <text x="112" y="379">improved / same</text>
-<text x="304" y="361">perf_ab</text>
-<text x="496" y="352">perf_gate</text>
+<text x="304" y="352">perf_experiment</text>
+<text x="496" y="343">perf_check</text>
 <text x="688" y="343">Warnings that</text>
 <text x="688" y="361">never change</text>
 <text x="688" y="379">a verdict</text>
 </g>
-<text x="496" y="370" text-anchor="middle" font-family="'Geist Mono', ui-monospace, monospace" font-size="14" fill="#4f5d75">pass / fail</text>
+<g text-anchor="middle" font-family="'Geist Mono', ui-monospace, monospace" font-size="14" fill="#4f5d75">
+<text x="304" y="370">action=ab</text>
+<text x="496" y="361">action=budgets</text>
+<text x="496" y="379">pass / fail</text>
+</g>
 
 <!-- legend -->
 <line x1="32" y1="440" x2="768" y2="440" stroke="#2d3142" stroke-opacity="0.2"/>

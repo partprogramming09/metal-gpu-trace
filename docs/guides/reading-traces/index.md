@@ -65,7 +65,7 @@ each. The [proof of 0.26.0](../../evidence/v0.26.0.md#capture_diff-compares-two-
 
 ## The three ways to read, and where they live
 
-![Three rows of three boxes, each row a flow from left to right. Row one, a .trace read by trace_tables, trace_count and trace_query: find the trace, export one table with xctrace, filter and return rows or time windows. Row two, a .gputrace read by capture_summary, capture_diff and capture_records: resolve the bundle inside the readable folders, split its capture file into records, count, compare or list them. Row three, perf_export_trace: find the per-frame table of a run, make one slice per frame, write the Chrome trace file. The text in red marks where each step stops.](./img/three-ways.png)
+![Three rows of three boxes, each row a flow from left to right. Row one, a .trace read by trace_tables, trace_count and trace_query: find the trace, export one table with xctrace (or read the tables file when the .trace is gone), filter and return rows or time windows. Row two, a .gputrace read by capture_summary, capture_diff and capture_records: resolve the bundle inside the readable folders, split its capture file into records, count, compare or list them. Row three, perf_export_trace: find the per-frame table of a run, make one slice per frame, write the Chrome trace file. The text in red marks where each step stops.](./img/three-ways.png)
 *Figure 1. The three ways to read a recording. HTML source: `docs/guides/reading-traces/img/three-ways.html`.*
 
 | You have | Ask with | Needs `xctrace` | Needs the `.trace` kept |

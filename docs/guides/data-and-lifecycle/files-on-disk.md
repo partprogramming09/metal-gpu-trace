@@ -1,6 +1,6 @@
 # Files on disk
 
-**Reader:** people who need to know what a recording leaves on disk and where. Reviewed 2026-11-16.
+**Reader:** people who need to know what a recording leaves on disk and where. Reviewed 2026-12-29.
 
 > **In short:** a run is a handful of files sharing one name start, in one folder. This page says where that folder
 > is, what each file holds, who writes it and who reads it, then the two table formats and the once-a-second sampler.
@@ -12,11 +12,11 @@ Back to the [index](./index.md). Example: for the run `v070-d3d12_20261018-02115
 | What | Where | Set by |
 |---|---|---|
 | Runs folder, MCP server | `./perf-runs` of the server's working directory | `METAL_TRACE_OUT` (`config.py::reload`); a project file overrides it (`project.py::apply`) |
-| Runs folder, `perf_record.sh` by hand | `PERF_OUT`, else `<clone>/logs/perf` if it exists, else `./perf-runs` | `perf_record.sh:28-29` |
+| Runs folder, `perf_record.sh` by hand | `PERF_OUT`, else `<clone>/logs/perf` if it exists, else `./perf-runs` | `perf_record.sh:47-48` |
 | Other readable folders | `METAL_TRACE_READ`, separated by `:` | `config.py::reload` |
 | Cache of test programs | `~/Library/Caches/metal-gpu-trace` (Windows: `%LOCALAPPDATA%\metal-gpu-trace`) | `config.py::CACHE` |
-| Recording lock | `<cache>/recording.lock/` | `METAL_TRACE_LOCK` or `PERF_LOCK` (`config.py::LOCK`, `perf_record.sh:42`) |
-| Instruments `.ktrace` temporaries | `$TMPDIR/instruments*.ktrace`, removed when the script ends | `perf_record.sh:63-69` |
+| Recording lock | `<cache>/recording.lock/` | `METAL_TRACE_LOCK` or `PERF_LOCK` (`config.py::LOCK`, `perf_record.sh:69`) |
+| Instruments `.ktrace` temporaries | `$TMPDIR/instruments*.ktrace`, removed when the script ends | `perf_record.sh::cleanup` |
 
 The two defaults for the runs folder differ: a server recording and a hand recording from a clone land in different places (confirmed; known limit 10).
 
@@ -24,20 +24,23 @@ The two defaults for the runs folder differ: a server recording and a hand recor
 
 | File | Holds | Written by | Size (E1, E2) | Read by |
 |---|---|---|---|---|
-| `<run>.json` | The summary ([keys](./json-keys.md)) | `perf_report.py::summarize`, rewritten by `recording.py::finish` | 4.9 KiB | Every analysis tool (`analysis.py`), `perf_runs` |
+| `<run>.json` | The summary ([keys](./json-keys.md)) | `perf_report.py::summarize` or, with `tier` quick, `quick_report.py::summarize`; rewritten by `recording.py::finish` | 4.9 KiB | Every analysis tool (`analysis.py`), `perf_runs` |
 | `<run>.frames.csv.gz` | One row per presented GPU frame; plain `.csv` before 0.27.0 | `perf_report.py::summarize` (macOS), `perf_record_windows.py::record_windows` (Windows) | 56 KiB plain, 20 s | `analysis.read_frames` (`analysis.py::read_frames`), Chrome trace export (`traces.py::tool_perf_export_trace`) |
 | `<run>.metal_memory.csv.gz` | Metal memory over time | `perf_report.py::summarize` | 418 KiB plain | `analysis.py::read_memory` |
 | `<run>.rss.csv` | Resident memory, once a second | sampler `sampler.py`, started by `perf_record.sh`; `perf_record_windows.py::record_windows` (Windows) | 367 bytes | `perf_report.py::summarize` folds it into `process_rss_mib` |
 | `<run>.agx.csv` | The GPU driver's counters for the whole GPU, once a second | sampler `sampler.py` | 575 bytes | `perf_report.py::summarize` folds it into `gpu_activity` |
 | `<run>.pressure.csv` | The whole Mac's memory pressure level, once a second (from 0.42.0) | sampler `sampler.py` | not measured here | `perf_report.py::summarize` folds it into `system_memory_pressure` and each hitch's `system_pressure` |
 | `<run>.window.csv` | The program's window state, once a second (from 0.42.0) | sampler `sampler.py` | not measured here | `perf_report.py::summarize` folds it into `window_visibility` and each hitch's `window` |
-| `<run>.trace/` | The Instruments bundle (a folder) | `xctrace`, `perf_record.sh:140-151` | 259 MiB | `trace_query`, `trace_tables`, Instruments |
+| `<run>.trace/` | The Instruments bundle (a folder) | `xctrace`, `perf_record.sh:348-379` | 259 MiB | `trace_query`, `trace_tables`, Instruments |
+| `<run>.tables.sqlite` | The tables the summary read ([the tables file](../reading-traces/tables-file.md)) | `perf_report.py::summarize` | not measured here | `trace_query` when there is no `.trace` |
 | `<run>.chrome-trace` | Frames as a Chrome trace, only when the export tool is called | `traces.py::tool_perf_export_trace` | not measured here | a browser's trace viewer |
 | `<run>.presentmon.csv` | PresentMon rows (Windows only) | `perf_record_windows.py::record_windows` | not measured here | `perf_record_windows.py` |
 | `<run>.drawstress.log` | The test program's log, one line per batch of frames (Windows only, `drawstress-log` source) | `perf_record_windows.py::record_windows`, kept after a good run (`perf_record_windows.py::record_windows`) | not measured here | `perf_record_windows.py::record_windows`; the quota ignores it, like `.presentmon.csv` (`retention.py::size_of`) |
 | `baselines.json` | Named references: copies of several summaries | `analysis.py::tool_perf_baseline` | 10 KiB, 1 baseline of 3 runs ([E7](./evidence-runs.md#e7-the-baselines-file)) | `load_baselines`, `analysis.py::load_baselines` |
 | `.metal-gpu-trace-runs` | The folder's mark: a plain file with the project's name | `project.py::adopt` | 8 bytes | `project.mark_owner`, `project.py::mark_owner` |
 | `panel.json` | Left by 0.24.0, whose panel was removed ([ADR-0005](../../adr/0005-remove-the-panel.md)) | nobody now | none here | only skipped: `paths.py::LAYOUT_FILE`, `analysis.py::_recordings` |
+
+A `tier` quick run leaves the summary and the once-a-second files alone: no `.trace`, no per-frame, memory or SQLite tables.
 
 Files that exist only while recording: `<run>.validation.log` (Metal validation on) and `<run>.wine.log` with the pipe `<run>.stderr` in the temporary folder that fills it (a Wine launch without validation: only Wine's own lines of the program's stderr: `wine: `, read for `wine_crash`, and the graphics DLLs and `.exe` each process loaded) and `<run>.modules.txt` (the graphics files each process of the program maps), both read for `graphics_api`, all removed by `perf_record.sh` once the summary is written, and leftovers of an interrupted table write (`<table>.csv.gz.<hex>.tmp`, see [When it fails](./when-it-fails.md)).
 

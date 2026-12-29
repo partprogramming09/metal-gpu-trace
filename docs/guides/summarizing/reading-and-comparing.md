@@ -1,6 +1,6 @@
 # Reading and comparing
 
-**Reader:** people who use `perf_compare`, `perf_check`, `perf_gate` and friends and want to know what each really does, or who change `analysis.py`. Reviewed 2026-11-17.
+**Reader:** people who use `perf_compare`, `perf_check`, `perf_gate` and friends and want to know what each really does, or who change `analysis.py`. Reviewed 2026-12-29.
 
 **In short:** once summaries exist, `analysis.py` lists them, compares two, builds a "normal range" from several equal runs,
 and checks a new run against it. Comparing only says what moved; checking says better, worse or same; a gate is a fixed bar.
@@ -34,7 +34,7 @@ With fewer than 2 frames left it refuses: `<run> has under 2 frames after the fi
 | Key | Appears when | Line |
 |---|---|---|
 | `too_short` | a run has under 100 frames | `analysis_compare.py::compare_summaries` |
-| `layer`, `context` | the runs differ in translation layer, commit or Instruments version ([recording guide](../recording/macos-journey.md#what-identifies-a-run)) | `analysis_compare.py::compare_summaries` |
+| `layer`, `context` | the runs differ in translation layer, commit or Instruments version ([recording guide](../recording/macos-journey.md#what-identifies-a-run)). `layer.same` is `null`, with the run in `layer.unknown_in`, when an older recording could not tell its layer; `layer.loaded_differs` names the DLLs both loaded that are not the same file | `analysis_compare.py::compare_summaries` |
 | `unpresented`, `noisy_environment` | one run stopped presenting; one run was flagged noisy | `analysis_compare.py::compare_summaries` |
 | `screen` | one run was recorded with the screen locked and the other not | `analysis_compare.py::compare_summaries` |
 | `power` | at the start, the runs differ in low power mode or in thermal warning (both known), or one run changed while it was recorded; the note says which, and `changed_in` names the run. A summary with no `machine.power` gets none ([power and heat](./power-and-heat.md)) | `analysis_compare.py::compare_summaries` |
@@ -67,7 +67,7 @@ The answer carries `regressed` and `improved` (metric, value, range of each), `u
 
 `perf_history prefix` lists the runs whose name starts with the prefix, oldest first, with six numbers and the change from first to last (`analysis.py::tool_perf_history`). It flags a series that mixes Windows and Metal and says "under 3 runs: not a trend yet" (`analysis.py::tool_perf_history`); read a trend as real only when it exceeds the `spread_pct` of equal runs (`analysis.py::tool_perf_history`).
 
-`perf_diagnose` (`:693-820`) is a rule-based reading of one summary: **a heuristic**: its recommendations are English sentences (they were Spanish before this change; see [limit 11](./limits.md)).
+`perf_diagnose` (`analysis.py::tool_perf_diagnose`) is a rule-based reading of one summary: **a heuristic**: its recommendations are English sentences (they were Spanish before this change; see [limit 11](./limits.md)).
 
 | Output | Rule (thresholds are in the code) | Line |
 |---|---|---|

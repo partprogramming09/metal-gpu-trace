@@ -54,7 +54,7 @@ be read (`machine_info`, `perf_report.py::machine_info`). Then there is no `powe
 ## What `changed` means
 
 `changed` is `true` only when a fact is known at both ends and the two readings differ. A `null` at one end never counts,
-so a fact that could not be read does not make a run look unsteady (`perf_report.py:676`). Example: low power mode `false`
+so a fact that could not be read does not make a run look unsteady (`perf_report_host.py::power_block`). Example: low power mode `false`
 at the start and `null` at the end leaves `changed` as `false`.
 
 ## What perf_compare does with it

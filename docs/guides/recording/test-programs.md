@@ -138,7 +138,7 @@ new release is a new folder, never an overwrite ([E4, E5](./evidence-data.md)):
 | `godot` | `workloads-9` | `a85320f08e1ac2721288441a5317796de4673a6df6fc727b71c135503adc09c5` |
 
 - Built from source by `.github/workflows/workloads.yml` and uploaded to the project's GitHub releases with a `.sha256`
-  file (`workloads.yml:35`, `:43`, `:111`, `:120`). Each archive carries a `BUILD.txt` with the commits it was built from (E5) and the license of its contents.
+  file (the two `Release` steps of `workloads.yml`). Each archive carries a `BUILD.txt` with the commits it was built from (E5) and the license of its contents.
 - Whether the published asset's digest today equals the pin was **not verified** (no network call), and a download was **not reproduced**.
 - Godot's two editor builds come from the Godot project's releases, pinned by SHA-512 in the same file (first 16 characters in E4: `38aa16e5bba20839` macOS, `83decd58fdf67b9d` Windows).
 - A new pin makes a new folder and nothing deletes the old one, so the cache grows: 8 folders for 3 pins on the machine

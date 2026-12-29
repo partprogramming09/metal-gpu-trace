@@ -30,11 +30,11 @@ A `.trace` is a **bundle**: a folder Instruments writes and `xctrace` reads. Thi
 | Ask | Command | What comes back |
 |---|---|---|
 | The **table of contents** | `xcrun xctrace export --input <trace> --output <temporary.xml> --toc` | XML with root `trace-toc`, `run` elements (the code always reads `run number="1"`, `perf_report.py::table_xpath`), each with a `data` element holding one `table` per table; `schema` is the table's name (`traces.py::source_of`, `traces.py::tool_trace_query`) |
-| One **table** | the same with `--xpath '/trace-toc/run[@number="1"]/data/table[@schema="<name>"]'` instead of `--toc` | XML with a `schema` listing the columns (each `col` has a `mnemonic`, the column name) and one `row` per row, cells being children named after the columns (`perf_report.py:143-179`; fixture `tests/test_traces.py::table`) |
+| One **table** | the same with `--xpath '/trace-toc/run[@number="1"]/data/table[@schema="<name>"]'` instead of `--toc` | XML with a `schema` listing the columns (each `col` has a `mnemonic`, the column name) and one `row` per row, cells being children named after the columns (`perf_report.py::rows`; fixture `tests/test_traces.py::table`) |
 
 - Cells hold the value as text and often a `fmt` attribute with the formatted version (`traces.py::windows_of`).
 - To keep a big table small, `xctrace` writes a repeated value once with an `id` and later cells point to it with `ref`; `rows`
-  resolves them while reading (`perf_report.py:131-170`; [summarizing guide](../summarizing/trace-to-summary.md#step-1-export)).
+  resolves them while reading (`perf_report.py::referenced_ids`; [summarizing guide](../summarizing/trace-to-summary.md#step-1-export)).
 - The table names are Instruments' own; this project does not list them: they are what `trace_tables` returns.
 
 **One measurement of a real recording.** An 8-second recording of a test program at the `deep` tier (2026-11-15, Apple M1 Pro,

@@ -1,6 +1,6 @@
 ---
 name: metal-gpu-trace
-description: Measure and compare a program's GPU performance with the metal-gpu-trace MCP server (Metal System Trace on Apple silicon, PresentMon on Windows, games under Wine). Use when the user asks to record a game or app, check its FPS or GPU time per frame, find why it stutters, hitches or is slow, compare before and after a change, save a baseline, catch a regression or gate CI on performance, or compare native Metal with a translation layer.
+description: Measure and compare a program's GPU performance with the metal-gpu-trace MCP server (Metal System Trace or macOS's own numbers on Apple silicon, PresentMon on Windows, games under Wine). Use when the user asks to record a game or app, check its FPS or GPU time per frame, find why it stutters, hitches or is slow, compare before and after a change, save a baseline, catch a regression or gate CI on performance, or compare native Metal with a translation layer.
 ---
 
 # metal-gpu-trace
@@ -10,7 +10,8 @@ Picks the server's tool for each job and the order to call them in. The server's
 
 ## Before the first recording
 
-1. `perf_setup action=doctor`: fix every check marked fatal, using its solution, before recording.
+1. `perf_setup action=doctor`: fix every check marked fatal, using its solution, before recording (`xctrace` missing does not stop
+   `tier=quick`).
 2. `perf_setup action=project` says which runs folder is active.
 3. No program of the user's own: `perf_setup action=workloads`, then `perf_install action=workload name=<workload>`.
 4. Ask for the program's path. Tell the user to keep its window visible, the screen unlocked and other GPU work off.
@@ -20,6 +21,8 @@ Picks the server's tool for each job and the order to call them in. The server's
 | The user wants | Call |
 |---|---|
 | One measurement | `perf_record label=<name> program=<path> seconds=<s>`; a program already running: `perf_record action=attach process=<name or pid>` |
+| Only FPS and GPU time, or a Mac without Xcode | `perf_record tier=quick label=<name> program=<path> seconds=<s>` (macOS 27; no 1 % low, stutter or passes; compare only with quick runs) |
+| Which graphics layers it draws through | `graphics_api.chain` and `confidence` in the summary of any macOS run |
 | Why one run is slow | `perf_diagnose run=<run>`; memory grows or the run stalls: `perf_diagnose action=memory run=<run>`; the worst hitches one by one: `perf_diagnose action=incidents run=<run>`; a long run that leaks or slows: `perf_diagnose action=soak run=<run>` |
 | How two runs differ | `perf_compare a=<run> b=<run>` (`a=prev b=latest` for the last two); 3 to 8 runs: `perf_compare action=matrix runs=[…]` |
 | Better or worse with a setting | `perf_experiment action=ab name=<name> env_a=<NAME=VALUE> env_b=<NAME=VALUE> rounds=<n>`; add `fingerprint_paths=[…]` when a rebuild must not slip in |
@@ -36,8 +39,8 @@ Picks the server's tool for each job and the order to call them in. The server's
 | What a Wine log says is missing | `wine_log_census path=<log>` |
 | Free disk | `perf_runs_delete runs=[…]` (a dry run by default; read it, then pass `dry_run=false`) |
 
-On a laptop set `cooldown_s` on `perf_baseline action=record` and `perf_experiment` (`action=ab` or `action=sweep`). Use tier light to iterate and
-standard to decide. To read a few numbers, pass `fields` with dotted paths such as `common.frame_pacing.fps_1pct_low`.
+On a laptop set `cooldown_s` on `perf_baseline action=record` and `perf_experiment` (`action=ab` or `action=sweep`). Use tier light to iterate
+(quick when FPS is enough) and standard to decide. To read a few numbers, pass `fields` with dotted paths such as `common.frame_pacing.fps_1pct_low`.
 
 ## Prompts for longer jobs
 
