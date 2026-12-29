@@ -81,18 +81,30 @@ def variable(name, pairs, environ):
     return given[-1] if given else environ.get(name)
 
 
+def without_case(folder, *parts):
+    """Returns the file `parts` under `folder` as Windows finds it, in any case, or None: a Mac's disk may tell them apart."""
+    found = folder.joinpath(*parts)
+    if found.is_file():
+        return found
+    for part in parts:
+        try:
+            folder = next(entry for entry in folder.iterdir() if entry.name.lower() == part.lower())
+        except (OSError, StopIteration):
+            return None
+    return folder if folder.is_file() else None
+
+
 def windows_file(windows_path, kind, bits32, wine, prefix, dll_path):
     """Returns the file of a DLL that Wine says it loaded, or None: Wine names a builtin one by the place it takes, and a
     32-bit program calls its own folder system32 too."""
     parts = re.split(r"[\\/]+", windows_path)
     if kind == "builtin":
         folders = dll_folders(wine, bits32, dll_path)
-        return next((folder / parts[-1] for folder in folders if (folder / parts[-1]).is_file()), None)
+        return next(filter(None, (without_case(folder, parts[-1]) for folder in folders)), None)
     if bits32 and [part.lower() for part in parts[:3]] == ["c:", "windows", "system32"] and pathlib.Path(prefix, "drive_c/windows/syswow64").is_dir():
         parts[2] = "syswow64"
     drive = pathlib.Path(prefix, "drive_c") if parts[0].lower() == "c:" else pathlib.Path(prefix, "dosdevices", parts[0].lower())
-    found = drive.joinpath(*parts[1:])
-    return found if found.is_file() else None
+    return without_case(drive, *parts[1:])
 
 
 def plain(name):
