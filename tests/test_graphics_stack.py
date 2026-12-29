@@ -109,6 +109,27 @@ def test_a_32_bit_program_has_its_own_files(tmp_path):
     assert (found["files"]["d3d11.dll"]["bytes"], found["files"]["dxgi.dll"]["bytes"]) == (17, 12), found
 
 
+def test_an_older_direct3d_built_on_a_newer_one_is_the_programs(tmp_path):
+    """DXVK's Direct3D 8 loads its 9, and DXMT's 10 its 11: the program asked for the older one."""
+    own = "lib/wine/aarch64-windows/"
+    for old, new, code, below, chain in (("d3d8", "d3d9", b"DXVK_", [VULKAN, MVK], "d3d8 > dxvk > vulkan > moltenvk > metal"),
+                                         ("d3d10core", "d3d11", b"DXMT_", [(WINEMETAL, b"DXMT_")], "d3d10 > dxmt > metal")):
+        (tmp_path / old).mkdir()
+        found = seen(tmp_path / old, [name for name, _ in below], [said(f"{old}.dll"), said(f"{new}.dll")], [*below, (f"{own}{old}.dll", code), (f"{own}{new}.dll", code)])
+        assert (" > ".join(found["chain"]), found["also_loaded"]) == (chain, [new]), found
+
+
+def test_names_outside_ascii(tmp_path):
+    """Wine writes é as a backslash and 00e9, in the game's folder and in its name; macOS may give it in two pieces."""
+    game = tmp_path / "prefix" / "drive_c" / "Pok\u00e9mon"
+    game.mkdir(parents=True)
+    (game / "d3d9.dll").write_bytes(b"MZ DXVK_")
+    log = [said("d3d11.dll", wine_pid="0010:"), said("C:\\P\\Pok\u00e9.exe", "native").replace("\u00e9", "\\00e9"), said("C:\\Pok\u00e9mon\\d3d9.dll", "native").replace("\u00e9", "\\00e9")]
+    found = seen(tmp_path, [VULKAN[0], MVK[0]], log, [VULKAN, MVK], name="Poke\u0301.exe")
+    assert found["chain"][:2] == ["d3d9", "dxvk"] and found["confidence"] == "high" and "d3d11.dll" not in found["files"], found
+    assert graphics_stack.plain("a\\\\00e9\\d83c\\df0a") == "a\\00e9\U0001f30a"
+
+
 def test_native_programs(tmp_path):
     run = tmp_path / "n"
     for path, chain in (("", ["metal"]), ("/x/libMoltenVK.dylib", ["vulkan", "moltenvk", "metal"]), ("/a/libGLESv2.dylib", ["opengles", "angle", "metal"]),
@@ -182,6 +203,41 @@ def test_an_old_run_of_an_arm64_wine_is_not_judged():
     assert recording.layer_change(run(None), run(None), "a", "b")["unknown_in"] == ["a", "b"]
 
 
+def test_a_direct3d_that_only_one_run_loaded_is_no_other_layer():
+    def run(files, driver=None, layer="dxmt", d3d12="x", fingerprint="f"):
+        return {"layer": {"fingerprint": fingerprint, "wine": "w", "wine_version": "1", "overrides": {}, "dll_path": [], "dlls": {"d3d12": {"builtin": {"sha256": d3d12}}}},
+                "common": {"api": {"runtime": "metal", "translation_layer": fingerprint}},
+                "graphics_api": {"translation_layer": layer, "driver": driver, "files": {name: {"sha256": sha} for name, sha in files.items()}}}
+    eleven, both = {"d3d11.dll": "a"}, {"d3d11.dll": "a", "d3d12.dll": "x"}
+    cases = ((run(eleven), run(both), True), (run(eleven), run(both, d3d12="y"), False), (run(eleven), run({"d3d11.dll": "b"}), False),
+             (run(eleven, "moltenvk"), run(eleven, "kosmickrisp"), False), (run({"d3d9.dll": "a"}), run(eleven, layer="dxvk"), False),
+             (run(eleven), run(eleven, d3d12="y", fingerprint="g"), True))
+    for one, two, same in cases:
+        answer = recording.layer_change(one, two, "a", "b")
+        assert answer["same"] is same and ("loaded_differs" not in answer or not same), (one, two, answer)
+        assert not same or analysis_compare.setup_mismatch(one, two) == [], "the two answers agree"
+
+
+def test_an_old_stand_in_is_not_taken_for_a_layer():
+    """DXMT put in Wine's own folder, with Wine's stand-in left in the prefix: older versions read the stand-in."""
+    def run(builtin, prefix, new=False):
+        return {"layer": {"fingerprint": f"{builtin}{prefix}{new}", "wine": "w", "wine_version": "1", "overrides": {}, "program_env": builtin if new else "",
+                          "dlls": {"d3d11": {"builtin": builtin and {"sha256": builtin}, "prefix": {"sha256": prefix}, **({"prefix_is_builtin": True} if new else {})}},
+                          **({"dll_path": []} if new else {})}}
+    for one, two, same in ((run("dxmt", "stub"), run("dxmt", "stub", True), None), (run("dxmt", "stub"), run("other", "stub"), None),
+                           (run("dxmt", "stub"), run("dxmt", "stub"), True), (run("dxmt", "stub"), run("third", "stub", True), False),
+                           (run(None, "one"), run(None, "two"), False)):
+        assert recording.layer_change(one, two, "a", "b")["same"] is same, (one, two)
+    seen_a, seen_b = run("dxmt", "stub"), run("dxmt", "stub", True)
+    for summary in (seen_a, seen_b):
+        summary["graphics_api"] = {"translation_layer": "dxmt", "driver": None, "files": {"d3d11.dll": {"sha256": "dxmt"}}}
+    assert recording.layer_change(seen_a, seen_b, "a", "b")["same"] is True, "what was loaded settles it"
+    native = {"layer": {"none": "x", "program_env": "WINEDLLPATH=dxmt"}}
+    assert recording.layer_change(native, native, "a", "b")["same"] is True
+    answer = recording.layer_change(run("dxmt", "stub", True), run("dxmt", "stub"), "a", "b")
+    assert answer["unknown_in"] == ["b"] and answer["program_env"], answer
+
+
 def test_an_arm64_wine_and_its_dll_path_have_a_fingerprint_of_their_own(tmp_path):
     """Every layer of an arm64 Wine had one fingerprint: its DLLs were looked for in x86_64-windows, and the stand-in that
     Wine leaves in the prefix was taken for the DLL loaded."""
@@ -190,7 +246,7 @@ def test_an_arm64_wine_and_its_dll_path_have_a_fingerprint_of_their_own(tmp_path
     system.mkdir(parents=True)
     (system / "d3d11.dll").write_bytes(b"\0" * 64 + b"Wine builtin DLL" + b"\0" * 32)
     plain, dxmt = (recording.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
-    assert plain["fingerprint"] != dxmt["fingerprint"] and plain["dlls"]["d3d11"]["builtin"], (plain, dxmt)
+    assert plain["fingerprint"] != dxmt["fingerprint"] and plain["dlls"]["d3d11"]["builtin"] == dxmt["dlls"]["d3d11"]["builtin"] != dxmt["dlls"]["d3d11"]["dll_path"], (plain, dxmt)
     for layer in ("dxvk", "mtld3d"):
         folder = wine / "lib" / layer / "aarch64-windows"
         folder.mkdir(parents=True)

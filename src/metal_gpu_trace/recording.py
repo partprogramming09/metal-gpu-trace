@@ -298,7 +298,8 @@ def layer_of(wine, prefix, program_env="", program=None):
         # what perf_record.sh passes, then the prefix's registry entries
         "overrides": {"environment": f"{caller};mscoree=;mshtml=" if caller else "mscoree=;mshtml=",
                       "registry": registry_overrides(prefix)},
-        "dlls": {name: {"builtin": next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders)), None),
+        "dlls": {name: {"builtin": workloads.file_id(folders[-1] / f"{name}.dll"),
+                        **({"dll_path": given} if (given := next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders[:-1])), None)) else {}),
                         "prefix": workloads.file_id(system / f"{name}.dll"),
                         **({"prefix_is_builtin": True} if graphics_stack.stands_for_builtin(system / f"{name}.dll") else {})}
                  for name in names},
@@ -312,8 +313,11 @@ def layer_of(wine, prefix, program_env="", program=None):
 
 def effective_dlls(layer):
     """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists and is not a stand-in for Wine's own,
-    else Wine's."""
-    return {name: (copies.get("builtin") if copies.get("prefix_is_builtin") else None) or copies.get("prefix") or copies.get("builtin") for name, copies in (layer.get("dlls") or {}).items()}
+    else that of WINEDLLPATH, else Wine's."""
+    def pick(copies):
+        own = copies.get("dll_path") or copies.get("builtin")
+        return own if own and copies.get("prefix_is_builtin") else copies.get("prefix") or own
+    return {name: pick(copies) for name, copies in (layer.get("dlls") or {}).items()}
 
 
 layer_label = metrics.layer_label  # one copy, shared with the engines (metrics cannot import this module)
@@ -395,7 +399,41 @@ def layer_untold(summary):
     layer = summary.get("layer") or {}
     copies = [found for found in (layer.get("dlls") or {}).values() if found]
     blind = any(found.get("prefix") for found in copies) and not any(found.get("builtin") for found in copies)
-    return "dll_path" not in layer and (blind or "WINEDLLPATH=" in (layer.get("program_env") or ""))
+    return "dll_path" not in layer and bool(copies) and (blind or "WINEDLLPATH=" in (layer.get("program_env") or ""))
+
+
+def unknown_layers(runs):
+    """Returns the names of the `runs` ({name: summary} of two with equal Wine, overrides and bits) whose layer cannot be
+    compared: a version before `dll_path` took a prefix's stand-in for the DLL loaded, and did not say so."""
+    old = {run: s for run, s in runs.items() if "dll_path" not in s["layer"] and s["layer"].get("dlls")}
+    untold = [run for run, s in runs.items() if layer_untold(s)]
+    one, two = (s["layer"] for s in runs.values())
+    ea, eb = effective_dlls(one), effective_dlls(two)
+    differs = {name for name in {*ea, *eb} if ea.get(name) != eb.get(name)}
+
+    def wines(layer, name):
+        """Wine's own copy of a DLL, where the prefix has another that may be a stand-in for it."""
+        copies = (layer.get("dlls") or {}).get(name) or {}
+        return copies.get("builtin") if copies.get("prefix") else None
+    if len(old) == 2:
+        hidden = any(wines(one, name) != wines(two, name) for name in {*ea, *eb})
+        return [] if differs else untold or (list(old) if hidden else [])
+    if len(old) == 1 and not untold:
+        (run, summary), new = next(iter(old.items())), eb if next(iter(old)) == next(iter(runs)) else ea
+        return [run] if differs and all(new.get(name) and wines(summary["layer"], name) == new[name] for name in differs) else []
+    return untold
+
+
+def same_files(ga, gb, la, lb):
+    """Returns whether two runs that say which files they loaded used one layer, and the names of the files that are not the
+    same. A DLL that only one of them loaded is no other layer: a program may take another Direct3D, or end before it."""
+    fa, fb = ga["files"], gb["files"]
+    other = {name for name in {*fa, *fb} if fa.get(name) != fb.get(name)}
+    ea, eb = effective_dlls(la), effective_dlls(lb)
+    same = all((name in fa) != (name in fb) and ea.get(name.removesuffix(".dll")) == eb.get(name.removesuffix(".dll")) for name in other)
+    for key in ("translation_layer", "driver"):
+        same = same and ga.get(key) == gb.get(key)
+    return same, [] if same else sorted(other)
 
 
 def layer_change(sa, sb, a, b):
@@ -412,17 +450,18 @@ def layer_change(sa, sb, a, b):
     same = layer_label(la) == layer_label(lb) if "fingerprint" not in la or "fingerprint" not in lb \
         else identity(la) == identity(lb)
     # the files each program had loaded, when both runs say: they also tell a Vulkan driver, and a DLL outside LAYER_DLLS
-    fa, fb = ((s.get("graphics_api") or {}).get("files") for s in (sa, sb))
-    other_files = []
-    if fa and fb:
-        other_files = sorted(name for name in {*fa, *fb} if fa.get(name) != fb.get(name))
+    ga, gb = (s.get("graphics_api") or {} for s in (sa, sb))
+    other_files, alike = [], all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
+    env = {"program_env": {"a": la.get("program_env"), "b": lb.get("program_env")}} if la.get("program_env") != lb.get("program_env") else {}
+    if ga.get("files") and gb.get("files"):
         # what was loaded settles it: the DLLs of `layer` are where Wine was expected to look before the program ran
-        # (one of them that was loaded is in both `files`, so it is not another copy)
-        same = not other_files and all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
-    untold = [r for r, s in ((a, sa), (b, sb)) if layer_untold(s)]
-    if untold and all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits")):
-        return {"same": None, "unknown_in": untold, "a": layer_label(la), "b": layer_label(lb),
-                "note": "not known: those runs are from a version that could not tell the layers of this Wine apart; record again to compare"}
+        same, other_files = same_files(ga, gb, la, lb)
+        same, unknown = same and alike, []
+    else:
+        unknown = unknown_layers({"a": sa, "b": sb}) if alike else []
+    if unknown:
+        return {"same": None, "unknown_in": [{"a": a, "b": b}[run] for run in unknown], "a": layer_label(la), "b": layer_label(lb),
+                "note": "not known: those runs are from a version that could not tell the layers of this Wine apart; record again to compare", **env}
     out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
            "differs": [d for d in (*LAYER_DLLS, "d3d8", "d3d9") if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
            "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
@@ -433,9 +472,7 @@ def layer_change(sa, sb, a, b):
         out["loaded_differs"] = other_files
     if not same and la.get("bits") != lb.get("bits"):
         out["note"] += "; one runs a 32-bit program and the other does not"
-    if la.get("program_env") != lb.get("program_env"):
-        out["program_env"] = {"a": la.get("program_env"), "b": lb.get("program_env")}
-    return out
+    return {**out, **env}
 RUN = threading.local()  # the cancel event and progress sender of the tool call this thread is serving
 
 

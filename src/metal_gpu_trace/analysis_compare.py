@@ -150,8 +150,8 @@ def setup_mismatch(sa, sb):
     if bool(ga) != bool(gb) and all("none" in (s.get("layer") or {}) for s in (sa, sb)):
         kinds = [None, None]  # an older run called every native program `native`, one that draws with MoltenVK too
     layers = [c["api"].get("translation_layer") for c in (ca, cb)]
-    if (recording.layer_change(sa, sb, "a", "b") if sa.get("layer") and sb.get("layer") else {}).get("unknown_in"):
-        layers = [None, None]
+    if sa.get("layer") and sb.get("layer") and recording.layer_change(sa, sb, "a", "b")["same"] is not False:
+        layers = [None, None]  # the label holds DLLs the program may not have loaded
     pairs = (
         ("graphics_api.driver", ga.get("driver"), gb.get("driver")),
         ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),

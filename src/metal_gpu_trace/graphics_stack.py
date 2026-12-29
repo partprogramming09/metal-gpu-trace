@@ -10,6 +10,7 @@ import mmap
 import os
 import pathlib
 import re
+import unicodedata
 
 from metal_gpu_trace import crash_reports
 
@@ -32,6 +33,8 @@ DRIVERS = (("libvulkan_kosmickrisp", "kosmickrisp"), ("libmoltenvk", "moltenvk")
 METAL_SIDE = ("winemetal.so", "mtld3d.so", "d3dmetal")
 COMPANIONS = ("dxgi.dll", "wined3d.dll")  # hold part of a Direct3D: a build may change only these
 WINE_OWN = ("wined3d", "vkd3d")
+FRONTS = {"d3d8": "d3d9", "d3d10": "d3d11"}  # DXVK and DXMT build the first on the second, which is loaded too
+ESCAPE = re.compile(r'\\([\\"]|[0-9a-f]{4})')  # how Wine writes a backslash, and a letter outside ASCII, in a name
 
 
 def file_id(path):
@@ -92,16 +95,26 @@ def windows_file(windows_path, kind, bits32, wine, prefix, dll_path):
     return found if found.is_file() else None
 
 
+def plain(name):
+    """Returns a name of Wine's log as it is: `Pok\\00e9mon` is Pokémon."""
+    text = ESCAPE.sub(lambda found: found[1] if len(found[1]) == 1 else chr(int(found[1], 16)), name)
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def same_text(name):
+    return unicodedata.normalize("NFC", name).lower()
+
+
 def of_program(wine_log, program):
-    """Returns the matches of WINE_LOADED in `wine_log` that belong to the process that runs `program` (a lower-case .exe
-    name), and whether they surely do: a launcher and its game write to the same log."""
-    said = [found for found in map(WINE_LOADED.search, wine_log) if found]
-    name = {found: found[2].rsplit("\\", 1)[-1].lower() for found in said}
+    """Returns the (Wine's process number, path, address, kind) of WINE_LOADED in `wine_log` that belong to the process that runs `program` (an .exe name as
+    same_text gives it), and whether they surely do: a launcher and its game write to the same log."""
+    said = [(found[1], plain(found[2]), found[3], found[4]) for found in map(WINE_LOADED.search, wine_log) if found]
+    name = {found: same_text(found[1].rsplit("\\", 1)[-1]) for found in said}
     # `wine game.exe` and `My Game.exe` look alike in a command line, so the name may have a word before it
-    own = {found[1] for found in said if found[1] and name[found].endswith(".exe") and f" {program}".endswith(f" {name[found]}")}
+    own = {found[0] for found in said if found[0] and name[found].endswith(".exe") and f" {program}".endswith(f" {name[found]}")}
     if own:
-        return [found for found in said if found[1] in own], True
-    drawing = {found[1] for found in said if GRAPHICS_FILE.search("/" + name[found])}
+        return [found for found in said if found[0] in own], True
+    drawing = {found[0] for found in said if GRAPHICS_FILE.search("/" + name[found])}
     return said, len(drawing) < 2
 
 
@@ -111,12 +124,11 @@ def loaded(modules, wine_log, pid=None, wine=None, prefix=None, dll_path=None):
     rows = [line.rstrip("\n").partition("\t") for line in modules]
     own = [path for who, _, path in rows if who == str(pid)]
     paths = own or [path for _, _, path in rows]
-    said, sure = of_program(wine_log, next((path.lower() for path in own if PROGRAM.fullmatch(path)), None))
+    said, sure = of_program(wine_log, next((same_text(path) for path in own if PROGRAM.fullmatch(path)), None))
     if not own:
         sure = sure and len({who for who, _, path in rows if path.startswith("/")}) < 2
     found = {}
-    for _, name, address, kind in (line.groups() for line in said):
-        name = name.replace("\\\\", "\\")
+    for _, name, address, kind in said:
         if wine and prefix and GRAPHICS_FILE.search("/" + name.rsplit("\\", 1)[-1]):
             found[name.rsplit("\\", 1)[-1].lower()] = windows_file(name, kind, len(address) <= 8, wine, prefix, dll_path)
     # the file a process maps is the one it uses, whatever Wine's search would give
@@ -154,7 +166,10 @@ def stack(files, under_wine, sure=True):
         under = below(layer, files)
         if under is not None:
             seen.append((runtime, layer, *under, code))
-    seen.sort(key=lambda found: found[1] in WINE_OWN)  # Wine loads its own beside the one that was put there to draw
+    layers = {found[0]: found[1] for found in seen}
+    # the program's API first: a newer one that only answers its older front comes after it
+    behind = {FRONTS[runtime] for runtime, layer in layers.items() if runtime in FRONTS and layer and layers.get(FRONTS[runtime]) == layer}
+    seen.sort(key=lambda found: (found[1] in WINE_OWN, found[0] in behind))  # Wine loads its own beside the one that was put there to draw
     vulkan = [driver for start, driver in DRIVERS if any(name.startswith(start) for name in files)]
     if not seen and under_wine and "winevulkan.so" in files:
         seen.append(("vulkan", None, "vulkan", vulkan[0] if len(vulkan) == 1 else None, []))
