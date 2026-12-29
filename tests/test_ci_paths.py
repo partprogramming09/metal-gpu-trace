@@ -15,7 +15,7 @@ def ci_patterns():
 
 
 def test_ci_paths():
-    """Every package module starts both jobs, every test file starts macOS, and the README starts neither."""
+    """Every package module starts both jobs, every test file starts macOS (but see the next test), and the README starts neither."""
     if not (ROOT / ".git").exists():  # an unpacked sdist has no git history to list
         return
     patterns = ci_patterns()
@@ -31,6 +31,21 @@ def test_ci_paths():
               "tests/conftest.py"):  # the Windows job runs these
         assert patterns["windows"].search(f), f
     assert not any(p.search("README.md") for p in patterns.values())
+
+
+def test_the_conformance_tests_alone_do_not_ask_for_a_mac():
+    """The macOS job does not run them, and GitHub is often short of Macs: it fails a job that waits 15 minutes for one.
+    Any other file changed beside them still starts it. Runs the lines of test.yml themselves, as the runner does."""
+    text = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    lines = re.search(r"files=\$\(git diff [^\n]+\n(.+?)\n +fi\n", text, re.S)[1]
+    sdk = "tests/conformance/requirements.txt"
+    for files, want in (([sdk], "false false"), ([sdk, "tests/conformance/test_official_client.py"], "false false"),
+                        ([sdk, "tests/test_sampling.py"], "false true"), (["tests/conformance_x.py"], "false true"),
+                        ([sdk, "src/metal_gpu_trace/cli.py"], "true true"), (["README.md"], "false false")):
+        script = f'windows=false macos=false\n{lines}\necho "$windows $macos"'
+        done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], env={"PATH": "/usr/bin:/bin", "files": "\n".join(files)},
+                              text=True, capture_output=True)
+        assert (done.returncode, done.stdout.strip()) == (0, want), (files, done.stdout, done.stderr)
 
 
 def test_python_floor_is_3_11_everywhere():

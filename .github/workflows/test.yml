@@ -72,6 +72,8 @@ jobs:
           else
             files=$(git diff --name-only "$BASE" HEAD)
             grep -qE '^(src/metal_gpu_trace/[^/]+\.py|tests/(test_perf_record_windows|test_windows_pure|test_analysis|test_cli|test_init|test_server|conftest|run|support)\.py|\.github/workflows/test\.yml)$' <<< "$files" && windows=true
+            # the macOS job does not run the conformance tests: a new SDK there does not wait for a Mac
+            files=$(grep -v '^tests/conformance/' <<< "$files" || true)
             grep -qE '^(src/metal_gpu_trace/|tests/|tools/|\.github/workflows/test\.yml)' <<< "$files" && macos=true
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
