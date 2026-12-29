@@ -3,6 +3,18 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.43.14 — 2026-12-29
+
+(The agent's skill comes with the server, and a client no longer waits without end after an internal error. Proof: [docs/evidence/v0.43.14.md](docs/evidence/v0.43.14.md).)
+
+### Added
+
+- ✨ The server offers its agent skill, which says which tool fits each job, through the [Skills extension of MCP](https://modelcontextprotocol.io/extensions/skills/overview) (`skills/list`, `skills/get` and `resources/read`, over stdio and HTTP). Clients that take skills from MCP servers find it with nothing to copy, and it is always the one of the version that runs. In Claude Code it is `/metal-trace:metal-gpu-trace`, in the plans and sessions [its documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) lists; not seen there yet. The folder can still be copied by hand. [Guide](docs/guides/server-and-transport/registry.md). [proof](docs/evidence/v0.43.14.md#the-skill-comes-with-the-server)
+
+### Fixed
+
+- 🐛 A request that fails inside the server is answered with its own id, over stdio and HTTP. The answer said `id: null` for every request but a tool call, so the client did not know it was its answer and went on waiting. [proof](docs/evidence/v0.43.14.md#an-internal-error-names-its-request)
+
 ## 0.43.13 — 2026-12-29
 
 (How much memory a program really uses, also on a Mac that is short of it. Proof: [docs/evidence/v0.43.13.md](docs/evidence/v0.43.13.md).)
