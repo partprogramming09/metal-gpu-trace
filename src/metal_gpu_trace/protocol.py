@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 
-from metal_gpu_trace import analysis, logs, paths, project, registry, worker
+from metal_gpu_trace import analysis, logs, paths, project, registry, skills, worker
 
 
 _instructions = None  # set by configure(): the text clients read about how to use the server
@@ -26,9 +26,9 @@ META_VERSION = "io.modelcontextprotocol/protocolVersion"
 META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 META_SERVER = "io.modelcontextprotocol/serverInfo"
 MODERN_METHODS = ("server/discover", "tools/list", "tools/call", "resources/list", "resources/read",
-                  "resources/templates/list", "prompts/list", "prompts/get")  # no initialize, no ping
+                  "resources/templates/list", "prompts/list", "prompts/get", "skills/list", "skills/get")  # no initialize, no ping
 CACHE_HOUR_MS = 3600000
-CACHED = ("server/discover", "tools/list", "prompts/list", "resources/list", "resources/templates/list")
+CACHED = ("server/discover", "tools/list", "prompts/list", "resources/list", "resources/templates/list", "skills/list", "skills/get")
 RUNS_URI = "metal-trace://runs/"
 
 
@@ -109,10 +109,10 @@ def handle(message):
         _require_configured()
         asked = params.get("protocolVersion")
         result = {"protocolVersion": asked if asked in LEGACY_VERSIONS else LEGACY_VERSIONS[0],
-                  "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                  "capabilities": skills.capabilities(),
                   "serverInfo": {"name": "metal-trace", "version": _version}, "instructions": _instructions}
     elif method == "server/discover":
-        result = {"supportedVersions": list(MODERN_VERSIONS), "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+        result = {"supportedVersions": list(MODERN_VERSIONS), "capabilities": skills.capabilities(),
                   "instructions": _instructions}
     elif method == "ping":
         result = {}
@@ -139,6 +139,8 @@ def handle(message):
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": missing, "message": "Resource not found",
                                                                "data": {"uri": uri}}}
             result = {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]}
+        elif (text := skills.read(uri)) is not None:
+            result = {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": text}]}
         elif uri not in registry.RESOURCES:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": missing, "message": "Resource not found",
                                                            "data": {"uri": uri}}}
@@ -148,6 +150,15 @@ def handle(message):
             except paths.ToolError as error:  # a wrong project file, say
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(error)}}
             result = {"contents": [{"uri": uri, "mimeType": "application/json", "text": text}]}
+    elif method in ("skills/list", "skills/get"):
+        # the extension wants the cache fields in both eras
+        result = {"resultType": "complete", "ttlMs": CACHE_HOUR_MS, "cacheScope": "public"}
+        if method == "skills/list":
+            result["skills"] = skills.entries()
+        elif (found := next((s for s in skills.entries() if s["uri"] == params.get("uri")), None)) is None:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown skill"}}
+        else:
+            result["skill"] = found
     elif method == "tools/list":
         result = {"tools": [{"name": n, "title": hints["title"], "description": inspect.cleandoc(f.__doc__),
                              "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": registry.FIELDS}}
@@ -196,6 +207,14 @@ def request_id_of(message):
     return params.get("requestId") if isinstance(params, dict) else None
 
 
+def internal_error(message):
+    """Returns the -32603 reply to a request that failed inside the server. It carries the request's id: a client waits for
+    the reply that names its request, and one without it leaves the client waiting."""
+    mid = message.get("id") if isinstance(message, dict) else None
+    return {"jsonrpc": "2.0", "id": mid if isinstance(mid, (str, int)) else None,
+            "error": {"code": -32603, "message": "internal error"}}
+
+
 def answer(message):
     """Returns the reply to one tools/call."""
     try:
@@ -203,4 +222,4 @@ def answer(message):
     except Exception as error:  # a malformed request must not stop the server
         logs.log(f"internal error {type(error).__name__}")
         worker.forget(message.get("id"), getattr(worker.CURRENT, "event", None))
-        return {"jsonrpc": "2.0", "id": message.get("id"), "error": {"code": -32603, "message": "internal error"}}
+        return internal_error(message)

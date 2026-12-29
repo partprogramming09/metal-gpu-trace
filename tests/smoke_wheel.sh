@@ -22,4 +22,10 @@ case $reply in
   *'"protocolVersion": "2025-06-18"'*'"serverInfo"'*) ;;
   *) echo "smoke: unexpected initialize reply: $reply" >&2; exit 1 ;;
 esac
+skill=$(cd "$work" && printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"skills/list"}' \
+  | METAL_TRACE_OUT="$work/out" METAL_TRACE_LOG=off "$work/venv/bin/metal-gpu-trace")
+case $skill in
+  *'"digest": "sha256:'*) ;;
+  *) echo "smoke: the wheel serves no skill: $skill" >&2; exit 1 ;;
+esac
 echo "wheel ok ($version)"

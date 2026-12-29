@@ -5,8 +5,10 @@ not match its body. Tests that pass are a safety net; the ones at the end reprod
 The runner stops at the first failure, so the reproducers come last."""
 import base64
 import email.message
+import json
 import random
 import socket
+from unittest import mock
 
 import support  # noqa: F401  (puts src/ on sys.path)
 from metal_gpu_trace import http_transport, protocol  # noqa: E402
@@ -246,6 +248,29 @@ def test_http_odd_param_types_keep_the_request_id(tmp_path):
             assert reply["id"] == 1 and reply["error"]["code"] == -32602, (method, params, status, reply)
 
 
+def test_an_internal_error_names_the_request_it_answers(tmp_path):
+    """BUG: a request that failed inside the server was answered with id null, over stdio and over HTTP, and a client that
+    waits for its own id waited without end."""
+    import io
+
+    from metal_gpu_trace import protocol, stdio
+    from test_server import http_post, local_http
+
+    def boom(_message):
+        raise RuntimeError("boom")
+    asked = {"jsonrpc": "2.0", "method": "tools/list"}
+    with local_http(tmp_path) as server, mock.patch.object(protocol, "handle", boom):
+        for mid, want in ((7, 7), ("a", "a"), (["x"], None)):
+            sent = []
+            lines = io.TextIOWrapper(io.BytesIO(json.dumps({**asked, "id": mid}).encode() + b"\n"))
+            with mock.patch.object(stdio.sys, "stdin", lines), mock.patch.object(stdio, "send", sent.append):
+                stdio.serve_stdio()
+            _, over_http, _ = http_post(server, {**asked, "id": mid})
+            for reply in (*sent, over_http):
+                assert (reply["id"], reply["error"]["code"]) == (want, -32603), (mid, reply)
+            assert len(sent) == 1, sent
+
+
 def test_tools_call_odd_param_types_are_invalid_params():
     """tools/call whose name is not a string is -32602 with the request's id, and a _meta that is not an object is
     read as none instead of failing the call."""
@@ -271,8 +296,6 @@ def test_public_arguments_keeps_ordinary_arguments():
 def test_a_link_in_the_runs_folder_is_not_read(tmp_path):
     """A runs folder may come from a clone or a download. A summary that is a link to a file outside it would be read as
     a recording by every tool, and by the runs resource, so a link is refused like a run that does not exist."""
-    import json
-
     from metal_gpu_trace import analysis, config, paths
     out = tmp_path / "out"
     out.mkdir()

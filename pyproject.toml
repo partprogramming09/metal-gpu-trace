@@ -39,6 +39,9 @@ path = "src/metal_gpu_trace/metal_trace_mcp.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/metal_gpu_trace"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "metal_gpu_trace/data/skills"  # skills.py serves it; the repository keeps it where people copy it from
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120

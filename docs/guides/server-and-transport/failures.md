@@ -18,7 +18,7 @@
 | Cancelled while queued | stdio: nothing. HTTP: an `isError` result `the call was cancelled before it started` | Leaves the queue | `worker.py::cancel_call` |
 | Cancelled while running | stdio: nothing. HTTP old era: an `isError` result; modern: nothing, connection closed | The tool stops at its next look; a recording cleans up | `worker.py::cancel_call`; `http_transport.py::do_POST` |
 | The `metal-gpu-trace.json` is wrong | Every tool, and every `metal-trace://runs/...` read, answers with its message | Keeps running; resources answer `-32603` | `worker.py::_take`, `protocol.py::handle` |
-| An exception inside `protocol.handle` | `-32603 internal error` | One log line; stdio and HTTP go on | `stdio.py::serve_stdio`, `http_transport.py::do_POST`, `protocol.py::answer` |
+| An exception inside `protocol.handle` | `-32603 internal error`, with the id of the request (up to 0.43.13, `id: null` when it was not a tool call, and the client kept waiting) | One log line; stdio and HTTP go on | `protocol.py::internal_error`, called from `stdio.py::serve_stdio`, `http_transport.py::do_POST` and `protocol.py::answer` |
 | Client left while the worker wrote (stdio) | Nobody to tell | Log `reply to <id> failed`; the thread lives | `worker.py::work` |
 | Client left while HTTP wrote | Nobody to tell | Log `client closed the connection` | `http_transport.py::reply` |
 | A client stalls mid-request (HTTP) | Connection closed after 15 s | The thread ends | `http_transport.py::http_handler` |

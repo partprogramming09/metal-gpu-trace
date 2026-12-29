@@ -96,7 +96,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.13
+ok       version 0.43.14
 ok: a recording can start
 ```
 
@@ -203,11 +203,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.13:
+Version 0.43.14:
 
-- 🔍 **How much memory the program really uses**, the number Activity Monitor shows, also when the Mac is short of memory. The number until now left out what macOS had compressed or moved to disk. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.13.md#how-much-memory-a-program-really-uses)
+- ✨ **The agent's skill comes with the server.** Clients that take skills from MCP servers learn which tool fits each job with nothing to copy, always for the version that runs. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.14.md#the-skill-comes-with-the-server)
+- 🐛 **No wait without end after an internal error.** The answer now names the request it belongs to. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.14.md#an-internal-error-names-its-request)
 
-Earlier versions, such as 0.43.12, which records FPS without Instruments and names every graphics layer down to Metal: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.13, which says how much memory the program really uses: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -264,7 +265,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.13`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.14`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
@@ -303,7 +304,7 @@ claude mcp list
 
 `claude mcp list` shows `metal-trace` as connected. `--scope user` makes it available in every project; leave it out to add it to the current project only.
 
-Optional: the agent skill in [`skills/metal-gpu-trace`](https://github.com/partprogramming09/metal-gpu-trace/tree/main/skills/metal-gpu-trace) tells the agent which tool and action fits each job, which flags to read before trusting a number, and which prompt runs a longer job. Copy that folder into `~/.claude/skills/` (or a project's `.claude/skills/`); other clients that read `SKILL.md` files take the same folder.
+The agent skill in [`skills/metal-gpu-trace`](https://github.com/partprogramming09/metal-gpu-trace/tree/main/skills/metal-gpu-trace) tells the agent which tool and action fits each job, which flags to read before trusting a number, and which prompt runs a longer job. The server offers it by itself to clients that take [skills from MCP servers](https://modelcontextprotocol.io/extensions/skills/overview): in Claude Code it is `/metal-trace:metal-gpu-trace`, and [its documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) says which plans and sessions have them. For any other, copy that folder into `~/.claude/skills/` (or a project's `.claude/skills/`); other clients that read `SKILL.md` files take the same folder.
 
 ### Windows
 
