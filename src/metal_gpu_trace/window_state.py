@@ -1,18 +1,8 @@
-"""Window visibility sampler (macOS): once a second, whether the program's window is on screen, covered by other
-windows, off screen (hidden, minimized or on another Space) or not there; runs as
-`python -I window_state.py <out_csv> <seconds> <exe> [pid]` beside a recording."""
+"""The state of a program's window (macOS): on screen, covered by other windows, off screen (hidden, minimized or on
+another Space) or not there. sampler.py writes it once a second beside a recording."""
 import csv
-import json
-import pathlib
-import signal
-import subprocess
-import sys
-import time
 
-if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-
-from metal_gpu_trace import disk_io  # noqa: E402
+from metal_gpu_trace import mac_probes
 
 # from best to worst: a hitch carries the worst state sampled around it
 WINDOW_STATES = ("no_window", "onscreen", "covered", "offscreen")
@@ -20,36 +10,33 @@ COVERED_SHARE = 0.5  # share of the window's area under other windows from which
 MIN_SIDE = 64  # Wine and toolkits keep tiny helper windows; a window smaller than this on a side is not the program's
 GRID = 16  # points per side sampled to measure how much of the window other windows cover
 SOURCE = "CGWindowListCopyWindowInfo"
-# `on` lists the windows on screen, front to back: the ordinary (layer 0) ones of every owner and those of the given pids
-# at a higher level when they have no ordinary one (MIN_SIDE or more) on screen: a program may keep its window above the
-# others (full screen, always on top), and one that has both keeps overlays up there. What other programs hold up there
-# (menu bar, Dock) spans the screen without covering it. `own` lists those of the pids, on screen or not. Needs no permission: owner pids and bounds are not private, titles are.
-JXA = """
-ObjC.import('CoreGraphics');
-function run(argv) {
-  const pids = argv.map(Number);
-  const read = opt => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(opt, 0))) || [];
-  const box = w => [w.kCGWindowOwnerPID, w.kCGWindowBounds.X, w.kCGWindowBounds.Y, w.kCGWindowBounds.Width,
-                    w.kCGWindowBounds.Height];
-  const all = read($.kCGWindowListOptionOnScreenOnly);
-  const owned = w => pids.includes(w.kCGWindowOwnerPID);
-  const plain = all.some(w => owned(w) && w.kCGWindowLayer === 0 && w.kCGWindowBounds.Width >= 64 && w.kCGWindowBounds.Height >= 64);
-  const on = all.filter(w => w.kCGWindowLayer === 0 || (!plain && owned(w) && w.kCGWindowLayer > 0)).map(box);
-  const own = read($.kCGWindowListOptionAll).filter(w => owned(w) && w.kCGWindowLayer >= 0).map(box);
-  return JSON.stringify({on, own});
-}
-"""
+
+
+def own_windows(listed, pids):
+    """Returns the windows of `pids` among those on screen: the ordinary (layer 0) ones, or those at a higher level when
+    none of the ordinary is MIN_SIDE or more on a side. A program may keep its window above the others (full screen,
+    always on top), and one that has both keeps overlays up there."""
+    mine = [w for w in listed if w[1] in pids and w[2] >= 0]
+    plain = any(w[2] == 0 and min(w[5:7]) >= MIN_SIDE for w in mine)
+    return [w for w in mine if w[2] == 0 or not plain]
 
 
 def snapshot(pids):
-    """Returns {"on": [[pid, x, y, w, h], ...], "own": [...]} from the window server, or None when osascript fails."""
-    try:
-        raw = subprocess.run(["osascript", "-l", "JavaScript", "-e", JXA, *map(str, pids)], capture_output=True,
-                             text=True, timeout=5).stdout
-        found = json.loads(raw)
-    except (OSError, subprocess.SubprocessError, ValueError):
+    """Returns {"on": [[pid, x, y, w, h], ...], "own": [...]}, or None when the window server does not answer. `on` holds the
+    windows on screen, front to back: own_windows() and the ordinary ones of the others, whose higher levels (menu bar,
+    Dock) span the screen without covering it. `own` holds those of `pids`, on screen or not."""
+    listed = mac_probes.windows()
+    if listed is None:
         return None
-    return found if isinstance(found, dict) else None
+    mine = set(own_windows(listed, pids))
+    on = [w for w in listed if w in mine or (w[2] == 0 and w[1] not in pids)]
+    own = [w for w in listed if w in mine]
+    if not any(min(w[5:7]) >= MIN_SIDE for w in own):  # the full list is long and only this question needs it
+        everything = mac_probes.windows(mac_probes.ALL_WINDOWS)
+        if everything is None:
+            return None
+        own = [w for w in everything if w[1] in pids and w[2] >= 0]
+    return {"on": [[w[1], *w[3:]] for w in on], "own": [[w[1], *w[3:]] for w in own]}
 
 
 def _big(box):
@@ -92,39 +79,3 @@ def summary(samples):
     return {"samples": len(samples),
             "share": {state: round(sum(s == state for _, s in samples) / len(samples), 3) for state in WINDOW_STATES},
             "source": SOURCE}
-
-
-def main(argv=None):
-    """Samples the program's window state once per second for `seconds + 5` seconds into `out_csv`, each row stamped
-    with the wall clock in Unix ms (the summary matches it to hitches from started_unix_ms)."""
-    args = sys.argv[1:] if argv is None else argv
-    if len(args) < 3:
-        print("usage: window_state <out_csv> <seconds> <exe> [pid]", file=sys.stderr)
-        return 2
-    out_csv, seconds, exe = args[0], int(args[1]), args[2]
-    fixed_pid = int(args[3]) if len(args) >= 4 and args[3].isdigit() else None
-    stop = False
-
-    def _on_term(_signum, _frame):
-        nonlocal stop
-        stop = True
-
-    signal.signal(signal.SIGTERM, _on_term)
-    signal.signal(signal.SIGINT, _on_term)
-    with open(out_csv, "w", encoding="utf-8") as handle:
-        handle.write("unix_ms,state,covered_share\n")
-        handle.flush()
-        for _ in disk_io.ticks(seconds + 5, lambda: stop):
-            pids = [fixed_pid] if fixed_pid is not None else disk_io.matching_pids(exe)
-            if pids is None:  # ps failed: no row, rather than a no_window nobody saw
-                continue
-            found = snapshot(pids) if pids else {"on": [], "own": []}
-            if found is not None:
-                state, share = classify(found, set(pids))
-                handle.write(f"{int(time.time() * 1000)},{state},{'' if share is None else share}\n")
-                handle.flush()
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

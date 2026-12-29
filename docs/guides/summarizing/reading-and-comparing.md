@@ -1,6 +1,6 @@
 # Reading and comparing
 
-**Reader:** people who use `perf_compare`, `perf_check`, `perf_gate` and friends and want to know what each really does, or who change `analysis.py`. Reviewed 2026-11-17.
+**Reader:** people who use `perf_compare`, `perf_check`, `perf_gate` and friends and want to know what each really does, or who change `analysis.py`. Reviewed 2026-12-29.
 
 **In short:** once summaries exist, `analysis.py` lists them, compares two, builds a "normal range" from several equal runs,
 and checks a new run against it. Comparing only says what moved; checking says better, worse or same; a gate is a fixed bar.
@@ -21,7 +21,7 @@ Example: a program that compiles shaders in its first 3 seconds looks slow if th
 | `frames`, `frame_gpu_ms`, `frame_interval_ms`, `fps_estimate`, the lows, stutter, jitter | recomputed through the same `perf_report.frame_pacing` (`analysis.py::steady_summary`) |
 | the hitch count | gaps over the stored `threshold_ms`, with a tolerance of 0.002 ms because `frames.csv` rounds starts to 0.001 ms (`analysis.py::CSV_TOL_MS`, `analysis.py::steady_summary`) |
 | Metal memory `peak` | recomputed from the kept frames |
-| `gpu.start_latency_ms`, `thermal_state_share`, `process_rss_mib`, `encoders`, `gpu_idle`, `gpu_counters` | stay whole-run; `steady.whole_run` lists them (`analysis.py::steady_summary`) |
+| `gpu.start_latency_ms`, `thermal_state_share`, `process_rss_mib`, `process_footprint_mib`, `encoders`, `gpu_idle`, `gpu_counters` | stay whole-run; `steady.whole_run` lists them (`analysis.py::steady_summary`) |
 | `cpu` block, `throttling_analysis` | dropped (`analysis.py::steady_summary`) |
 | hitch **causes** | kept only for the 20 the summary lists; `causes_partial` says when there were more (`analysis.py::steady_summary`) |
 
@@ -34,11 +34,11 @@ With fewer than 2 frames left it refuses: `<run> has under 2 frames after the fi
 | Key | Appears when | Line |
 |---|---|---|
 | `too_short` | a run has under 100 frames | `analysis_compare.py::compare_summaries` |
-| `layer`, `context` | the runs differ in translation layer, commit or Instruments version ([recording guide](../recording/macos-journey.md#what-identifies-a-run)) | `analysis_compare.py::compare_summaries` |
+| `layer`, `context` | the runs differ in translation layer, commit or Instruments version ([recording guide](../recording/macos-journey.md#what-identifies-a-run)). `layer.same` is `null`, with the run in `layer.unknown_in`, when an older recording could not tell its layer; `layer.loaded_differs` names the DLLs both loaded that are not the same file | `analysis_compare.py::compare_summaries` |
 | `unpresented`, `noisy_environment` | one run stopped presenting; one run was flagged noisy | `analysis_compare.py::compare_summaries` |
 | `screen` | one run was recorded with the screen locked and the other not | `analysis_compare.py::compare_summaries` |
 | `power` | at the start, the runs differ in low power mode or in thermal warning (both known), or one run changed while it was recorded; the note says which, and `changed_in` names the run. A summary with no `machine.power` gets none ([power and heat](./power-and-heat.md)) | `analysis_compare.py::compare_summaries` |
-| `tier` | the tiers differ (a `light` run has no memory) | `analysis_compare.py::compare_summaries` |
+| `tier` | the tiers differ (a `light` run has no memory); a `quick` run beside another tier is refused, since FPS and GPU ms are measured another way | `analysis_compare.py::compare_summaries` |
 | `gpu_state` | the time-weighted performance level differs by 0.25 or more (0 all Minimum, 1 all Medium, 2 all Maximum): the same work takes more GPU ms in a lower state | `analysis_compare.py::compare_summaries`, `analysis_compare.py::gpu_state_level` |
 | `memory_pressure` | both measured memory the same way (its change), or a note that they did not | `analysis_compare.py::compare_summaries`, `analysis_compare.py::memory_pressure_change` |
 | `mismatch` | same-platform runs differ in `api.runtime`, `api.translation_layer`, `layer_kind`, dominant `present_mode` or a `machine.*` field (`chip`, `cpu_cores_p`, `cpu_cores_e`, `gpu_cores`, `ram_gib`, `macos`) (missing/`unknown` skipped; omitted when `measure` already flags Windows vs Metal); `tool_perf_compare` prepends a setup-mismatch item to `suggested_actions` | `analysis_compare.py::setup_mismatch`, `analysis.py::tool_perf_compare` |
@@ -67,12 +67,12 @@ The answer carries `regressed` and `improved` (metric, value, range of each), `u
 
 `perf_history prefix` lists the runs whose name starts with the prefix, oldest first, with six numbers and the change from first to last (`analysis.py::tool_perf_history`). It flags a series that mixes Windows and Metal and says "under 3 runs: not a trend yet" (`analysis.py::tool_perf_history`); read a trend as real only when it exceeds the `spread_pct` of equal runs (`analysis.py::tool_perf_history`).
 
-`perf_diagnose` (`:693-820`) is a rule-based reading of one summary: **a heuristic**: its recommendations are English sentences (they were Spanish before this change; see [limit 11](./limits.md)).
+`perf_diagnose` (`analysis.py::tool_perf_diagnose`) is a rule-based reading of one summary: **a heuristic**: its recommendations are English sentences (they were Spanish before this change; see [limit 11](./limits.md)).
 
 | Output | Rule (thresholds are in the code) | Line |
 |---|---|---|
 | `stutter_analysis.verdict` | `UNKNOWN` without the stutter number; `SEVERE_STUTTER` above 7 %; `MICRO_STUTTER` from 2 %; else `SMOOTH` | `analysis.py::tool_perf_diagnose` |
-| `bottleneck` | `MEMORY_PRESSURE_SUSPECTED` when variance is high (jitter at least 3 ms, or p95 minus p50 of the interval at least 5 ms) and the working set is at least 1500 MiB; `UNKNOWN` without `idle_share`; `CPU_SUBMISSION_BOUND` when `idle_share >= 0.25` (or `>= 0.20` with too many short encoders), or `DISPLAY_SYNCED` instead when the run is locked to the display (`display_synced_hz` is set: the idle time is the wait for the display); `GPU_BOUND` when `idle_share <= 0.15` and the GPU ms is at least 80 % of the interval; else `BALANCED` | `analysis.py::tool_perf_diagnose` |
+| `bottleneck` | `MEMORY_PRESSURE_SUSPECTED` when variance is high (jitter at least 3 ms, or p95 minus p50 of the interval at least 5 ms) and the working set (the largest of the program's resident memory, its footprint and its Metal memory) is at least 35 % of the RAM, or 1500 MiB when the summary does not say the RAM; `UNKNOWN` without `idle_share`; `CPU_SUBMISSION_BOUND` when `idle_share >= 0.25` (or `>= 0.20` with too many short encoders), or `DISPLAY_SYNCED` instead when the run is locked to the display (`display_synced_hz` is set: the idle time is the wait for the display); `GPU_BOUND` when `idle_share <= 0.15` and the GPU ms is at least 80 % of the interval; else `BALANCED` | `analysis.py::tool_perf_diagnose` |
 | `pauses` | only when there is one, and never beside `stuck`: each second or more with no frame and none of the program's GPU work, `{from_s, span_s, cpu_pct, kind, to_end}`. `kind` is `idle` (CPU under 25 %: a lock, another process, or a program with nothing new to draw), `busy` (50 % of a core or more: a loop, a load, or other threads working while the one that draws waits), `gpu` (a submission no program is named for lasted half the pause or more, so it may be a GPU hang) or `unclear`; `to_end` says it never drew again. From the 20 longest hitches of cause `idle_wait`, `cpu_or_wait` or `thermal`, with the window never seen covered or off screen, and `last_pause`; it does not name the function at fault | `analysis_advice.py::pauses` |
 | a stall at a steady beat, in `recommendations` and `suggested_actions` | four or more of the 20 longest hitches, of cause `idle_wait` or `cpu_or_wait` and with the GPU idle for half of each, end at even distances (within 3 %) over at least half of the run. The cause can be a timer of the program or the recording itself: three recordings of one large game under Wine stalled 84 to 139 ms every 5 s, always from the first second. To tell them apart, attach at another moment: the recording's stalls start at the same second again, the program's do not. A stall off the beat hides it, and so do more than 20 longer hitches | `analysis_advice.py::periodic_stalls` |
 | `unowned` | macOS, only when there is one and never beside `stuck`: GPU time with no process in the recording (`gpu_unattributed.busy_s`) is 10 % or more of that time plus the program's own (`gpu.channel_busy_s`): `{busy_s, share_pct, ms_per_frame}`, and the first recommendation and `why` say so. That work is not in the program's GPU ms, its passes or `bottleneck`, and the recording cannot say whose it is: a game's map menu had 71 % (20 ms for each frame), and 13 other recordings 0 to 1.9 %. `ms_per_frame` is null when the run stopped presenting. The 10 % is a chosen bar | `analysis_advice.py::unowned_work` |

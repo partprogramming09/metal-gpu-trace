@@ -1,17 +1,20 @@
 # From a trace to the summary
 
-**Reader:** people who change `perf_report.py` or want to know which tables of a recording feed which number. Reviewed 2026-11-17.
+**Reader:** people who change `perf_report.py` or want to know which tables of a recording feed which number. Reviewed 2026-12-29.
 
 **In short:** a `.trace` is a very large recording made by Apple's Instruments. One script asks Instruments for the tables it
 needs, keeps the program's own GPU work, and writes a small summary file. If the program stopped drawing to the screen part
 way through, the script notices and sets that stretch aside instead of letting it ruin the frame-rate figures.
+
+A recording with `tier` quick has no `.trace` and takes none of these steps: `quick_report.py` writes its summary from the
+numbers macOS keeps ([A quick recording](../recording/quick.md#how-it-works)).
 
 Back to the [guide index](./index.md).
 
 ![Eight boxes in two rows joined by arrows. Top row: export the contents and tables with xctrace; check the table of contents (a decision: no metal-gpu-intervals is an error, other absent tables go to missing_tables); read the launched program's GPU work; decide whether some work was never presented. Bottom row: the frame numbers, the optional tables, pacing and hitches, and writing the files.](./img/trace-to-summary.png)
 *Figure 1. What `perf_report.py` does with a `.trace`. HTML source: `docs/guides/summarizing/img/trace-to-summary.html`.*
 
-The command is `python3 -I src/metal_gpu_trace/perf_report.py <recording.trace> [--label NAME] [--out DIR] [--no-memory] [--counters]` (`perf_report.py:1-5`, `perf_report.py::main`; the trace is **positional**, `perf_report.py::main`). It prints the `gpu`, `metal_memory_mib` and `process_rss_mib` blocks (`perf_report.py::main`) and writes the files. Everything below is **confirmed** by the lines named; running it was **not reproduced** (no `.trace` at hand).
+The command is `python3 -I src/metal_gpu_trace/perf_report.py <recording.trace> [--label NAME] [--out DIR] [--no-memory] [--counters]` (the module docstring of `perf_report.py`, `perf_report.py::main`; the trace is **positional**, `perf_report.py::main`). It prints the `gpu`, `metal_memory_mib` and `process_rss_mib` blocks (`perf_report.py::main`) and writes the files. Everything below is **confirmed** by the lines named; running it was **not reproduced** (no `.trace` at hand).
 
 ## Step 1: export
 
@@ -19,8 +22,8 @@ The command is `python3 -I src/metal_gpu_trace/perf_report.py <recording.trace> 
 
 | Case | What happens | Line |
 |---|---|---|
-| The `.trace` folder is missing | `FileNotFoundError: no recording at <name>: perf_record.sh deletes the .trace once its summary is written, unless KEEP_TRACE=1`; the likely cause is that the trace was already deleted | `:52-54` |
-| `xctrace` 27.1 writes a table whole, then dies with `SIGTRAP` | `export` accepts the file if it ends at a row boundary or right after an empty table's schema (`complete_xml`); a file cut elsewhere is `xctrace export of <name> failed (exit N): <last line of stderr>`. A test pins the three cases (`tests/test_report.py::test_report`, inside `test_report`; not run) | `:69-78`, `:60-61`, `:62-65` |
+| The `.trace` folder is missing | `FileNotFoundError: no recording at <name>: perf_record.sh deletes the .trace once its summary is written, unless KEEP_TRACE=1`; the likely cause is that the trace was already deleted | `perf_report.py::export` |
+| `xctrace` 27.1 writes a table whole, then dies with `SIGTRAP` | `export` accepts the file if it ends at a row boundary or right after an empty table's schema (`complete_xml`); a file cut elsewhere is `xctrace export of <name> failed (exit N): <last line of stderr>`. A test pins the three cases (`tests/test_report.py::test_report`, inside `test_report`; not run) | `perf_report.py::complete_xml`, `perf_report.py::export` |
 
 Only the **first run** of the trace is read (xpath `run[@number="1"]`, `perf_report.py::table_xpath`). A table of millions of rows is read without building a tree: `rows` makes a first pass to find which `id`s a later `ref` names and keeps only those cells (`perf_report.py::referenced_ids`, `perf_report.py::rows`). If a later step fails, the temporary files are removed anyway (`finally`, `perf_report.py::summarize`).
 

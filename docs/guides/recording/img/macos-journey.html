@@ -23,7 +23,7 @@ svg{width:700px;max-width:100%;display:block}
 <div class="diagram-container">
 <svg viewBox="0 0 800 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="macos-journey-title macos-journey-desc">
 <title id="macos-journey-title">One macOS recording</title>
-<desc id="macos-journey-desc">A request passes the tool checks and the wrapper's preflight, then starts the script in its own process group. The server watches it once a second, then finishes and replies. A cancel or an overrun leads to the kill sequence, which deletes the new files and saves nothing.</desc>
+<desc id="macos-journey-desc">A request passes the tool checks and the wrapper's preflight, then starts the script in its own process group, which runs the program with Instruments or, with tier quick, without it. The server watches it once a second, then finishes and replies. A cancel or an overrun leads to the kill sequence, which deletes the new files and saves nothing.</desc>
 <defs>
 <marker id="mj-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="mj-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -72,10 +72,10 @@ svg{width:700px;max-width:100%;display:block}
 <text x="100" y="452">Kill sequence</text>
 </g>
 <g font-family="Geist, system-ui, sans-serif" font-size="14" fill="#4f5d75" text-anchor="middle">
-<text x="100" y="140">tool_perf_record</text><text x="100" y="158">tier to 3 settings</text>
+<text x="100" y="140">tool_perf_record</text><text x="100" y="158">tier: what to record</text>
 <text x="300" y="140">check levers, env,</text><text x="300" y="158">workload, program</text>
 <text x="500" y="140">(preflight) first</text><text x="500" y="158">then record_run</text>
-<text x="700" y="140">own process group</text><text x="700" y="158">runs the program</text>
+<text x="700" y="140">runs the program,</text><text x="700" y="158">with Instruments</text><text x="700" y="176">or without (quick)</text>
 <text x="100" y="308">every second: check</text><text x="100" y="326">deadline and cancel</text>
 <text x="300" y="308">server adds layer,</text><text x="300" y="326">context and tier</text>
 <text x="500" y="308">summary to client</text><text x="500" y="326">or error</text>

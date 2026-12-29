@@ -47,9 +47,9 @@
   <div class="frame">
     <h1>From a recording to disk: who writes what, and when the lock is held</h1>
     <div class="diagram-container">
-      <svg viewBox="0 0 1000 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-recording-to-disk-title data-recording-to-disk-desc">
+      <svg viewBox="0 0 1000 850" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="data-recording-to-disk-title data-recording-to-disk-desc">
         <title id="data-recording-to-disk-title">A recording on macOS, from the first check to the files on disk</title>
-        <desc id="data-recording-to-disk-desc">Five actors: the MCP server, the lock, the script perf_record.sh, the report perf_report.py and the runs folder. Eight numbered steps: the server checks the lock; the script takes it; the script and Instruments write the samplers and the trace; the script starts the report; the report writes the tables and a first summary; the script deletes the trace and applies KEEP_RUNS; the script frees the lock; the server finishes, applies the disk limit and rewrites the summary. The lock is held from step 2 to step 7.</desc>
+        <desc id="data-recording-to-disk-desc">Five actors: the MCP server, the lock, the script perf_record.sh, the report perf_report.py and the runs folder. Eight numbered steps: the server checks the lock; the script takes it; the sampler writes its tables while Instruments writes the trace; the script starts the report; the report writes the tables and a first summary; the script deletes the trace and applies KEEP_RUNS; the script frees the lock; the server finishes, applies the disk limit and rewrites the summary. The lock is held from step 2 to step 7. With tier quick there is no trace, and quick_report.py writes the summary alone.</desc>
         <defs>
           <marker id="drd-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
           <marker id="drd-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -117,8 +117,8 @@
         <g font-family="Geist Mono, monospace" font-size="16" fill="#2d3142" text-anchor="middle">
           <text x="200" y="178">1 check pid</text>
           <text x="400" y="236">2 mkdir lock, write pid</text>
-          <text x="700" y="294">3 samplers + .trace</text>
-          <text x="600" y="352">4 run perf_report</text>
+          <text x="700" y="294">3 sampler + .trace</text>
+          <text x="600" y="352">4 run the report</text>
           <text x="800" y="410" fill="#bf4520" font-weight="600">5 tables, first .json</text>
           <text x="700" y="468">6 rm .trace, KEEP_RUNS</text>
           <text x="400" y="526">7 rm lock</text>
@@ -135,6 +135,8 @@
         <text x="672" y="700" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">dashed = read only</text>
         <text x="24" y="736" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">run by hand (perf_record.sh alone): no steps 1 and 8, so no disk limit</text>
         <text x="24" y="768" font-family="Geist Mono, monospace" font-size="16" fill="#4f5d75">Windows: its own lock code</text>
+        <text x="24" y="800" font-family="Geist Mono, monospace" font-size="16" fill="#bf4520">tier quick: no Instruments and no .trace; in step 4 quick_report.py asks</text>
+        <text x="24" y="824" font-family="Geist Mono, monospace" font-size="16" fill="#bf4520">macOS for the numbers, and step 5 writes the .json alone</text>
       </svg>
     </div>
   </div>

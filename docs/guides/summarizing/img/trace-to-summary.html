@@ -21,7 +21,7 @@ svg{width:700px;max-width:100%;height:auto;display:block}
 <h1>What perf_report.py does with a .trace</h1>
 <svg viewBox="0 0 800 488" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ts-title ts-desc">
 <title id="ts-title">What perf_report.py does with a .trace</title>
-<desc id="ts-desc">Eight steps in two rows: perf_report.py exports the trace tables with xctrace, checks the table of contents (a missing metal-gpu-intervals is an error, other missing tables go to missing_tables), reads the launched program's GPU work, detects unpresented work, then computes the frame numbers, the optional tables, pacing and hitches, and writes the files.</desc>
+<desc id="ts-desc">Eight steps in two rows: perf_report.py exports the trace tables with xctrace, checks the table of contents (a missing metal-gpu-intervals is an error, other missing tables go to missing_tables), reads the launched program's GPU work, detects unpresented work, then computes the frame numbers, the optional tables, pacing and hitches, and writes the files. A recording of tier quick has no .trace and takes none of these steps.</desc>
 <defs>
 <marker id="ts-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
 <marker id="ts-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
@@ -92,6 +92,7 @@ svg{width:700px;max-width:100%;height:auto;display:block}
 <text x="72" y="469" font-family="'Geist Mono', ui-monospace, monospace" font-size="14" fill="#4f5d75">decision</text>
 <rect x="200" y="456" width="28" height="16" rx="3" fill="#f5f5f5" stroke="#2d3142"/>
 <text x="240" y="469" font-family="'Geist Mono', ui-monospace, monospace" font-size="14" fill="#4f5d75">step</text>
+<text x="768" y="469" text-anchor="end" font-family="'Geist Mono', ui-monospace, monospace" font-size="14" fill="#bf4520">tier quick has no .trace: quick_report.py</text>
 </svg>
 </div>
 </body>

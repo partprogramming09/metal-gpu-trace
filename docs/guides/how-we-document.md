@@ -5,7 +5,7 @@ description: The documentation habits of metal-gpu-trace, which ones a test enfo
 
 # How this project is documented
 
-**Reader:** people who want to copy these habits into their own repository, and contributors who write docs here. Reviewed 2026-11-23.
+**Reader:** people who want to copy these habits into their own repository, and contributors who write docs here. Reviewed 2026-12-29.
 
 **In short:** every claim has a reader, a date and a proof, and where a mistake is cheap to make a test catches it. Eight habits follow. The first four are checked by tests; the rest are kept by habit and review. Use it as a checklist.
 
@@ -25,7 +25,11 @@ description: The documentation habits of metal-gpu-trace, which ones a test enfo
 | **A reader line** | Every page starts with `**Reader:**`, naming who it is for (people, or a more specific reader). The page is written for that reader only. |
 | **A review date** | `Reviewed YYYY-MM-DD` says when someone last checked the page against the code. Update it when you change the code the page describes. |
 | **Evidence labels** | A technical claim is **confirmed** (checked with a command, today), **probable** (read in code, not run) or **speculation**. A fact from outside the repository that was not checked is marked **not verified**. Never state a number you did not measure. |
-| **Names, not line numbers** | Cite a function or a test by name: names stay, line numbers drift. [HTTP in detail](./server-and-transport/http.md) is the model. The shell scripts (`perf_record.sh`, `prune_runs.sh`) have no function to name for most of what a page cites, so those citations keep their line numbers and are re-checked when the script changes; a module's opening comment is cited as "the module docstring of `x.py`". |
+| **Names, not line numbers** | Cite a function or a test by name: names stay, line numbers drift. [HTTP in detail](./server-and-transport/http.md) is the model. The shell scripts (`perf_record.sh`, `prune_runs.sh`) are cited by function where there is one (`perf_record.sh::cleanup`) and by line elsewhere: those numbers are re-checked when the script changes, last on 2026-12-29; a module's opening comment is cited as "the module docstring of `x.py`". |
+
+## Diagrams
+
+Each diagram is an HTML page with one inline SVG, and the PNG beside it is that SVG at twice its size, so change the page and export it again: never edit the PNG. The README's drawing is two SVG files, for light and dark pages. Look at the exported picture before committing it, and update its description (`<desc>`) and the text under it in the guide, which screen readers use.
 
 ## Layers of reading
 

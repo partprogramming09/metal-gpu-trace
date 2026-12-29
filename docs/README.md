@@ -38,7 +38,7 @@ ADR status: proposed · accepted · rejected · superseded by NNNN.
 | [guides/run-from-a-clone.md](guides/run-from-a-clone.md) | Commands to run the server, the scripts and the checks from a clone |
 | [guides/what-ci-checks.md](guides/what-ci-checks.md) | What GitHub runs on every change, what only a Mac, a PC or a person can check, and the short list to run on a Mac before a release |
 | [guides/data-and-lifecycle/](guides/data-and-lifecycle/index.md) | What a recording leaves on disk, the summary key by key, the two retention settings, the cache and the lock |
-| [guides/recording/](guides/recording/index.md) | The path of one recording, why one at a time and 30 s under Wine, what preflight checks and says, the test programs and their pins, the Windows engine, what happens when it fails |
+| [guides/recording/](guides/recording/index.md) | The path of one recording, a quick recording without Instruments, the graphics layers down to Metal, why one at a time and 30 s under Wine, what preflight checks and says, the test programs and their pins, the Windows engine, what happens when it fails |
 | [guides/summarizing/](guides/summarizing/index.md) | How a `.trace` becomes the summary, how each number is computed, what compare, check and gate decide, the experiments, noise, what happens when it fails |
 | [guides/reading-traces/](guides/reading-traces/index.md) | The tools that read a `.trace` or a `.gputrace`, windows and paging, Chrome-trace export, what the code assumes about a capture, what happens when it fails |
 | [guides/server-and-transport/](guides/server-and-transport/index.md) | Starting over stdio and HTTP, the registry, the worker, the HTTP checks, the logs, what happens when it fails |

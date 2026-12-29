@@ -13,30 +13,30 @@ changing the recorder so the cleanup keeps working. Example: if the client cance
 |---|---|---|---|
 | A preflight check fails | The message in the [table](./preflight.md) | Nothing: no process was started | `preflight.py::check` |
 | `memory_pressure` is missing, or does not reach the percentage in 90 s | `memory_pressure is not available`, or `memory_pressure did not reach that free percentage; the Mac may already be below it` | Nothing; the helper is stopped | `recording.py::hold_memory_pressure` |
-| The script itself refuses (label, program header, no process to attach to, disk, lock) | `recording failed (exit N): <the script's last line>`; exit 2 for arguments, 4 for disk, 3 for the lock | Nothing: the script exits before it takes the lock or writes | `perf_record.sh:10-24`, `:37`, `:47-50`; `recording.py::run_recording` |
-| Instruments fails or dies at once | `recording failed (exit 1): no recording at <path>` | Nothing: the trap deletes the run's files | `perf_record.sh:139-156`; `test_script_failure_cleanup` `:534` |
+| The script itself refuses (label, program header, no process to attach to, disk, lock) | `recording failed (exit N): <the script's last line>`; exit 2 for arguments, 4 for disk, 3 for the lock | Nothing: the script exits before it takes the lock or writes | `perf_record.sh:14-43`, `:64`, `::busy`; `recording.py::run_recording` |
+| Instruments fails or dies at once | `recording failed (exit 1): no recording at <path>` | Nothing: the trap deletes the run's files | `perf_record.sh:348-390`; `test_script_failure_cleanup` |
 | Instruments dies **part-way** | See [below](#what-happens-if-instruments-dies-part-way) | | |
 | The client cancels | `the recording was cancelled; nothing was saved` | Nothing (the [kill sequence](./macos-journey.md#the-kill-sequence)) | `recording.py::run_recording` |
 | The recording runs past its deadline | `the recording took over N s and was stopped; nothing was saved. The likely cause is a hidden window: ...` | Nothing | `recording.py::run_recording` |
 | The program does no GPU work | `the program did no GPU work: it ended (<reason>) after N s of recording, and its summary was not saved; check that it starts (under Wine: the Wine build, the prefix and the program's own log)` | The `.trace` only if it was asked to be kept; the message says so | `recording.py::run_recording` |
-| The server dies mid-recording | Nothing to see | A watcher loop in the script stops the program and Instruments | `perf_record.sh:82-92` |
+| The server dies mid-recording | Nothing to see | A watcher loop in the script stops the program and Instruments | `perf_record.sh:174-187` |
 | `wine --version` hangs | The layer's version is `null`; the recording goes on | | `recording.py::layer_of` |
-| Two recordings race for a lock whose owner is dead | One takes it, the other gets `another recording is running` | | `perf_record.sh:44-61`, [data guide](../data-and-lifecycle/cache-and-lock.md#the-lock) |
+| Two recordings race for a lock whose owner is dead | One takes it, the other gets `another recording is running` | | `perf_record.sh::dead_owner`, [data guide](../data-and-lifecycle/cache-and-lock.md#the-lock) |
 
 ### What happens if Instruments dies part-way
 
-`xcrun xctrace record ... || true` ignores the exit status on purpose (`perf_record.sh:140-151`), so the script always
-continues to `kill $sampler` (`:155`) and then:
+`xcrun xctrace record ... || true` ignores the exit status on purpose (`perf_record.sh:348-379`), so the script always
+continues to `kill $sampler` (`:380`) and then:
 
-- **No** `.trace` folder: exit 1 with `no recording at <path>` (`:156`), and the `EXIT` trap deletes the run's files
-  (`:71`). Pinned by `test_script_failure_cleanup`, where a stub `xcrun` exits at once.
-- A `.trace` folder **exists** (partial): the script runs the report on it (`:160`). **Not reproduced**: no real `xctrace`
-  was killed. By the code, either `perf_report.py` exits non-zero (`set -e`, `:5`), the trap deletes the run and the error
+- **No** `.trace` folder: exit 1 with `no recording at <path>` (`:390`), and the `EXIT` trap deletes the run's files
+  (`::cleanup`). Pinned by `test_script_failure_cleanup`, where a stub `xcrun` exits at once.
+- A `.trace` folder **exists** (partial): the script runs the report on it (`:396`). **Not reproduced**: no real `xctrace`
+  was killed. By the code, either `perf_report.py` exits non-zero (`set -e`, `:6`), the trap deletes the run and the error
   is `recording failed (exit N): <last line>`, or it writes a summary of what was readable; with no GPU intervals the
   server turns it into `the program did no GPU work` and deletes the run (`recording.py::run_recording`). Which happens depends
   on `perf_report.py`, the subject of a later guide.
-- **The server** is killed, not Instruments: the script's watcher loop notices (`kill -0 $PERF_PARENT_PID`, `:84`), stops
-  the program, kills `xctrace` and the report, and ends the script, whose trap cleans up (`:82-92`).
+- **The server** is killed, not Instruments: the script's watcher loop notices (`kill -0 $PERF_PARENT_PID`, `:177`), stops
+  the program, kills `xctrace` and the report, and ends the script, whose trap cleans up (`:174-187`).
 - **Another app started instead of the program**: xctrace has macOS start what it launches, and macOS can pick an app
   registered under the same name, such as a Wine wrapper bundle named after an `.exe`. That app ends in a second
   with `exit(0)` and the run has no GPU work. `perf_record.sh` launches `/bin/sh`, which runs the program in place, so

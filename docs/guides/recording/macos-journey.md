@@ -1,6 +1,6 @@
 # The macOS journey
 
-**Reader:** people who change `recording.py` or `perf_record.sh`. Reviewed 2026-11-18. Labels: see [Recording](./index.md#how-to-read-the-labels).
+**Reader:** people who change `recording.py` or `perf_record.sh`. Reviewed 2026-12-29. Labels: see [Recording](./index.md#how-to-read-the-labels).
 
 **In short:** a recording request goes through five stages: it becomes a command, a wrapper checks and prepares the Mac,
 a script is started with a clean environment, the server watches it once a second, and when the script returns the
@@ -10,7 +10,7 @@ everything the run created. Every run also records which translation layer it ra
 Everything below is **confirmed** by the lines named. The files it leaves are in the
 [data guide](../data-and-lifecycle/files-on-disk.md#what-a-recording-leaves-on-disk).
 
-![Boxes left to right: request, tool checks, wrapper with preflight, script in its own process group, watch loop every second, finish and reply. Below the watch loop an arrow for cancel or overrun leads to the kill sequence.](./img/macos-journey.png)
+![Boxes left to right: request, tool checks, wrapper with preflight, script in its own process group (which runs the program with Instruments or, with tier quick, without), watch loop every second, finish and reply. Below the watch loop an arrow for cancel or overrun leads to the kill sequence.](./img/macos-journey.png)
 *Figure 1. One macOS recording and the exit by cancel or overrun. HTML source: `img/macos-journey.html`.*
 
 ## Step 1: the request becomes a command
@@ -21,11 +21,12 @@ Everything below is **confirmed** by the lines named. The files it leaves are in
 
    | Tier | Metal memory | GPU counters | `.trace` kept | What it costs |
    |---|---|---|---|---|
+   | `quick` (macOS 27) | no | no | none is made | no Instruments: FPS and mean GPU time only ([A quick recording](./quick.md)) |
    | `light` | no | no | no | seconds of read-back: to iterate |
    | `standard` (default) | yes | no | no | the memory table is the slowest to read |
    | `deep` | yes | yes | yes (unless the disk limit drops it) | counters add about 40 s of read-back per recorded second (`recording.py::tool_perf_record`) |
 
-   A `memory` or `counters` passed on its own replaces that part of the tier. `deep` is refused on Windows (`recording.py::tool_perf_record`).
+   A `memory` or `counters` passed on its own replaces that part of the tier, except in `quick`, which refuses both (`recording.py::check_quick`). `deep` is refused on Windows (`recording.py::tool_perf_record`).
 2. `check_levers` refuses a `memory_free_pct` outside 20 to 60 and either lever on Windows (`recording.py::check_levers`).
 3. `check_env` accepts only space-separated `NAME=VALUE` pairs (`recording.py::check_env`): the script splits on spaces.
 4. With `workload`, `workloads.workload_command` supplies the program, Wine mode, arguments and environment
@@ -58,10 +59,11 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 |---|---|---|
 | `PERF_OUT` | always | the runs folder (`config.OUT`) |
 | `PERF_LOCK` | always | the lock folder (`config.LOCK`), shared with the server |
-| `PERF_PARENT_PID` | always | the server's pid: the script stops its program if the server dies (`perf_record.sh:82-92`) |
+| `PERF_PARENT_PID` | always | the server's pid: the script stops its program if the server dies (`perf_record.sh:174-187`) |
 | `PERF_ENV` | always | the program's `NAME=VALUE` variables, from the environment plus `env` and the workload |
 | `PERF_MEMORY=0` | `memory` is false | skip the Metal memory table |
 | `KEEP_TRACE=1` | tier `deep` | keep the `.trace` |
+| `PERF_QUICK=1` | tier `quick` | run the program without Instruments |
 | `PERF_PREFIX` | `background` | run the program under `taskpolicy -b` (`recording.py::BACKGROUND_PREFIX`) |
 | `PERF_INSTRUMENTS` | counters | add the `Metal GPU Counters` instrument |
 | `PERF_FOLLOW` | a 32-bit program under a Wine built for arm64 | record every process, and summarize the program's ([below](#a-32-bit-program-under-an-arm64-wine)) |
@@ -69,6 +71,42 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 `KEEP_RUNS` and `PERF_MIN_FREE_GB` are read by the script from the environment the server passed on (`dict(os.environ, ...)`, `recording.py::run_recording`).
 Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `recording.py::layer_of`) and
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
+
+## Which layers a program draws through
+
+![Six roads from a program to Metal: Direct3D through a layer that draws with Metal (DXMT, Mullion, D3DMetal, mtld3d); Direct3D through DXVK, vkd3d or vkd3d-proton, then Vulkan with MoltenVK or KosmicKrisp; Direct3D through Wine's own wined3d, then OpenGL; Vulkan through MoltenVK or KosmicKrisp; OpenGL ES through ANGLE; and Metal itself.](./img/graphics-layers.png)
+*Figure 2. The layers told apart. HTML source: `img/graphics-layers.html`.*
+
+The summary's `graphics_api.chain` says it from the program's API down to Metal. Checked on 2026-12-29 (M1 Pro, macOS 27.2):
+
+| Chain | Seen with |
+|---|---|
+| `d3d11 > dxmt > metal` | an arm64 Wine, 64-bit and 32-bit programs |
+| `d3d11 > mullion > metal`, `d3d12 > mullion > metal` | an arm64 Wine; Direct3D 11 also with an x86-64 one |
+| `d3d12 > vkd3d-proton > vulkan > moltenvk > metal`, and with `kosmickrisp` | an arm64 Wine |
+| `d3d11 > d3dmetal > metal`, `d3d12 > d3dmetal > metal` | CrossOver, whose `wine` drops `WINEDEBUG`, so the answer is `medium`; with Direct3D 12 the layer was told, but the test program did not draw |
+| `d3d9 > dxvk > vulkan > kosmickrisp > metal`, and with `d3d11` | an arm64 Wine; Direct3D 11 from a DLL beside the program |
+| `d3d9 > mtld3d > metal` | an arm64 Wine; mtld3d stops drawing when its window is covered or the screen locked, unless its `debug.presentOccluded` is on |
+| `d3d11 > wined3d > opengl > metal` | Wine's own Direct3D |
+| `vulkan > moltenvk > metal`, `opengles > angle > metal`, `metal` | native programs |
+
+A real game (Direct3D 11) gave `d3d11 > dxmt > metal` and `d3d11 > mullion > metal`, both `medium`: it also loads Wine's Direct3D 9.
+
+- **By what is loaded, not by folders.** `sampler.py` lists the graphics files each process maps, and Wine names the DLLs it loads
+  (`WINEDEBUG=-all,+loaddll,+pid`; a `WINEDEBUG` of your own wins). A launcher and its game write to one log: the `.exe` each Wine
+  process loaded says whose a DLL is. Layers share file names, so each is told by a word its code holds
+  (`graphics_stack.py::MARKS`).
+- **Another layer is not guessed.** It gives `unknown` with `low`, and `files` still tells one build from another.
+- **`medium` is a guess**: two Direct3D that could both draw, a Wine that told nothing (an attached program), DLLs that may be another
+  process's, or a native program. A Direct3D put there beats Wine's own.
+- **A Direct3D 8 or 10 program is named by its own API**, though DXVK and DXMT load their 9 or 11 to answer it.
+- Two runs share a layer when the files both loaded are the same (`perf_compare`: `layer.loaded_differs` names the ones that are
+  not). A Direct3D that only one of them loaded is no other layer.
+- Not seen: a MoltenVK or ANGLE linked into the program itself, as Chrome's, which looks like plain Metal: a native `metal` is
+  `medium`.
+- A recording older than this block cannot tell the layers of a Wine built for arm64, of one given `WINEDLLPATH`, or of
+  one whose own DLLs were replaced:
+  `perf_compare` answers `layer.same: null` and names it in `layer.unknown_in`.
 
 ## A 32-bit program under an arm64 Wine
 
@@ -186,8 +224,8 @@ layers" before it says one is faster (`recording.py::layer_change`).
 | **`layer_of`** | The translation layer the recording ran on. `native` gives `{"none": "native Metal, no translation layer"}`, `attach` gives `{"unknown": ...}` | `recording.py::layer_of` |
 | (with Wine) version | `wine_version`, which joins CrossOver's "Product Name" and "Public Version" lines | `recording.py::wine_version` |
 | (with Wine) overrides | The `WINEDLLOVERRIDES` the script will pass, and the prefix's DLL overrides read from `user.reg` (`registry_overrides`) | `recording.py::registry_overrides` |
-| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
+| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`; and `d3d8` and `d3d9` when `WINEDLLPATH` brings them) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
 | **`run_context`** | The short commit and whether tracked files changed, of the repository holding the project file, and `xctrace`'s version. It drops every `GIT_*` variable so none can point git elsewhere, and leaves out branch, path and user name: summaries are shared | `recording.py::run_context` |
 
-- Which of the two DLL copies Wine really loads is **not known** (`recording.py::layer_of`: Instruments does not keep Wine's own log), so the fingerprint treats the prefix's copy as effective when it exists (`recording.py::effective_dlls`).
+- The fingerprint is read before the program runs, so it is where Wine is **expected** to look: the prefix's copy when it exists and is not a stand-in for Wine's own (`prefix_is_builtin`), else that of `WINEDLLPATH` (`dll_path`, in each DLL and with the folders' names), else Wine's (`builtin`) (`recording.py::effective_dlls`). What was loaded is in [`graphics_api.files`](#which-layers-a-program-draws-through).
 - A workload through MoltenVK or Rosetta passes its own `layer` (`workloads.workload_layer`, `workloads.py::workload_layer`), so a comparison against native says "different layers".

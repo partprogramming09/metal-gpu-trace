@@ -5,7 +5,7 @@ description: What metal-gpu-trace is, who it is for and how it is used, in plain
 
 # What this is about
 
-**Reader:** anyone arriving at the project: what it is, who it is for, and which guide to read next. Reviewed 2026-11-23.
+**Reader:** anyone arriving at the project: what it is, who it is for, and which guide to read next. Reviewed 2026-12-29.
 
 **In short:** metal-gpu-trace measures how hard a program works the graphics chip of a Mac or a Windows PC and whether its pictures come out evenly; each guide below explains one part.
 
@@ -13,20 +13,24 @@ description: What metal-gpu-trace is, who it is for and how it is used, in plain
 metal-gpu-trace measures how hard a program works the graphics chip (the GPU) of a Mac with Apple silicon or a Windows PC, and whether its pictures come out evenly.
 
 ## Install it in one command
-`uvx metal-gpu-trace init` adds the server to the AI apps it finds (Claude Code, Claude Desktop, Cursor, Codex CLI) with the absolute path of `uvx`, and never overwrites your other servers (a `.bak` copy is made first). `--dry-run` shows what it would write; `--client` names one app; `--wine DIR` sets the Wine directory; `--project` writes the project's own file instead (it holds paths of this machine: keep it out of git). The README has the details.
+`uvx metal-gpu-trace init` adds the server to the AI apps it finds (Claude Code, Claude Desktop, Cursor, Codex CLI) with the absolute path of `uvx`, and never overwrites your other servers (a `.bak` copy is made first). `--dry-run` shows what it would write; `--client` names one app; `--wine DIR` sets the Wine directory; `--project` writes the project's own file instead (it holds paths of this machine: keep it out of git). The [README](https://github.com/partprogramming09/metal-gpu-trace#one-command-init) has the details.
 
 ## What problem it solves
-People who port or test games and apps on a Mac, Windows games run through Wine included, need numbers, not impressions, to know whether a change made the program faster. On a Mac the tool has Instruments (Apple's profiler, installed with Xcode) record the program; on Windows it uses PresentMon. Either way it hands back a short summary; run it again after a change and it says whether the program got faster, slower or stayed the same. It does not fix the program, and it needs Xcode to record on a Mac.
+People who port or test games and apps on a Mac, Windows games run through Wine included, need numbers, not impressions, to know whether a change made the program faster. On a Mac the tool has Instruments (Apple's profiler, installed with Xcode) record the program, or reads the frame rate and GPU time that macOS 27 keeps by itself ([a quick recording](./recording/quick.md)); on Windows it uses PresentMon. Either way it hands back a short summary; run it again after a change and it says whether the program got faster, slower or stayed the same. It does not fix the program, and on a Mac it needs Xcode for anything beyond FPS and GPU time.
 
 ## How it is used, with an example
 You ask your AI agent: "Record my app for 30 seconds, then tell me its FPS and how long the GPU takes per frame." The agent calls the server, which records, and answers with frames per second, the GPU time per frame, how often the picture stutters and how much memory was used. After a change you ask for the same recording and a comparison. Repeat a run before calling a difference real.
+
+![Your AI agent asks the metal-gpu-trace server, which records with Instruments, with macOS 27 itself or with PresentMon on Windows. That writes the summary files, and you get comparisons, checks and a diagnosis.](../diagrams/how-it-works.png)
+*Figure 1. From the question to the answer. HTML source: `docs/diagrams/how-it-works.html`.*
 
 ## The main pieces
 
 | Piece | What it is | What it is for |
 |---|---|---|
 | MCP server | A small helper program that gives an AI agent new tools | Receives the agent's requests over stdio or HTTP |
-| Recording | `perf_record` and its scripts, driving Instruments | Produces a `.trace` and a short summary |
+| Recording | `perf_record` and its scripts, with Instruments or, with `tier` quick, without it | Runs the program and leaves a short summary |
+| Graphics layers | `graphics_stack` | Names what stands between the program and Metal, such as DXMT or MoltenVK |
 | Summary and analysis | `perf_report`, `analysis` | Turns a `.trace` into numbers and compares two runs |
 | `.gputrace` captures | `frame_capture`, `gputrace_read` | Takes a Metal capture of two frames (macOS 27) and reads one without Xcode |
 | Project file | `metal-gpu-trace.json` | Names the project and the folder of its recordings |
@@ -47,7 +51,7 @@ You ask your AI agent: "Record my app for 30 seconds, then tell me its FPS and h
   built key by key, and which of `KEEP_RUNS` and `METAL_TRACE_MAX_DISK_MB` deletes what.
 - [Recording](./recording/): the whole path of a recording, why one runs at a time and 30 s or more under Wine, what
   `preflight` checks and what it says when it refuses, the test programs and their pinned downloads, the Windows engine,
-  and what happens when a recording fails.
+  what a [quick recording](./recording/quick.md) without Instruments gives, [which graphics layers](./recording/macos-journey.md#which-layers-a-program-draws-through) are told apart, and what happens when a recording fails.
 - [Summarizing and analyzing](./summarizing/): how a `.trace` becomes the summary (the tables read and what a missing one
   does), how FPS, the 1 % low, stutter and hitches are computed, what `perf_compare`, `perf_check` and `perf_gate` compare,
   the experiments, how better, worse and same are decided, and what happens when it fails.

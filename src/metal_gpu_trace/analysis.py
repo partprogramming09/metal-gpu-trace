@@ -85,7 +85,7 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
     if prefix is not None and not paths.name_ok(prefix):
         raise paths.ToolError("a prefix holds only letters, digits, '.', '_' and '-'")
     if tier is not None and tier not in recording.TIERS:
-        raise paths.ToolError("tier is one of light, standard, deep")
+        raise paths.ToolError(f"tier is one of {', '.join(recording.TIERS)}")
     if layer is not None and not (isinstance(layer, str) and layer):
         raise paths.ToolError("layer is a word of the layer label, such as dxmt or native")
     if min_frames is not None and (isinstance(min_frames, bool) or not isinstance(min_frames, int) or min_frames < 0):
@@ -111,6 +111,7 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
                          "gpu_ms_mean": (gpu.get("frame_gpu_ms") or {}).get("mean"),
                          "metal_mib_peak": (s.get("metal_memory_mib") or {}).get("peak"),
                          "rss_mib_max": (s.get("process_rss_mib") or {}).get("max"),
+                         "footprint_mib_max": (s.get("process_footprint_mib") or {}).get("max"),
                          "trace_kept": path.with_suffix(".trace").is_dir() and not path.with_suffix(".trace").is_symlink(),
                          "tables_kept": tabledb.path_for(path.with_suffix(".trace")).is_file() and not tabledb.path_for(path.with_suffix(".trace")).is_symlink(), "layer": label})
         except (paths.ToolError, *paths.MALFORMED):  # a summary still being written, or a file that is not one
@@ -168,6 +169,7 @@ def tool_perf_matrix(runs, reference=None, skip_s=0):
     if reference not in names:
         raise paths.ToolError("reference is one of runs")
     summaries = {name: steady_summary(name, skip_s) for name in names}
+    analysis_compare.refuse_mixed_quick(summaries.values())
     result = {"reference": reference, "runs": analysis_compare.matrix(summaries, reference),
               "too_short": [n for n, s in summaries.items() if (s.get("gpu") or {}).get("frames", 0) < 100]}
     warnings = []
@@ -209,6 +211,7 @@ def tool_perf_baseline(name=None, runs=None, skip_s=0):
             runs = [runs]
         skip = paths.check_skip(skip_s)
         summaries = [steady_summary(r, skip) for r in runs]
+        analysis_compare.refuse_mixed_quick(summaries)
         baselines[name] = {"runs": list(runs), "set": time.strftime("%Y-%m-%d"), "summaries": summaries,
                            **({"skip_s": skip} if skip else {})}
         config.OUT.mkdir(parents=True, exist_ok=True)
@@ -251,6 +254,7 @@ def tool_perf_check(run, baseline, margin_pct=3):
         raise paths.ToolError(f"no reference {baseline}; perf_baseline with no arguments lists them")
     ref = baselines[baseline]
     s = steady_summary(run, ref.get("skip_s", 0))
+    analysis_compare.refuse_mixed_quick([*ref["summaries"], s])
     span = ranges(ref["summaries"])
     worse, better, unchecked = [], [], []
     cross = measurement(ref["summaries"][0]) != measurement(s)
@@ -291,6 +295,8 @@ def tool_perf_check(run, baseline, margin_pct=3):
     if cross:
         result["hint_measure"] = "the reference and the run come from Windows and Metal: GPU ms and encoder numbers do not " \
                                  "measure the same thing, so only FPS decides"
+    elif measurement(s) == "quick":
+        result["hint_unchecked"] = "tier quick records no encoders: FPS and GPU ms per frame decide"
     elif unchecked:
         result["hint_unchecked"] = "a summary written before version 0.4.0 has no encoder numbers; record it again"
     return result
@@ -328,7 +334,11 @@ def tool_perf_history(prefix, limit=50, skip_s=0):
     rows = rows[-max(1, min(int(limit), config.MAX_LIMIT)):]
     result = {"prefix": prefix, "runs": rows,
               "change": {k: change(rows[0][k], rows[-1][k]) for k in HISTORY}}
-    if len({r["source"] for r in rows}) > 1:
+    kinds = {r["source"] for r in rows}
+    if len(kinds) > 1 and "quick" in kinds:
+        result["change"] = None
+        result["hint"] = "the series mixes tier quick with other recordings, which measure FPS and GPU ms another way: read each kind apart"
+    elif len(kinds) > 1:
         result["hint"] = "the series mixes Windows and Metal runs: read only fps, fps_1pct_low and stutter_rate_pct"
     elif len(rows) < 3:
         result["hint"] = "under 3 runs: not a trend yet"
@@ -468,6 +478,7 @@ def steady_summary(run, skip_s=0):
     skip = paths.check_skip(skip_s)
     if not skip:
         return s
+    analysis_compare.refuse_quick(s, run, "skip_s")
     rows = read_frames(run)
     cut = rows[0][1] + skip * 1000 if rows else 0
     kept = [r for r in rows if r[1] >= cut]
@@ -504,7 +515,7 @@ def steady_summary(run, skip_s=0):
         s["metal_memory_mib"] = {"peak": round(max(memory), 2), "samples": len(memory)}
     if "common" in s:  # follows the recomputed numbers
         s["common"] = metrics.common_block(s)
-    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
+    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "process_footprint_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
     return s
 
 
@@ -560,6 +571,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     GPU_STUCK_NO_PRESENT: a submission ran over 1 s with no frame (`stuck`). `suggested_actions` says what's next."""
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
+    analysis_compare.refuse_quick(s, run, "perf_diagnose")
     encoders = s.get("encoders")
     if not encoders:
         raise paths.ToolError(f"{run} was summarized before version 0.4.0 and has no encoder numbers; record it again")
@@ -593,6 +605,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     interval_p50 = frame_interval_ms.get("p50") or 0.0
     interval_p95 = frame_interval_ms.get("p95") or 0.0
     mem_working_set = max((s.get("process_rss_mib") or {}).get("max") or 0.0,
+                          (s.get("process_footprint_mib") or {}).get("max") or 0.0,
                           (s.get("metal_memory_mib") or {}).get("peak") or 0.0)
 
     high_variance = jitter_ms >= 3.0 or (interval_p95 - interval_p50) >= 5.0
@@ -728,6 +741,7 @@ def tool_perf_memory_breakdown(run, top=10):
         raise paths.ToolError("top is a whole number of 1 or more")
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
+    analysis_compare.refuse_quick(s, run, "the Metal memory breakdown")
     found = s.get("resource_allocations")
     if not found or not found.get("events"):
         windows = (s.get("device") or {}).get("platform") == "Windows"
@@ -797,6 +811,7 @@ def tool_perf_incidents(run, top=3):
         raise paths.ToolError("top is a whole number from 1 to 20")
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
+    analysis_compare.refuse_quick(s, run, "the hitch list")
     hitches = s.get("hitches")
     if not isinstance(hitches, dict) or not isinstance(hitches.get("worst"), list):
         windows = (s.get("device") or {}).get("platform") == "Windows"
@@ -860,6 +875,7 @@ def tool_perf_soak(run, warmup_s=10):
         raise paths.ToolError("warmup_s is a number of seconds from 0 to 600") from None
     run = resolve_run(run)
     s = paths.read_object(paths.run_path(run), f"{run}.json")
+    analysis_compare.refuse_quick(s, run, "the soak check")
     rows = _frames_or_empty(run)
     memory = read_memory(run)
     times = [r[1] for r in rows] or [t for t, _ in memory]

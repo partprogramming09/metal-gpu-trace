@@ -148,10 +148,10 @@ def runs(args):
     if not result["rows"]:
         print("no recordings")
         return 0
-    print(f"{'run':<40} {'frames':>7} {'fps':>7} {'gpu ms':>7} {'metal MiB':>10} {'rss MiB':>8}  layer")
+    print(f"{'run':<40} {'frames':>7} {'fps':>7} {'gpu ms':>7} {'metal MiB':>10} {'rss MiB':>8} {'footprint':>9}  layer")
     for row in result["rows"]:
         print(f"{row['run']:<40} {_cell(row['frames']):>7} {_cell(row['fps']):>7} {_cell(row['gpu_ms_mean']):>7} "
-              f"{_cell(row['metal_mib_peak']):>10} {_cell(row['rss_mib_max']):>8}  {row['layer'] or '-'}")
+              f"{_cell(row['metal_mib_peak']):>10} {_cell(row['rss_mib_max']):>8} {_cell(row['footprint_mib_max']):>9}  {row['layer'] or '-'}")
     if result["next_offset"] is not None:
         print(f"{result['total'] - result['next_offset']} more; raise --limit to list them")
     return 0

@@ -14,7 +14,7 @@ downloads go to ~/Library/Caches/metal-gpu-trace.
 import pathlib
 import sys
 
-__version__ = "0.43.11"
+__version__ = "0.43.13"
 if __package__ in (None, ""):  # run by path: make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from metal_gpu_trace import cli, config, protocol, stdio, worker  # noqa: E402
@@ -34,7 +34,7 @@ INSTRUCTIONS = (
     "To compare native Metal with a translation layer without a game of one's own: perf_setup (action=workloads), perf_install (action=workload), then perf_record with workload and api, "
     "or the compare-layer prompt. The diagnose-stutter prompt tells first-seen shader stutter from steady stutter; bisect-regression finds the commit that slowed a program. "
     "perf_diagnose and perf_compare return suggested_actions: when it is not empty, run the first one that fits. "
-    "On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate, standard to decide. "
+    "On a laptop set cooldown_s on perf_baseline (action=record) and perf_experiment (action=ab, sweep); use tier light to iterate (quick: FPS), standard to decide. "
     "Which to use: slow or uneven, perf_record then perf_diagnose; frozen, black, magenta or flickering now, screenshots_check with process; deformed or missing objects, look at its "
     "samples beside a good run's, then capture_read action=passes with a good and a faulty .gputrace (perf_record action=capture). "
     "perf_runs_delete removes recordings you no longer need (dry_run by default; keep runs a reference uses). "

@@ -5,7 +5,7 @@ import math
 import re
 import statistics
 
-from metal_gpu_trace import analysis_advice, metrics, paths, recording
+from metal_gpu_trace import analysis_advice, metrics, paths, quick_report, recording
 
 
 UNPRESENTED_NOTE = ("the program stopped presenting (its window hidden behind another, minimized or off screen, or a "
@@ -56,9 +56,25 @@ NOT_COMPARABLE = ("gpu_ms_mean", "gpu_ms_p95", "metal_mib_peak")  # numbers a Wi
 
 
 def measurement(s):
-    """Returns "windows" for a summary recorded on Windows (GPU time from PresentMon) and "metal" for one read from an
-    Instruments trace (GPU time summed over the encoders)."""
+    """Returns "windows" for a summary recorded on Windows (GPU time from PresentMon), "quick" for one read from
+    metalperftrace and "metal" for one read from an Instruments trace (GPU time summed over the encoders)."""
+    if (s.get("gpu") or {}).get("source") == quick_report.SOURCE:
+        return "quick"
     return "windows" if (s.get("device") or {}).get("platform") == "Windows" else "metal"
+
+
+def refuse_mixed_quick(summaries):
+    """Raises ToolError when quick recordings are put beside others: the quick FPS is frames over time and Instruments' the
+    median interval's, and the GPU ms cover other work, so any difference would be the tool's and not the program's."""
+    if len(kinds := {measurement(s) for s in summaries}) > 1 and "quick" in kinds:
+        raise paths.ToolError("a recording made with tier quick compares only with others of tier quick: Instruments measures "
+                              "FPS and GPU ms another way; record both with the same tier")
+
+
+def refuse_quick(s, run, what):
+    if measurement(s) == "quick":
+        raise paths.ToolError(f"{run} was recorded with tier quick, which keeps averages and no frame or encoder of its own: "
+                              f"{what} needs a recording of tier light or more")
 
 
 def gpu_state_level(s):
@@ -129,10 +145,18 @@ def setup_mismatch(sa, sb):
     'unknown' on either side are skipped."""
     ca, cb = metrics.common_block(sa), metrics.common_block(sb)
     ma, mb = sa.get("machine") or {}, sb.get("machine") or {}
+    ga, gb = sa.get("graphics_api") or {}, sb.get("graphics_api") or {}
+    kinds = [(metrics.layer_kind(s) or {}).get("value") for s in (sa, sb)]
+    if bool(ga) != bool(gb) and all("none" in (s.get("layer") or {}) for s in (sa, sb)):
+        kinds = [None, None]  # an older run called every native program `native`, one that draws with MoltenVK too
+    layers = [c["api"].get("translation_layer") for c in (ca, cb)]
+    if sa.get("layer") and sb.get("layer") and recording.layer_change(sa, sb, "a", "b")["same"] is not False:
+        layers = [None, None]  # the label holds DLLs the program may not have loaded
     pairs = (
+        ("graphics_api.driver", ga.get("driver"), gb.get("driver")),
         ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),
-        ("api.translation_layer", ca["api"].get("translation_layer"), cb["api"].get("translation_layer")),
-        ("layer_kind", (metrics.layer_kind(sa) or {}).get("value"), (metrics.layer_kind(sb) or {}).get("value")),
+        ("api.translation_layer", *layers),
+        ("layer_kind", *kinds),
         ("present_mode", _dominant_present_mode(sa), _dominant_present_mode(sb)),
         *((f"machine.{k}", ma.get(k), mb.get(k)) for k in MACHINE_FIELDS),
     )
@@ -142,6 +166,7 @@ def setup_mismatch(sa, sb):
 
 def compare_summaries(sa, sb, a, b, short_us=25):
     """perf_compare over two loaded summaries named a and b."""
+    refuse_mixed_quick((sa, sb))
     numbers = {
         "fps": lambda s: s["gpu"].get("fps_estimate"),
         "fps_1pct_low": lambda s: s["gpu"].get("fps_1pct_low"),
@@ -154,6 +179,7 @@ def compare_summaries(sa, sb, a, b, short_us=25):
         "gpu_start_latency_ms_p50": lambda s: (s["gpu"].get("start_latency_ms") or {}).get("p50"),
         "metal_mib_peak": lambda s: s.get("metal_memory_mib", {}).get("peak"),
         "rss_mib_max": lambda s: s.get("process_rss_mib", {}).get("max"),
+        "footprint_mib_max": lambda s: s.get("process_footprint_mib", {}).get("max"),
     }
     out = {}
     for name, get in numbers.items():
@@ -222,6 +248,9 @@ def compare_summaries(sa, sb, a, b, short_us=25):
                                      "Metal records memory and encoders: compare fps, fps_1pct_low, fps_01pct_low, "
                                      "stutter_rate_pct and frame_jitter_ms"}
         result["encoders"] = {"not_comparable": "encoder numbers exist only in Metal recordings"}
+        return result
+    if ma == "quick":
+        result["encoders"] = {"not_comparable": "tier quick records no encoders"}
         return result
     missing = [r for r, s in ((a, sa), (b, sb)) if not s.get("encoders")]
     if missing:

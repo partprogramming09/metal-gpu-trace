@@ -2,7 +2,7 @@ import { defineConfig } from 'vitepress'
 
 // Cambia estos cuatro valores al copiar la plantilla.
 const titulo = 'metal-gpu-trace'
-const descripcion = 'An MCP server that records Wine or macOS programs with Instruments\' Metal System Trace on Apple silicon and reads the recordings back.'
+const descripcion = 'An MCP server that records Wine or macOS programs with or without Instruments on Apple silicon, and Windows programs with PresentMon, and reads the recordings back.'
 const repo = 'https://github.com/partprogramming09/metal-gpu-trace'
 
 export default defineConfig({
@@ -46,9 +46,12 @@ export default defineConfig({
         ] },
         { text: 'Recording', link: '/guides/recording/', collapsed: true, items: [
             { text: 'The macOS journey', link: '/guides/recording/macos-journey' },
+            { text: 'A quick recording, without Instruments', link: '/guides/recording/quick' },
             { text: 'Preflight', link: '/guides/recording/preflight' },
             { text: 'Two rules: one at a time, and 30 seconds under Wine', link: '/guides/recording/rules' },
             { text: 'The test programs', link: '/guides/recording/test-programs' },
+            { text: 'Writing bgfx\'s own numbers into a recording', link: '/guides/recording/bgfx-telemetry' },
+            { text: 'Capturing two frames', link: '/guides/recording/frame-capture' },
             { text: 'The Windows engine', link: '/guides/recording/windows-engine' },
             { text: 'The data files', link: '/guides/recording/data-files' },
             { text: 'When it fails, and touching it without breaking it', link: '/guides/recording/failures' },

@@ -1,12 +1,10 @@
 """Tests of the window visibility sampler: classifying a window-server snapshot, reading the CSV back, the summary and
 the hitch label."""
-import sys
-import unittest
 from unittest import mock
 
 import support  # noqa: F401  (puts src/ on sys.path)
 
-from metal_gpu_trace import perf_report, window_state
+from metal_gpu_trace import mac_probes, perf_report, window_state, window_watch
 
 PID, OTHER = 100, 200
 WIN = [PID, 0, 0, 800, 600]
@@ -44,37 +42,6 @@ def test_read_samples_and_summary(tmp_path):
     assert window_state.read_samples(tmp_path / "missing.window.csv") == []
 
 
-def test_main_stamps_the_wall_clock_and_skips_failed_snapshots(tmp_path):
-    """main writes one row per tick stamped with the wall clock in Unix ms, finds the program by its exe without a pid,
-    writes nothing for a tick whose snapshot failed, and answers usage with too few arguments."""
-    wall = iter([100.0, 102.0, 103.0, 104.5, 106.2])  # one per written row; the run is late by its last one
-    snaps = iter([{"on": [WIN], "own": [WIN]}, None, {"on": [], "own": [WIN]}, {"on": [], "own": []},
-                  {"on": [WIN], "own": [WIN]}, {"on": [WIN], "own": [WIN]}])
-    out = tmp_path / "run.window.csv"
-    with (mock.patch.object(window_state.time, "time", lambda: next(wall)),
-          mock.patch.object(window_state.time, "monotonic", lambda: 0.0),
-          mock.patch.object(window_state.time, "sleep", lambda s: None),
-          mock.patch.object(window_state.disk_io, "matching_pids", lambda exe: [PID] if exe == "game.exe" else []),
-          mock.patch.object(window_state, "snapshot", lambda pids: next(snaps)),
-          mock.patch.object(window_state.signal, "signal", lambda *a: None)):
-        assert window_state.main([str(out), "0", "game.exe"]) == 0
-    assert out.read_text().splitlines() == ["unix_ms,state,covered_share", "100000,onscreen,0.0", "102000,offscreen,",
-                                            "103000,no_window,", "104500,onscreen,0.0", "106200,onscreen,0.0"]
-    assert window_state.main([str(out)]) == 2
-
-
-def test_a_failed_ps_is_not_a_missing_window(tmp_path):
-    """A second whose ps failed writes no row; one where no process matches is still no_window."""
-    for pids, rows in ((None, []), ([], ["100000,no_window,"])):
-        out = tmp_path / "run.window.csv"
-        with (mock.patch.object(window_state.disk_io, "ticks", lambda *_: iter([0])),
-              mock.patch.object(window_state.time, "time", lambda: 100.0),
-              mock.patch.object(window_state.disk_io, "matching_pids", lambda exe, pids=pids: pids),
-              mock.patch.object(window_state.signal, "signal", lambda *a: None)):
-            assert window_state.main([str(out), "0", "game.exe"]) == 0
-        assert out.read_text().splitlines()[1:] == rows, pids
-
-
 def test_attribute_hitches_window_label():
     """attribute_hitches labels each hitch with the worst window state over (lo - 1000, hi + 1000] without changing
     its cause, None with no sample there, and leaves the field out with no samples."""
@@ -91,33 +58,29 @@ def test_attribute_hitches_window_label():
     assert "window_state" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
 
 
-def test_the_window_scripts_keep_a_window_above_the_others(tmp_path):
+def test_a_window_kept_above_the_others_is_the_programs():
     """A program that keeps its window over the rest (full screen, always on top) has a window, and the menu bar or
-    another program's floating panel covers nothing. The scripts run in osascript over a made list of windows."""
-    if sys.platform != "darwin":
-        raise unittest.SkipTest("osascript is part of macOS")
-    import json
-    import subprocess
-    from metal_gpu_trace import window_watch
-
-    def run(script, *listed):
-        windows = [{"kCGWindowOwnerPID": pid, "kCGWindowLayer": layer, "kCGWindowNumber": n,
-                    "kCGWindowBounds": {"X": 0, "Y": 0, "Width": side, "Height": side}}
-                   for n, (pid, layer, side) in enumerate(listed)]
-        head, body = script.split("function run(argv) {", 1)
-        body = body.replace("$.CGWindowListCopyWindowInfo", "listed").replace("ObjC.castRefToObject", "").replace("ObjC.deepUnwrap", "")
-        fake = f"{head}const listed = () => ({json.dumps(windows)});\nfunction run(argv) {{{body}"
-        done = subprocess.run(["osascript", "-l", "JavaScript", "-e", fake, str(PID)], capture_output=True, text=True, timeout=20)
-        assert done.returncode == 0, done.stderr
-        return json.loads(done.stdout)
-    above = (OTHER, 24, 800), (PID, 3, 800), (OTHER, 0, 800), (PID, -2000, 800)
-    found = run(window_state.JXA, *above)
-    assert [box[0] for box in found["on"]] == [PID, OTHER] and len(found["own"]) == 1, found
-    assert window_state.classify(found, {PID}) == ("onscreen", 0.0)
-    assert [w[0] for w in run(window_watch.JXA, *above)] == [1]
+    another program's floating panel covers nothing."""
+    def ask(*listed, hidden=()):
+        """Returns the state of the window and the ids window_watch may picture, for windows (pid, layer, side)."""
+        def windows(option=mac_probes.ON_SCREEN):
+            asked.append(option)
+            rows = listed + (tuple(hidden) if option == mac_probes.ALL_WINDOWS else ())
+            return [(n, pid, layer, 0.0, 0.0, side, side) for n, (pid, layer, side) in enumerate(rows)]
+        asked = []
+        with mock.patch.object(mac_probes, "windows", windows):
+            state = window_state.classify(window_state.snapshot([PID]), {PID})
+            asked_for_state, picture = list(asked), window_watch.window_of([PID])
+        return state, picture and picture[0], len(asked_for_state)
+    assert ask((OTHER, 24, 800), (PID, 3, 800), (OTHER, 0, 800), (PID, -2000, 800)) == (("onscreen", 0.0), 1, 1)
     # its own overlay over the screen is not the window that draws: that one is covered by another program
-    overlay = (PID, 25, 2000), (OTHER, 0, 900), (PID, 0, 800)
-    assert window_state.classify(run(window_state.JXA, *overlay), {PID}) == ("covered", 1.0)
-    assert [w[0] for w in run(window_watch.JXA, *overlay)] == [2]
-    helper = (PID, 3, 800), (PID, 0, 20)  # a tiny helper window does not hide the one kept above
-    assert window_state.classify(run(window_state.JXA, *helper), {PID}) == ("onscreen", 0.0)
+    assert ask((PID, 25, 2000), (OTHER, 0, 900), (PID, 0, 800)) == (("covered", 1.0), 2, 1)
+    assert ask((PID, 3, 800), (PID, 0, 20)) == (("onscreen", 0.0), 0, 1)  # a tiny helper does not hide the one above
+    # the long list of every window is read only when none of the program's is on screen
+    assert ask((OTHER, 0, 800), hidden=[(PID, 0, 800)]) == (("offscreen", None), None, 2)
+    assert ask((OTHER, 0, 800), hidden=[(PID, -5, 800)]) == (("no_window", None), None, 2)
+
+
+def test_a_silent_window_server_is_not_a_missing_window():
+    with mock.patch.object(mac_probes, "windows", lambda *_: None):
+        assert window_state.snapshot([PID]) is None and window_watch.window_of([PID]) is None

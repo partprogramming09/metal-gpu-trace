@@ -14,11 +14,11 @@ import tempfile
 import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, graphics_stack, metrics, paths, perf_report, preflight, quick_report, retention, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
-TIERS = ("light", "standard", "deep")
+TIERS = ("quick", "light", "standard", "deep")
 # a watched recording's window: Windows keeps its 30 s of frames; xctrace kept about 5 s of Metal frames with 30 s or 60 s
 # windows in a probe (0.5 s with 5 s)
 WATCH_S = 30
@@ -26,16 +26,28 @@ LOAD_MARGIN_S = 10  # the load starts before the program and xctrace do; this co
 
 
 def resolve_tier(tier, memory, counters):
-    """Returns (memory, counters, keep_trace) for a capture tier: light records neither Metal memory nor counters,
+    """Returns (memory, counters, keep_trace) for a capture tier: quick and light record neither Metal memory nor counters,
     standard the Metal memory, deep also the GPU counters and keeps the .trace (subject to METAL_TRACE_MAX_DISK_MB).
     A `memory` or `counters` that is not None replaces that part of the tier."""
     if tier not in TIERS:
-        raise paths.ToolError("tier is one of light, standard, deep")
+        raise paths.ToolError(f"tier is one of {', '.join(TIERS)}")
     if not all(value is None or isinstance(value, bool) for value in (memory, counters)):
         raise paths.ToolError("memory and counters are true or false")
-    base_memory, base_counters, keep_trace = {"light": (False, False, False), "standard": (True, False, False),
+    base_memory, base_counters, keep_trace = {"quick": (False, False, False), "light": (False, False, False), "standard": (True, False, False),
                                               "deep": (True, True, True)}[tier]
     return (base_memory if memory is None else memory, base_counters if counters is None else counters, keep_trace)
+
+
+def check_quick(wine, memory, counters, memory_faults, watch, env):
+    """Refuses a quick recording that cannot be made, or asked for something only Instruments records."""
+    if sys.platform != "darwin" or not pathlib.Path(quick_report.TOOL).exists():
+        raise paths.ToolError("tier quick needs macOS 27 or newer, which brings metalperftrace; use tier light")
+    if wine == "attach":
+        raise paths.ToolError("tier quick records a program it starts, not a running one; use tier light")
+    asked = [name for name, on in (("memory", memory), ("counters", counters), ("memory_faults", memory_faults), ("watch", watch),
+                                   ("Metal validation", any(re.match("(MTL_SHADER_VALIDATION|MTL_DEBUG_LAYER)=[^0]", pair) for pair in env.split()))) if on]
+    if asked:
+        raise paths.ToolError(f"tier quick runs without Instruments, which {', '.join(asked)} needs; use tier light or more")
 
 
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
@@ -45,7 +57,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
-    tier sets memory and counters together; compare recordings of the same tier. `memory_faults` adds Virtual Memory
+    tier sets memory and counters together, and quick records without Instruments; compare recordings of the same tier. `memory_faults` adds Virtual Memory
     Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only). `watch` records up to `seconds`
     keeping only the frames of the last WATCH_S and stops once the program writes a `watchdog` row to its events file."""
     check_memory_faults(memory_faults)
@@ -60,6 +72,8 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
         raise paths.ToolError(workloads.shots_refusal(workload, example))
     command, wine, prefix, workdir, program_env, layer = program_of(
         program, wine, prefix, workdir, args, env, workload, api, dim, example, size)
+    if tier == "quick":
+        check_quick(wine, memory, counters, memory_faults, watch, " ".join([os.environ.get("PERF_ENV", ""), program_env]))
     extra = {"env_keys": fingerprint.env_keys(program_env)}
     if fingerprint_paths:
         extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
@@ -256,8 +270,8 @@ def runs_on_arm64(wine):
 def layer_of(wine, prefix, program_env="", program=None):
     """Returns what identifies the translation layer a recording runs on: the Wine version, the overrides in force
     and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. A 32-bit
-    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. Which of the two copies Wine
-    loads is not known: Instruments does not keep Wine's own log."""
+    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. It is read before the
+    program runs, so it is where Wine is expected to look: `graphics_api.files` has what was loaded."""
     # NAME=/an/absolute/path keeps only the file name, so summaries can be shared
     pairs = [pair.partition("=") for pair in program_env.split()]
     env = " ".join(f"{k}={pathlib.Path(v).name}" if s and v.startswith("/") else k + s + v for k, s, v in pairs)
@@ -273,7 +287,10 @@ def layer_of(wine, prefix, program_env="", program=None):
         version = None
     caller = os.environ.get("WINEDLLOVERRIDES")
     windows, bits32 = prefix / "drive_c" / "windows", program is not None and is_32bit(program)
-    builtin = wine / "lib" / "wine" / ("i386-windows" if bits32 else "x86_64-windows")
+    dll_path = graphics_stack.variable("WINEDLLPATH", program_env, os.environ) or ""
+    folders = graphics_stack.dll_folders(wine, bits32, dll_path)
+    # Direct3D 8 and 9 count where WINEDLLPATH brings them (DXVK, mtld3d): on every run they would change old fingerprints
+    names = [*LAYER_DLLS, *(name for name in ("d3d8", "d3d9") if any((folder / f"{name}.dll").is_file() for folder in folders[:-1]))]
     # a prefix made for 32 bits only has no syswow64
     system = windows / ("syswow64" if bits32 and (windows / "syswow64").is_dir() else "system32")
     identity = {
@@ -281,19 +298,26 @@ def layer_of(wine, prefix, program_env="", program=None):
         # what perf_record.sh passes, then the prefix's registry entries
         "overrides": {"environment": f"{caller};mscoree=;mshtml=" if caller else "mscoree=;mshtml=",
                       "registry": registry_overrides(prefix)},
-        "dlls": {name: {"builtin": workloads.file_id(builtin / f"{name}.dll"),
-                        "prefix": workloads.file_id(system / f"{name}.dll")}
-                 for name in LAYER_DLLS},
+        "dlls": {name: {"builtin": workloads.file_id(folders[-1] / f"{name}.dll"),
+                        **({"dll_path": given} if (given := next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders[:-1])), None)) else {}),
+                        "prefix": workloads.file_id(system / f"{name}.dll"),
+                        **({"prefix_is_builtin": True} if graphics_stack.stands_for_builtin(system / f"{name}.dll") else {})}
+                 for name in names},
     }
     # a prefix copy identical to Wine's (Wine's first boot makes one) is the same DLL, so it changes nothing
     layer_hash = hashlib.sha256(json.dumps({**identity, "dlls": effective_dlls(identity)},
                                             sort_keys=True).encode()).hexdigest()[:12]
-    return {"fingerprint": layer_hash, **identity, "program_env": env}
+    return {"fingerprint": layer_hash, **identity, "dll_path": [pathlib.Path(folder).name for folder in dll_path.split(":") if folder],
+            "program_env": env}
 
 
 def effective_dlls(layer):
-    """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists, else Wine's own."""
-    return {name: copies.get("prefix") or copies.get("builtin") for name, copies in (layer.get("dlls") or {}).items()}
+    """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists and is not a stand-in for Wine's own,
+    else that of WINEDLLPATH, else Wine's."""
+    def pick(copies):
+        own = copies.get("dll_path") or copies.get("builtin")
+        return own if own and copies.get("prefix_is_builtin") else copies.get("prefix") or own
+    return {name: pick(copies) for name, copies in (layer.get("dlls") or {}).items()}
 
 
 layer_label = metrics.layer_label  # one copy, shared with the engines (metrics cannot import this module)
@@ -369,9 +393,53 @@ def context_change(sa, sb, a, b):
     return out
 
 
+def layer_untold(summary):
+    """Whether the `layer` of a recording made before `dll_path` was kept may be another one: no DLL of a Wine built for
+    arm64 was found, and WINEDLLPATH was not read, so its fingerprint is the same for several layers."""
+    layer = summary.get("layer") or {}
+    copies = [found for found in (layer.get("dlls") or {}).values() if found]
+    blind = any(found.get("prefix") for found in copies) and not any(found.get("builtin") for found in copies)
+    return "dll_path" not in layer and bool(copies) and (blind or "WINEDLLPATH=" in (layer.get("program_env") or ""))
+
+
+def unknown_layers(runs):
+    """Returns the names of the `runs` ({name: summary} of two with equal Wine, overrides and bits) whose layer cannot be
+    compared: a version before `dll_path` took a prefix's stand-in for the DLL loaded, and did not say so."""
+    old = {run: s for run, s in runs.items() if "dll_path" not in s["layer"] and s["layer"].get("dlls")}
+    untold = [run for run, s in runs.items() if layer_untold(s)]
+    one, two = (s["layer"] for s in runs.values())
+    ea, eb = effective_dlls(one), effective_dlls(two)
+    differs = {name for name in {*ea, *eb} if ea.get(name) != eb.get(name)}
+
+    def wines(layer, name):
+        """Wine's own copy of a DLL, where the prefix has another that may be a stand-in for it."""
+        copies = (layer.get("dlls") or {}).get(name) or {}
+        return copies.get("builtin") if copies.get("prefix") else None
+    if len(old) == 2:
+        hidden = any(wines(one, name) != wines(two, name) for name in {*ea, *eb})
+        return [] if differs else untold or (list(old) if hidden else [])
+    if len(old) == 1 and not untold:
+        (run, summary), new = next(iter(old.items())), eb if next(iter(old)) == next(iter(runs)) else ea
+        return [run] if differs and all(new.get(name) and wines(summary["layer"], name) == new[name] for name in differs) else []
+    return untold
+
+
+def same_files(ga, gb, la, lb):
+    """Returns whether two runs that say which files they loaded used one layer, and the names of the files that are not the
+    same. A DLL that only one of them loaded is no other layer: a program may take another Direct3D, or end before it."""
+    fa, fb = ga["files"], gb["files"]
+    other = {name for name in {*fa, *fb} if fa.get(name) != fb.get(name)}
+    ea, eb = effective_dlls(la), effective_dlls(lb)
+    same = all((name in fa) != (name in fb) and ea.get(name.removesuffix(".dll")) == eb.get(name.removesuffix(".dll")) for name in other)
+    for key in ("translation_layer", "driver"):
+        same = same and ga.get(key) == gb.get(key)
+    return same, [] if same else sorted(other)
+
+
 def layer_change(sa, sb, a, b):
     """Returns whether two runs share a translation layer, which DLLs differ and whether the program's variables
-    differ; a run recorded before 0.6.0, or with perf_record.sh by hand, is named in missing_in."""
+    differ; a run recorded before 0.6.0, or with perf_record.sh by hand, is named in missing_in, and one whose layer was not
+    well told (layer_untold) in unknown_in: `same` is then null, unless something else already tells the two apart."""
     la, lb = sa.get("layer"), sb.get("layer")
     missing = [r for r, layer in ((a, la), (b, lb)) if not layer]
     if missing:
@@ -381,15 +449,30 @@ def layer_change(sa, sb, a, b):
         return (layer_label(layer).split(" ", 1)[-1], layer.get("overrides"), effective_dlls(layer), layer.get("bits"))
     same = layer_label(la) == layer_label(lb) if "fingerprint" not in la or "fingerprint" not in lb \
         else identity(la) == identity(lb)
+    # the files each program had loaded, when both runs say: they also tell a Vulkan driver, and a DLL outside LAYER_DLLS
+    ga, gb = (s.get("graphics_api") or {} for s in (sa, sb))
+    other_files, alike = [], all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
+    env = {"program_env": {"a": la.get("program_env"), "b": lb.get("program_env")}} if la.get("program_env") != lb.get("program_env") else {}
+    if ga.get("files") and gb.get("files"):
+        # what was loaded settles it: the DLLs of `layer` are where Wine was expected to look before the program ran
+        same, other_files = same_files(ga, gb, la, lb)
+        same, unknown = same and alike, []
+    else:
+        unknown = unknown_layers({"a": sa, "b": sb}) if alike else []
+    if unknown:
+        return {"same": None, "unknown_in": [{"a": a, "b": b}[run] for run in unknown], "a": layer_label(la), "b": layer_label(lb),
+                "note": "not known: those runs are from a version that could not tell the layers of this Wine apart; record again to compare", **env}
     out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
-           "differs": [d for d in LAYER_DLLS if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
+           "differs": [d for d in (*LAYER_DLLS, "d3d8", "d3d9") if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
            "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
                    "different layers: this compares two layers, not one change"}
+    if same and out["differs"]:
+        out["note"] += "; the DLLs in `differs` are not among the files either program loaded"
+    if other_files:
+        out["loaded_differs"] = other_files
     if not same and la.get("bits") != lb.get("bits"):
         out["note"] += "; one runs a 32-bit program and the other does not"
-    if la.get("program_env") != lb.get("program_env"):
-        out["program_env"] = {"a": la.get("program_env"), "b": lb.get("program_env")}
-    return out
+    return {**out, **env}
 RUN = threading.local()  # the cancel event and progress sender of the tool call this thread is serving
 
 
@@ -441,6 +524,16 @@ def holds_program(group, name):
             return state.startswith("Z") or pathlib.PurePath(leader.strip()).name == name
         time.sleep(0.2)
     return None
+
+
+def leader_name(group):
+    """Returns the name of the program that leads process group `group`, or None. A quick recording's group is the one the
+    script made, and its leader may be the shell of a #! script instead of the program's name."""
+    try:
+        found = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return pathlib.PurePath(found.strip()).name or None
 
 
 def kill_program(group, name):
@@ -534,7 +627,8 @@ def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pc
     check_levers(memory_free_pct, options.get("background", False))
     # xctrace keeps only its window on disk however long it waits; on Windows PresentMon writes the whole wait
     watched_mac = options.get("watch") and sys.platform != "win32"
-    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if watched_mac else seconds)
+    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if watched_mac else seconds,
+                    **({"quick": True} if options.get("tier") == "quick" else {}))
     hold = hold_memory_pressure(memory_free_pct, int(seconds) + 120) if memory_free_pct else None
     load = None
     try:
@@ -692,6 +786,9 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     if background:
         env["PERF_PREFIX"] = BACKGROUND_PREFIX
     env.pop("PERF_FOLLOW", None)
+    env.pop("PERF_QUICK", None)
+    if tier == "quick":
+        env["PERF_QUICK"] = "1"
     if wine not in ("native", "attach") and is_32bit(pathlib.Path(workdir, command[0])) and runs_on_arm64(wine):
         env["PERF_FOLLOW"] = "1"  # this Wine opens a 32-bit program as another process than the launched one
     if watch:
@@ -730,11 +827,12 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         left = limit - (time.monotonic() - started)
         if left <= 0 or cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
-            group = launched_group(proc.pid) if wine == "native" else None
+            group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
+            leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
             unsure = ""
-            if group and (said := kill_program(group, pathlib.Path(command[0]).name)):
+            if group and (said := kill_program(group, leads)):
                 unsure = f"; {said}"
             if wine not in ("native", "attach"):
                 subprocess.run([str(pathlib.Path(wine) / "bin" / "wineserver"), "-k"],
@@ -775,7 +873,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     crash = crash_block(summary)
     if crash:
         summary["crash"] = crash
-    if not (summary.get("gpu") or {}).get("intervals"):
+    if tier != "quick" and not (summary.get("gpu") or {}).get("intervals"):  # quick_report.py refuses a run with no frame
         run, keep = new[-1].stem, keep_trace or os.environ.get("KEEP_TRACE") == "1"
         hints = _validation_hints(summary.get("validation"))
         for path in set(config.OUT.glob(f"{run}.*")) - before:

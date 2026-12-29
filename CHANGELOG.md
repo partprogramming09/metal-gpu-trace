@@ -3,6 +3,33 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.43.13 — 2026-12-29
+
+(How much memory a program really uses, also on a Mac that is short of it. Proof: [docs/evidence/v0.43.13.md](docs/evidence/v0.43.13.md).)
+
+### Added
+
+- 🔍 Summaries say how much memory macOS charges to the program, the number Activity Monitor shows (`process_footprint_mib`, macOS, every tier). `process_rss_mib` counts only what is resident, so on a Mac short of memory it falls while the program keeps all of it: 45 MiB for a program of 784. `perf_runs` and `perf_compare` show it as `footprint_mib_max`, and `perf_diagnose` counts it in the working set, so a run that seemed small may now answer `MEMORY_PRESSURE_SUSPECTED`. No existing key moves; `<run>.rss.csv` gains a third column. Recordings made before have no such number, and Windows ones have none. [Guide](docs/guides/data-and-lifecycle/json-keys.md). [proof](docs/evidence/v0.43.13.md#how-much-memory-a-program-really-uses)
+
+## 0.43.12 — 2026-12-29
+
+(Record FPS without Instruments, see every graphics layer down to Metal, and disturb the program less. Proof: [docs/evidence/v0.43.12.md](docs/evidence/v0.43.12.md).)
+
+### Added
+
+- ⚡ `perf_record` takes `tier=quick` (macOS 27; native programs, and Wine ones whose layer ends in Metal, as DXMT, Mullion or D3DMetal): FPS and the mean time the GPU is busy with a frame without Instruments or Xcode. macOS keeps those numbers of every Metal program by itself, and its own `metalperftrace` reads them once the program has ended. For 5 s of a test program the reading took about 2 s of processor time, where recording and reading with Instruments took about 90. It has no 1% low, stutter, percentiles, passes or Metal memory, and it covers about 1 s less than was recorded; it compares only with other quick recordings. Not checked yet: a recording with the screen unlocked. [Guide](docs/guides/recording/quick.md). [proof](docs/evidence/v0.43.12.md#a-recording-without-instruments)
+- 🔍 Summaries say which layers a program draws through, from its API to Metal, as `d3d12 > vkd3d-proton > vulkan > kosmickrisp > metal` (`graphics_api.chain`, macOS, every tier). They are told by the files the program had loaded and not by folders or variables: DXMT, Mullion, D3DMetal, mtld3d, vkd3d-proton, vkd3d, DXVK, Wine's own Direct3D, MoltenVK, KosmicKrisp and ANGLE. `perf_compare` names the files that differ. [Guide](docs/guides/recording/macos-journey.md#which-layers-a-program-draws-through). [proof](docs/evidence/v0.43.12.md#the-layers-down-to-metal)
+
+### Changed
+
+- ⚡ Watching the program while macOS records it takes about a fifth of the processor time: 55 ms a second instead of 257 (M1 Pro, 12 s, twice). One process (`sampler.py`) asks the system directly for the memory, disk reads, window, GPU counters and memory pressure, where `ps`, `ioreg`, `sysctl` and `osascript` were started every second. The files and the summary's keys are the same. Instruments' own cost does not change. [Guide](docs/guides/data-and-lifecycle/files-on-disk.md#the-tables-and-the-samplers). [proof](docs/evidence/v0.43.12.md#watching-the-program-costs-less)
+- ⚡ `screenshots_check` with `process` finds the program's window without starting `osascript` for each picture.
+
+### Fixed
+
+- 🐛 When the server is killed while Wine is still starting, `perf_record` ends its recording at once, in every tier. `wineserver -k` fails when no Wine server runs yet, and that failure ended the process that stops the recording, which went on to its time limit. A recording stopped this way no longer leaves its lock behind either. [proof](docs/evidence/v0.43.12.md#a-wine-recording-whose-server-is-killed)
+- 🐛 The layer fingerprint of a Wine built for arm64 tells its layers apart. Its DLLs were looked for in the x86-64 folder and `WINEDLLPATH` was not read, so DXMT, vkd3d-proton and no layer at all had the same one, and `perf_compare` called them the same layer. New recordings get another fingerprint, and beside one made before, `perf_compare` answers `same: null` with the run in `unknown_in`. [proof](docs/evidence/v0.43.12.md#the-fingerprint-of-an-arm64-wine)
+
 ## 0.43.11 — 2026-12-27
 
 (Nothing left running when a capture's server is killed, and 32-bit layers told from 64-bit ones. Proof: [docs/evidence/v0.43.11.md](docs/evidence/v0.43.11.md).)
