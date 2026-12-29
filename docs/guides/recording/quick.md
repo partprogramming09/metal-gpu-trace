@@ -42,13 +42,15 @@ A test program that times its own GPU work, on an Apple M1 Pro with macOS 27.2.1
 | `metalperftrace` | 487 | 118.3 | 3.82 |
 | Instruments | 594 | 124.3 | 4.14 |
 
-Over the same frames, the GPU ms were 1.2 % and 2.9 % under the program's own in two runs. Not measured yet: a visible window with
-the screen unlocked, and how much each way slows the program down.
+Over the same frames, the GPU ms were 1.2 % and 2.9 % under the program's own in two runs. Not measured yet: a recording made
+with the screen unlocked, and how much each way slows the program down. The reading was checked on a session of 201 s that macOS
+had kept of a program on a visible window: 9797 frames, 9728 of them on glass, with the FPS and GPU ms that macOS gives.
 
 ## Wine
 
 The layer must draw with Metal. DXMT does; Wine's own Direct3D draws with OpenGL, macOS keeps nothing of it, and the recording ends
-with an error that says so. Layers over MoltenVK are not checked.
+with an error that says so. Mullion, D3DMetal, mtld3d, and DXVK and vkd3d-proton over
+MoltenVK or KosmicKrisp do too (see [the layers](./macos-journey.md#which-layers-a-program-draws-through)).
 
 - **Record 30 s or more.** Wine's start-up is part of the recording: it took over 10 s here. Those seconds have no frames and do not
   lower the FPS, because `gpu.measured_s` starts at the first frame.
@@ -65,7 +67,11 @@ The same run read both ways (Wine 12.0-rc1, DXMT, M1 Pro, screen locked), at two
 | `metalperftrace` | 728 / 706 | 103.4 / 100.2 | 3.49 / 4.58 |
 | Instruments | 729 / 707 | 101.3 / 102.3 | 3.47 / 4.56 (interval less `gpu_idle`) |
 
-A 32-bit program and one started by a launcher were recorded too. Not checked yet: a real game, and the screen unlocked.
+A 32-bit program and one started by a launcher were recorded too.
+
+A real game (Direct3D 11, DXMT, 40 s from its start, screen locked) gave 52.9, 51.3 and 55.2 FPS in three recordings. Each took 48 s
+in all and left 11 KB. Instruments (`light`) kept 5.2 GB of the same 40 s, beside a temporary file as big, and had not finished
+saving after 6 minutes, on a Mac short of memory. Not checked yet: a recording with the screen unlocked.
 
 ## How it works
 
