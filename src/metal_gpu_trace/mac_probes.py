@@ -5,6 +5,7 @@ import ctypes
 import functools
 import struct
 import sys
+import threading
 
 CTL_KERN, KERN_PROCARGS2 = 1, 49
 ARGS_MAX = 1 << 20  # kern.argmax: no command line is longer
@@ -15,6 +16,7 @@ SINT64, FLOAT64 = 4, 6  # CFNumberType
 ALL_WINDOWS, ON_SCREEN = 0, 1  # CGWindowListOption
 GPU_KEYS = ("Device Utilization %", "Renderer Utilization %", "Tiler Utilization %", "SplitSceneCount", "recoveryCount",
             "In use system memory")
+ANSWER_S = 5  # a hung GPU can stop the window server: nobody waits longer for it
 FRAMEWORKS = "/System/Library/Frameworks/{0}.framework/{0}"
 
 
@@ -157,9 +159,7 @@ def _core_graphics():
     return lib
 
 
-def windows(option=ON_SCREEN):
-    """Returns (id, owner pid, layer, x, y, width, height) of each window, front to back, or None when the window server
-    does not answer. It needs no permission: titles do, owners and bounds do not."""
+def _windows(option):
     lib, cf = _core_graphics(), _core_foundation()
     listed = lib.CGWindowListCopyWindowInfo(option, 0) if lib is not None and cf is not None else None
     if not listed:
@@ -178,3 +178,22 @@ def windows(option=ON_SCREEN):
         return found
     finally:
         cf.CFRelease(listed)
+
+
+_asking = []  # the threads whose question the window server has not answered
+
+
+def windows(option=ON_SCREEN):
+    """Returns (id, owner pid, layer, x, y, width, height) of each window, front to back, or None when the window server
+    does not answer within ANSWER_S (at once while an earlier question still waits). It needs no permission: titles do,
+    owners and bounds do not."""
+    _asking[:] = [thread for thread in _asking if thread.is_alive()]
+    if _asking:
+        return None
+    found = []
+    thread = threading.Thread(target=lambda: found.append(_windows(option)), daemon=True)
+    thread.start()
+    thread.join(ANSWER_S)
+    if thread.is_alive():
+        _asking.append(thread)
+    return found[0] if found else None

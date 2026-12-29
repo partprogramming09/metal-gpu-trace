@@ -14,11 +14,11 @@ import tempfile
 import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, quick_report, retention, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
-TIERS = ("light", "standard", "deep")
+TIERS = ("quick", "light", "standard", "deep")
 # a watched recording's window: Windows keeps its 30 s of frames; xctrace kept about 5 s of Metal frames with 30 s or 60 s
 # windows in a probe (0.5 s with 5 s)
 WATCH_S = 30
@@ -26,16 +26,28 @@ LOAD_MARGIN_S = 10  # the load starts before the program and xctrace do; this co
 
 
 def resolve_tier(tier, memory, counters):
-    """Returns (memory, counters, keep_trace) for a capture tier: light records neither Metal memory nor counters,
+    """Returns (memory, counters, keep_trace) for a capture tier: quick and light record neither Metal memory nor counters,
     standard the Metal memory, deep also the GPU counters and keeps the .trace (subject to METAL_TRACE_MAX_DISK_MB).
     A `memory` or `counters` that is not None replaces that part of the tier."""
     if tier not in TIERS:
-        raise paths.ToolError("tier is one of light, standard, deep")
+        raise paths.ToolError(f"tier is one of {', '.join(TIERS)}")
     if not all(value is None or isinstance(value, bool) for value in (memory, counters)):
         raise paths.ToolError("memory and counters are true or false")
-    base_memory, base_counters, keep_trace = {"light": (False, False, False), "standard": (True, False, False),
+    base_memory, base_counters, keep_trace = {"quick": (False, False, False), "light": (False, False, False), "standard": (True, False, False),
                                               "deep": (True, True, True)}[tier]
     return (base_memory if memory is None else memory, base_counters if counters is None else counters, keep_trace)
+
+
+def check_quick(wine, memory, counters, memory_faults, watch, env):
+    """Refuses a quick recording that cannot be made, or asked for something only Instruments records."""
+    if sys.platform != "darwin" or not pathlib.Path(quick_report.TOOL).exists():
+        raise paths.ToolError("tier quick needs macOS 27 or newer, which brings metalperftrace; use tier light")
+    if wine != "native":
+        raise paths.ToolError("tier quick records native macOS programs only: under Wine it has not been verified; use tier light")
+    asked = [name for name, on in (("memory", memory), ("counters", counters), ("memory_faults", memory_faults), ("watch", watch),
+                                   ("Metal validation", any(re.match("(MTL_SHADER_VALIDATION|MTL_DEBUG_LAYER)=[^0]", pair) for pair in env.split()))) if on]
+    if asked:
+        raise paths.ToolError(f"tier quick runs without Instruments, which {', '.join(asked)} needs; use tier light or more")
 
 
 def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, workdir=None, args="", workload=None,
@@ -45,7 +57,7 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
     """Records `program` (an .exe under Wine, or a macOS binary with wine="native") or a test `workload` for `seconds` with
     Metal System Trace and returns its summary: GPU ms per frame, frame intervals, FPS, Metal and resident memory. It
     then stops every program of that Wine prefix (wineserver -k), or with native the program it launched and its children.
-    tier sets memory and counters together; compare recordings of the same tier. `memory_faults` adds Virtual Memory
+    tier sets memory and counters together, and quick records without Instruments; compare recordings of the same tier. `memory_faults` adds Virtual Memory
     Trace: the summary's `memory_faults` and each hitch's `memory_wait_ms` (macOS only). `watch` records up to `seconds`
     keeping only the frames of the last WATCH_S and stops once the program writes a `watchdog` row to its events file."""
     check_memory_faults(memory_faults)
@@ -60,6 +72,8 @@ def tool_perf_record(label, program=None, seconds=20, wine=None, prefix=None, wo
         raise paths.ToolError(workloads.shots_refusal(workload, example))
     command, wine, prefix, workdir, program_env, layer = program_of(
         program, wine, prefix, workdir, args, env, workload, api, dim, example, size)
+    if tier == "quick":
+        check_quick(wine, memory, counters, memory_faults, watch, " ".join([os.environ.get("PERF_ENV", ""), program_env]))
     extra = {"env_keys": fingerprint.env_keys(program_env)}
     if fingerprint_paths:
         extra["fingerprint"] = fingerprint.fingerprint_paths(fingerprint_paths)
@@ -443,6 +457,16 @@ def holds_program(group, name):
     return None
 
 
+def leader_name(group):
+    """Returns the name of the program that leads process group `group`, or None. A quick recording's group is the one the
+    script made, and its leader may be the shell of a #! script instead of the program's name."""
+    try:
+        found = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return pathlib.PurePath(found.strip()).name or None
+
+
 def kill_program(group, name):
     """Stops the process group `group`, the program `name` a recording launched and the children it started, never
     another process with its name: SIGTERM first, then SIGKILL when it ignores it (a game that catches SIGTERM kept
@@ -534,7 +558,8 @@ def record(label, seconds, wine, prefix, workdir, command, *args, memory_free_pc
     check_levers(memory_free_pct, options.get("background", False))
     # xctrace keeps only its window on disk however long it waits; on Windows PresentMon writes the whole wait
     watched_mac = options.get("watch") and sys.platform != "win32"
-    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if watched_mac else seconds)
+    preflight.check(wine=wine, command=command, seconds=min(int(seconds), WATCH_S) if watched_mac else seconds,
+                    **({"quick": True} if options.get("tier") == "quick" else {}))
     hold = hold_memory_pressure(memory_free_pct, int(seconds) + 120) if memory_free_pct else None
     load = None
     try:
@@ -692,6 +717,9 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     if background:
         env["PERF_PREFIX"] = BACKGROUND_PREFIX
     env.pop("PERF_FOLLOW", None)
+    env.pop("PERF_QUICK", None)
+    if tier == "quick":
+        env["PERF_QUICK"] = "1"
     if wine not in ("native", "attach") and is_32bit(pathlib.Path(workdir, command[0])) and runs_on_arm64(wine):
         env["PERF_FOLLOW"] = "1"  # this Wine opens a 32-bit program as another process than the launched one
     if watch:
@@ -731,10 +759,11 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         if left <= 0 or cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
             group = launched_group(proc.pid) if wine == "native" else None
+            leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
             unsure = ""
-            if group and (said := kill_program(group, pathlib.Path(command[0]).name)):
+            if group and (said := kill_program(group, leads)):
                 unsure = f"; {said}"
             if wine not in ("native", "attach"):
                 subprocess.run([str(pathlib.Path(wine) / "bin" / "wineserver"), "-k"],
@@ -775,7 +804,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     crash = crash_block(summary)
     if crash:
         summary["crash"] = crash
-    if not (summary.get("gpu") or {}).get("intervals"):
+    if tier != "quick" and not (summary.get("gpu") or {}).get("intervals"):  # quick_report.py refuses a run with no frame
         run, keep = new[-1].stem, keep_trace or os.environ.get("KEEP_TRACE") == "1"
         hints = _validation_hints(summary.get("validation"))
         for path in set(config.OUT.glob(f"{run}.*")) - before:

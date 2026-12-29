@@ -86,13 +86,13 @@ def whole_seconds(seconds):
     return None
 
 
-def disk_needed(seconds, environ, windows=False):
+def disk_needed(seconds, environ, no_instruments=False):
     """Returns the GB perf_record.sh asks for: PERF_MIN_FREE_GB, else 2 plus 0.8 GB per recorded second (Instruments'
-    temporary files); under Windows, with no Instruments, 1."""
+    temporary files); without Instruments (Windows, tier quick), 1."""
     given = (environ.get("PERF_MIN_FREE_GB") or "").strip()
     if given.isascii() and given.isdigit():
         return int(given)
-    return 1 if windows else 2 + (int(seconds) * 8 + 9) // 10
+    return 1 if no_instruments else 2 + (int(seconds) * 8 + 9) // 10
 
 
 def executable(path):
@@ -154,13 +154,13 @@ def elevated():
 
 
 def environment_report(*, wine=None, seconds=None, environ=None, read=perf_report.read_command, alive=None,
-                       platform=None, which=None, sleep=time.sleep, python=None):
+                       platform=None, which=None, sleep=time.sleep, python=None, quick=False):
     """Returns what a recording needs, one entry per check: {"ok": bool, "checks": [{"name", "status", "fatal",
     "solution"?}]}, where status is "ok", "missing", "busy" (the `gpu` check: another program is loading the GPU; never
     fatal, and left out where it cannot be read) or (when it cannot be told) "unknown". `solution` is the exact fix
     and holds no path, machine name or UUID: a report is shared. `seconds` None leaves out the checks of one run (disk,
     screen, lock), which `init` does not need; `wine` None leaves out the Wine check; `python` is a version tuple that
-    stands for the running interpreter's (a test passes an old one)."""
+    stands for the running interpreter's (a test passes an old one). `quick` records without Instruments."""
     environ = os.environ if environ is None else environ
     platform = sys.platform if platform is None else platform
     which = shutil.which if which is None else which
@@ -188,11 +188,11 @@ def environment_report(*, wine=None, seconds=None, environ=None, read=perf_repor
         admin = elevated()
         add("permissions", "unknown" if admin is None else ("ok" if admin else "missing"), False,
             None if admin is not False else PERMISSIONS_MISSING)
-    else:
+    elif not quick:
         problem = xctrace_problem(environ, which)
         add("xctrace", "missing" if problem else "ok", True, problem)
     if seconds is not None:
-        need = disk_needed(seconds, environ, windows)
+        need = disk_needed(seconds, environ, windows or quick)
         places = [("disk (runs folder)", "the runs folder", config.OUT)]
         if not windows:
             places.insert(0, ("disk (temporary folder)", "the temporary folder (TMPDIR)",
@@ -296,7 +296,7 @@ def update_notice(current, *, environ=None, fetch=None):
     return {**notice, "status": "ok"}
 
 
-def check(*, wine, command, seconds, environ=None, read=perf_report.read_command, alive=None):
+def check(*, wine, command, seconds, environ=None, read=perf_report.read_command, alive=None, quick=False):
     """Raises ToolError, with what to do, at the first thing that would make a recording fail: the Wine directory or the
     native program, `xctrace`, free disk (here and in the temporary folder), a locked screen (METAL_TRACE_ALLOW_LOCKED=1
     allows it) and a recording already running. Windows checks the program, the disk of the runs folder and the lock
@@ -312,7 +312,7 @@ def check(*, wine, command, seconds, environ=None, read=perf_report.read_command
     wine, command = os.fspath(wine), [os.fspath(c) for c in command]
     if problem := program_problem(wine, command):
         raise paths.ToolError(problem)
-    report = environment_report(wine=wine, seconds=seconds, environ=environ, read=read, alive=alive)
+    report = environment_report(wine=wine, seconds=seconds, environ=environ, read=read, alive=alive, quick=quick)
     for item in report["checks"]:
         if item["status"] != "ok" and item["fatal"]:
             raise paths.ToolError(item["solution"])

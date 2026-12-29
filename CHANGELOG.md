@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Added
+
+- ⚡ `perf_record` takes `tier=quick` (macOS 27, native programs): FPS and mean GPU ms per frame without Instruments or Xcode. macOS keeps those numbers of every Metal program by itself, and its own `metalperftrace` reads them once the program has ended. For 5 s of a test program the reading took about 2 s of processor time, where recording and reading with Instruments took about 90. It has no 1% low, stutter, percentiles, passes or Metal memory, and it covers about 1 s less than was recorded; it compares only with other quick recordings. Not verified under Wine, which it refuses. [Guide](docs/guides/recording/quick.md).
+
 ### Changed
 
 - ⚡ Watching the program while macOS records it takes a tenth of the processor time: 21 ms a second instead of 210 (M1 Pro, 20 s). One process (`sampler.py`) asks the system directly for the memory, disk reads, window, GPU counters and memory pressure, where `ps`, `ioreg`, `sysctl` and `osascript` were started every second. The files and the summary's keys are the same. Instruments' own cost does not change. [Guide](docs/guides/data-and-lifecycle/files-on-disk.md#the-tables-and-the-samplers).

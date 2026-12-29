@@ -117,7 +117,7 @@ FILES = {"type": "array", "items": {"type": "string"}, "maxItems": 32,
 NAME = {**S, "description": "name: letters, digits, '.', '_', '-'"}
 RECORD_PROPS = {"label": NAME,
          "program": {**S, "description": "path of the .exe, or macOS binary with wine=native"},
-         "seconds": {**I, "description": "default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s or refuses; read-back takes 1-14 s/s"},
+         "seconds": {**I, "description": "default 20; 30 under Wine; macOS needs ~0.8 GB free disk/s; read-back takes 1-14 s/s"},
          "wine": {**S, "description": "Wine directory holding bin/wine, or native"},
          "prefix": {**S, "description": "Wine prefix, default WINEPREFIX or ~/.wine; ignored with native"},
          "workdir": {**S, "description": "start directory, default the program's own"},
@@ -135,7 +135,7 @@ RECORD_PROPS = {"label": NAME,
          "memory_faults": MEMORY_FAULTS,
          "watch": {"type": "boolean", "description": "wait up to seconds, stop 1 s after a watchdog row in METAL_TRACE_APP_EVENTS, keep the last 30 s of frames (macOS ~5 s)"},
          "tier": {**S, "enum": list(recording.TIERS),
-                  "description": "default standard. light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier"},
+                  "description": "default standard. quick: FPS and mean GPU ms only, no Instruments (native, macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). Compare same tier"},
          "screenshots": {"type": "array", "items": I, "maxItems": 8,
                          "description": "frame numbers to save into <run>.shots/ (patched bgfx workloads)"},
          "background_load": {"type": "array", "items": {"type": "string", "enum": list(loadgen.KINDS)}, "maxItems": 3,
@@ -359,8 +359,8 @@ MERGED = {
             "runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; "
             "for equal runs kept as a reference perf_baseline (action=record), to vary one "
             "setting perf_experiment, to find past runs perf_runs. One recording runs at a time. "
-            "action=launch (default): starts program (or a test workload) for seconds (1-3600) at tier "
-            "light, standard or deep (deep is macOS only), then stops every program of its Wine prefix, or the native "
+            "action=launch (default): starts program (or a test workload) for seconds (1-3600), "
+            "then stops every program of its Wine prefix, or the native "
             "program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The "
             ".trace is kept only with tier deep or KEEP_TRACE=1. "
             "action=attach: records an already-running process without stopping it; no matching process is an error. "

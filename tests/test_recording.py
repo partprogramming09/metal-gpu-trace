@@ -1745,7 +1745,8 @@ def test_resolve_tier_table():
     """A tier sets memory, counters and whether the .trace is kept; a memory or counters given on its own wins."""
     from metal_gpu_trace import recording
     resolve = recording.resolve_tier
-    assert recording.TIERS == ("light", "standard", "deep")
+    assert recording.TIERS == ("quick", "light", "standard", "deep")
+    assert resolve("quick", None, None) == (False, False, False)
     assert resolve("light", None, None) == (False, False, False)
     assert resolve("standard", None, None) == (True, False, False)
     assert resolve("deep", None, None) == (True, True, True)
@@ -1765,7 +1766,7 @@ def test_unknown_tier_is_tool_error(tmp_path):
             try:
                 call()
             except paths.ToolError as error:
-                assert "tier is one of light, standard, deep" in str(error), error
+                assert "tier is one of quick, light, standard, deep" in str(error), error
             else:
                 raise AssertionError(f"{bad!r} must be refused")
 
@@ -1881,7 +1882,7 @@ def test_deep_refused_on_windows(tmp_path):
 
 def test_tier_is_in_the_record_schemas():
     from metal_gpu_trace import registry
-    assert registry.RECORD_PROPS["tier"]["enum"] == ["light", "standard", "deep"]
+    assert registry.RECORD_PROPS["tier"]["enum"] == ["quick", "light", "standard", "deep"]
     for tool in ("perf_record", "perf_baseline", "perf_experiment"):
         assert "tier" in registry.TOOLS[tool][1]["properties"], tool
     for tool in ("perf_compare", "perf_check", "perf_diagnose"):

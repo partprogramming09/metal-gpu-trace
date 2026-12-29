@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Records a Wine or macOS program with Metal System Trace into $PERF_OUT, keeping the newest KEEP_RUNS runs.
 # Usage: [PERF_OUT=dir] [KEEP_TRACE=1] [KEEP_RUNS=N] [PERF_MEMORY=0 skips the Metal memory table] [PERF_TABLES=0 skips the .tables.sqlite] perf_record.sh <label> <seconds> <wine dir|native> <prefix> <working dir> <program> [args...]
+#    PERF_QUICK=1, with native, records without Instruments: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
 #    or: perf_record.sh <label> <seconds> attach - - <pid|name>   (records a running program, left running afterwards)
 set -euo pipefail
 
@@ -21,7 +22,7 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 # disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
-helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report)'
+helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report|quick_report)'
 # ps can fail for a moment on a busy Mac: up to three tries, for the answers a recording cannot start without
 steady_ps() {
   local try
@@ -47,12 +48,17 @@ out=${PERF_OUT:-${here:h:h:h}/logs/perf}
 [[ -n ${PERF_OUT:-} || -d $out ]] || out=$PWD/perf-runs
 mkdir -p $out
 tmp=${TMPDIR:-/tmp}
+quick=
+[[ ${PERF_QUICK:-0} != 1 ]] || quick=1
+[[ -z $quick || $wine == native ]] || { echo "PERF_QUICK records a native program only" >&2; exit 2; }
+[[ -z $quick || -x /usr/bin/metalperftrace ]] || { echo "PERF_QUICK needs macOS 27 or newer (metalperftrace)" >&2; exit 2; }
 
 # Instruments' temporary files peak at about 0.8 GB per recorded second (48 GB measured for 60 s of Wine D3D12); a
 # watched recording keeps only its window of PERF_WATCH_S seconds
 kept=$seconds
 [[ -n ${PERF_WATCH:-} && ${PERF_WATCH_S:-} == <1-> ]] && (( PERF_WATCH_S < seconds )) && kept=$PERF_WATCH_S
 need=$(( ${PERF_MIN_FREE_GB:-2 + (kept * 8 + 9) / 10} ))
+[[ -z $quick ]] || need=${PERF_MIN_FREE_GB:-1}  # no Instruments, no temporary files
 for dir in $tmp $out; do
   free=$(( $(df -k $dir | awk 'NR == 2 {print $4}') / 1048576 ))
   (( free >= need )) || { echo "not enough free disk on $dir: $free GB free, $need GB needed (PERF_MIN_FREE_GB overrides)" >&2; exit 4; }
@@ -101,6 +107,7 @@ cleanup() {
     WINEPREFIX=$prefix $wine/bin/wineserver -k 2>/dev/null || true
     [[ -z $leader ]] || kill -KILL -- -$leader 2>/dev/null || true  # a Wine that had not started its server yet
   fi
+  if (( rc )) && [[ -n $quick && -n ${leader:-} ]]; then stop_program; fi
   rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
   # a failed recording leaves no partial files behind
@@ -118,7 +125,7 @@ exe=${1:t}
 # the script's own group and the server's, which no stop may signal
 mine=($(steady_ps -o pgid= -p $$)) || no_ps "the recorder cannot tell its own processes from the program's"
 if [[ -n ${PERF_PARENT_PID:-} ]]; then mine+=($(steady_ps -o pgid= -p $PERF_PARENT_PID || true)); fi
-if [[ $wine == native ]]; then
+if [[ $wine == native && -z $quick ]]; then  # a quick run starts its program itself and writes its group
   (
     own=$mine[1]
     while true; do
@@ -150,9 +157,11 @@ holds_program() {
 # setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that
 stop_program() {
   local group=$(cat $lock/program 2>/dev/null)
-  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) && kill -0 -$group 2>/dev/null && holds_program $group || return 0
+  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) && kill -0 -$group 2>/dev/null || return 0
+  # a quick run's group is the one this script made: its leader may bear another name (a #! script is its shell)
+  [[ -n $quick ]] || holds_program $group || return 0
   kill -TERM -$group 2>/dev/null &&
-    { sleep 1; kill -0 -$group 2>/dev/null && holds_program $group && kill -KILL -$group 2>/dev/null; }
+    { sleep 1; kill -0 -$group 2>/dev/null && { [[ -n $quick ]] || holds_program $group; } && kill -KILL -$group 2>/dev/null; }
   return 0
 }
 # PERF_PARENT_PID is the server that started this recording: when it dies the recording and its program are stopped
@@ -162,7 +171,7 @@ if [[ -n ${PERF_PARENT_PID:-} ]]; then
     if [[ $wine == native ]]; then stop_program
     elif [[ $wine != attach ]]; then WINEPREFIX=$prefix $wine/bin/wineserver -k
     fi
-    pkill -TERM -P $$ -f 'xctrace|perf_report'
+    pkill -TERM -P $$ -f 'xctrace|perf_report|quick_report'
     kill -TERM $$
   ) &
   watchdog=$!
@@ -216,17 +225,21 @@ fi
 # process group of its own, whose pids are kept for the report, and the recording ends when the leader does, as xctrace
 # ends one it launched.
 program=() leader= members=() recorder= ends=
-follow_program() {
-  if [[ -z $leader ]]; then
-    [[ -s $lock/recording ]] || return 0
-    # zsh gives a job its own group only with a terminal; /usr/bin/env would drop DYLD_* variables (SIP)
-    "$py" -I -c 'import os, sys
+# starts `program` and the words given: NAME=VALUE pairs, `--` and the command
+start_program() {
+  # zsh gives a job its own group only with a terminal; /usr/bin/env would drop DYLD_* variables (SIP)
+  "$py" -I -c 'import os, sys
 os.setpgid(0, 0)
 cut = sys.argv.index("--")
 os.environ.update(pair.split("=", 1) for pair in sys.argv[1:cut])
-os.execv(sys.argv[cut + 1], sys.argv[cut + 1:])' "$program[@]" < /dev/null > ${program_out:-/dev/null} 2>/dev/null &
-    leader=$!
-    members=($leader)
+os.execv(sys.argv[cut + 1], sys.argv[cut + 1:])' "$program[@]" "$@" < /dev/null > ${program_out:-/dev/null} 2>/dev/null &
+  leader=$!
+  members=($leader)
+}
+follow_program() {
+  if [[ -z $leader ]]; then
+    [[ -s $lock/recording ]] || return 0
+    start_program
     ends=$(( SECONDS + seconds - 2 ))
   fi
   members+=($(ps -axo pid=,pgid= | awk -v group=$leader '$2 == group {print $1}')) || true
@@ -265,8 +278,36 @@ end_wine_lines() {
   kill $wine_lines 2>/dev/null || true
   rm -f $pipe
 }
+# the program alone, as the leader of a process group of its own; macOS keeps its frames, read once it has ended
+record_quick() {
+  local start left signal rc=0
+  start=$EPOCHREALTIME
+  start_program ${PERF_PREFIX:+${=PERF_PREFIX}} "$@"
+  echo $leader > $lock/program.tmp && mv -f $lock/program.tmp $lock/program
+  while kill -0 $leader 2>/dev/null; do
+    left=$(( start + seconds - EPOCHREALTIME ))
+    (( left > 0 )) || break
+    sleep $(( left < 1 ? left : 1 ))
+    members+=($(pgrep -g $leader)) || true  # a child may be the one that draws, and end before the program
+  done
+  took=$(( EPOCHREALTIME - start ))
+  if kill -0 $leader 2>/dev/null; then
+    ended="stopped at the time limit"
+    stop_program
+  else
+    wait $leader || rc=$?
+    signal=
+    (( rc <= 128 || rc - 127 > $#signals )) || signal=$signals[rc-127]
+    ended=${signal:+SIG$signal}
+    ended=${ended:-exited (code $rc)}
+    stop_program  # children that outlived it
+  fi
+}
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
-if [[ $wine == attach ]]; then
+if [[ -n $quick ]]; then
+  program=(${=PERF_ENV:-} --)
+  record_quick "$@"
+elif [[ $wine == attach ]]; then
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $instruments --attach $pid || true
 elif [[ $wine == native ]]; then
@@ -299,6 +340,12 @@ else
   end_wine_lines
 fi
 kill $sampler ${finder:-} 2>/dev/null || true
+if [[ -n $quick ]]; then
+  # what macOS hands over names every program that drew: inside the lock it goes with it, also when this is killed
+  TMPDIR=$lock "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} --name $exe "--arguments=${*:2}" --duration $took "--ended=$ended"
+  if [[ ${KEEP_RUNS:-} == <1-> ]]; then zsh $here/prune_runs.sh $out $KEEP_RUNS; fi
+  exit 0
+fi
 [ -d $out/$name.trace ] || { echo "no recording at $out/$name.trace" >&2; exit 1; }
 
 report=(--label $name --out $out)

@@ -105,6 +105,21 @@ def test_a_window_server_that_hangs_holds_back_only_its_own_rows(tmp_path):
     assert len(rows["agx"]) == len(rows["rss"]) == len(rows["pressure"]) == 4 and rows["window"] == [], rows
 
 
+def test_a_window_server_that_does_not_answer_is_asked_once(tmp_path):
+    """windows() gives up after ANSWER_S and, while that question waits, answers None at once; then it asks again."""
+    gate, asked = threading.Event(), []
+
+    def stuck(option):
+        asked.append(option)
+        gate.wait(10)
+        return [option]
+    with mock.patch.multiple(mac_probes, _windows=stuck, ANSWER_S=0.05):
+        assert mac_probes.windows() is None and mac_probes.windows() is None and len(asked) == 1, asked
+        gate.set()
+        mac_probes._asking[0].join(5)
+        assert mac_probes.windows(0) == [0], asked
+
+
 def test_the_program_is_found_without_reading_every_process_again():
     """Every command line is read at first and each REREAD_S; between them only those of processes that just started, which
     may still become the program. A pid that ended leaves the list."""
