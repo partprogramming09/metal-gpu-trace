@@ -163,7 +163,7 @@ def main():
         summary = summarize(args.run, args.pids, args.name, args.arguments, args.duration, args.ended)
     except (paths.ToolError, ValueError, KeyError, TypeError, OSError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(f"metalperftrace's answer lacks {error}" if isinstance(error, (KeyError, TypeError)) else str(error))
-    print(json.dumps({k: summary.get(k) for k in ("gpu", "process_rss_mib")}, indent=2))
+    print(json.dumps({k: summary.get(k) for k in ("gpu", "process_rss_mib", "process_footprint_mib")}, indent=2))
 
 
 if __name__ == "__main__":

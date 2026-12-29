@@ -579,12 +579,16 @@ def add_samples(summary, trace, launched):
     """Adds what sampler.py wrote beside `trace` (which may not exist: a quick recording has none) to the summary, and
     returns the disk rates, memory pressure levels and window states on the trace's clock, for its hitches. `launched` is
     the recording's .t0."""
-    # the process's resident memory, sampled by sampler.py beside the trace
+    # the process's memory, sampled by sampler.py beside the trace; recordings up to 0.43.12 have no footprint
     rss_csv = trace.with_suffix(".rss.csv")
     if rss_csv.exists():
         with open(rss_csv) as f:
-            rss = [int(r["rss_kib"]) / 1024 for r in csv.DictReader(f) if r["rss_kib"].isdigit()]
-        summary["process_rss_mib"] = stats(rss) if rss else {"count": 0}
+            rows = csv.DictReader(f)
+            samples, columns = list(rows), rows.fieldnames or ()
+        for key, column in (("process_rss_mib", "rss_kib"), ("process_footprint_mib", "footprint_kib")):
+            if key == "process_rss_mib" or column in columns:
+                sizes = [int(r[column]) / 1024 for r in samples if (r[column] or "").isdigit()]
+                summary[key] = stats(sizes) if sizes else {"count": 0}
     disk_rates = []
     disk_csv = trace.with_suffix(".disk.csv")
     if disk_csv.is_file():
@@ -922,7 +926,7 @@ def main():
                             tables_db=not args.no_tables, pids=args.pids, arguments=args.arguments)
     except (paths.ToolError, ValueError, FileNotFoundError, RuntimeError) as error:
         sys.exit(str(error))
-    print(json.dumps({k: summary.get(k) for k in ("gpu", "metal_memory_mib", "process_rss_mib")}, indent=2))
+    print(json.dumps({k: summary.get(k) for k in ("gpu", "metal_memory_mib", "process_rss_mib", "process_footprint_mib")}, indent=2))
 
 
 if __name__ == "__main__":

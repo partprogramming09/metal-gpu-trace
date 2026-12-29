@@ -11,7 +11,7 @@ from unittest import mock
 
 from support import PKG, darwin_only, pids_named, slow, stubborn_program  # also puts src/ on sys.path
 
-from metal_gpu_trace import analysis, config, experiments, paths, preflight, quick_report, recording
+from metal_gpu_trace import analysis, config, experiments, paths, perf_report, preflight, quick_report, recording
 
 
 def times(count, mean, top):
@@ -44,6 +44,21 @@ def quick_run(tmp_path, name="fast_20261228-210000", sessions=None, pids=(7,), s
     with mock.patch.object(quick_report, "collect", lambda since: next(asked)):
         return quick_report.summarize(tmp_path / name, list(pids), "game", "/Users/ann/game --level /Users/ann/x", 5.0,
                                       "exited (code 0)", sleep=sleep)
+
+
+def test_the_footprint_is_read_only_when_it_was_sampled(tmp_path):
+    """A recording made before it was sampled has no key; seconds nobody could read are left out, not counted as 0."""
+    assert "process_footprint_mib" not in quick_run(tmp_path)
+    (tmp_path / "x.rss.csv").write_text("")  # a sampler that ended before its first row
+    empty = {}
+    perf_report.add_samples(empty, tmp_path / "x.trace", None)
+    assert empty == {"process_rss_mib": {"count": 0}}, empty
+    for rows, want in (("0,1024,2048\n1,1024,\n2,1024,4096\n", (2, 4.0)), ("0,1024,\n", (0, None))):
+        summary = {}
+        (tmp_path / "x.rss.csv").write_text("time_s,rss_kib,footprint_kib\n" + rows)
+        perf_report.add_samples(summary, tmp_path / "x.trace", None)
+        got = summary["process_footprint_mib"]
+        assert (got["count"], got.get("max")) == want and summary["process_rss_mib"]["max"] == 1.0, summary
 
 
 def test_a_quick_summary_counts_shown_and_skipped_frames(tmp_path):

@@ -111,6 +111,7 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
                          "gpu_ms_mean": (gpu.get("frame_gpu_ms") or {}).get("mean"),
                          "metal_mib_peak": (s.get("metal_memory_mib") or {}).get("peak"),
                          "rss_mib_max": (s.get("process_rss_mib") or {}).get("max"),
+                         "footprint_mib_max": (s.get("process_footprint_mib") or {}).get("max"),
                          "trace_kept": path.with_suffix(".trace").is_dir() and not path.with_suffix(".trace").is_symlink(),
                          "tables_kept": tabledb.path_for(path.with_suffix(".trace")).is_file() and not tabledb.path_for(path.with_suffix(".trace")).is_symlink(), "layer": label})
         except (paths.ToolError, *paths.MALFORMED):  # a summary still being written, or a file that is not one
@@ -514,7 +515,7 @@ def steady_summary(run, skip_s=0):
         s["metal_memory_mib"] = {"peak": round(max(memory), 2), "samples": len(memory)}
     if "common" in s:  # follows the recomputed numbers
         s["common"] = metrics.common_block(s)
-    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
+    s["steady"] = {"skip_s": skip, "whole_run": ["gpu.start_latency_ms", "thermal_state_share", "process_rss_mib", "process_footprint_mib", "encoders", "gpu_idle", "gpu_counters", "memory_faults"]}
     return s
 
 
@@ -604,6 +605,7 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     interval_p50 = frame_interval_ms.get("p50") or 0.0
     interval_p95 = frame_interval_ms.get("p95") or 0.0
     mem_working_set = max((s.get("process_rss_mib") or {}).get("max") or 0.0,
+                          (s.get("process_footprint_mib") or {}).get("max") or 0.0,
                           (s.get("metal_memory_mib") or {}).get("peak") or 0.0)
 
     high_variance = jitter_ms >= 3.0 or (interval_p95 - interval_p50) >= 5.0
