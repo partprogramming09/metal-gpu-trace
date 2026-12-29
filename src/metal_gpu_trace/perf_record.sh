@@ -219,7 +219,8 @@ elif (( ! dyld )) && [[ $wine != (attach|native) ]]; then
   # the pipe goes in the temporary folder: an exFAT or network runs folder holds none
   pipe=${tmp%/}/$name.stderr
   mkfifo $pipe
-  grep -a --line-buffered 'wine: ' < $pipe > $out/$name.wine.log &
+  # and the graphics DLLs Wine says it loaded (graphics_stack.py); the program's other DLLs are nobody's business
+  grep -aiE --line-buffered 'wine: |:loaddll:[^ ]+ Loaded .*(d3d|dxgi|ddraw|vulkan|opengl32|winemetal|[.]exe)[^\\/]*"' < $pipe > $out/$name.wine.log &
   wine_lines=$!
   launcher=(/bin/sh -c 'exec "$@" 2>"$0"' $pipe $launcher)
 fi
@@ -300,6 +301,7 @@ quick_runs() {
   done
   return $rc
 }
+wine_says=-all,+loaddll,+pid  # Wine names each DLL once, as it loads it, with its process, and nothing else
 # the program alone, as the leader of a process group of its own; macOS keeps its frames, read once it has ended
 record_quick() {
   local start left signal rc=0 left_at=$SECONDS last outlived=
@@ -339,7 +341,7 @@ if [[ -n $quick ]]; then
     program=(${=PERF_ENV:-} --)
   else
     overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
-    program=(WINEPREFIX=$prefix WINEDEBUG=-all "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-} -- $launcher $wine/bin/wine "$@")
+    program=(WINEPREFIX=$prefix WINEDEBUG=$wine_says "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-} -- $launcher $wine/bin/wine "$@")
   fi
   record_quick "$@"
   end_wine_lines
@@ -355,7 +357,7 @@ elif [[ -n ${PERF_FOLLOW:-} ]]; then
   # program's Metal tables for the launched process only: every process is recorded and the report reads the program's
   overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
   (( validate && ! dyld )) && program_out=$out/$name.validation.log
-  program=(WINEPREFIX=$prefix WINEDEBUG=-all "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-})
+  program=(WINEPREFIX=$prefix WINEDEBUG=$wine_says "WINEDLLOVERRIDES=$overrides" ${=PERF_ENV:-})
   if (( validate && ! dyld )); then program+=(MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1); fi
   program+=(-- $launcher $wine/bin/wine "$@")
   # the message comes when the recording has started: the program's first frames are in it
@@ -369,7 +371,7 @@ else
   # the caller's overrides (a Mullion built for system32 needs d3d12,...=n) come before Wine's own
   overrides="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}mscoree=;mshtml="
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
-    --env WINEPREFIX=$prefix --env WINEDEBUG=-all --env "WINEDLLOVERRIDES=$overrides" $extra $instruments \
+    --env WINEPREFIX=$prefix --env WINEDEBUG=$wine_says --env "WINEDLLOVERRIDES=$overrides" $extra $instruments \
     --launch -- $launcher $wine/bin/wine "$@" || true
   # the program outlives the recording; stop what is left of its Wine
   WINEPREFIX=$prefix $wine/bin/wineserver -k || true
@@ -380,8 +382,8 @@ if [[ -n $quick ]]; then
   called=(--name $exe "--arguments=${*:2}")
   [[ $wine == native ]] || called=(--name wine "--arguments=$*")  # as an Instruments run names it
   # what macOS hands over names every program that drew: inside the lock it goes with it, also when this is killed
-  TMPDIR=$lock "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} $called --duration $took "--ended=$ended"
-  rm -f $out/$name.wine.log
+  TMPDIR=$lock PERF_WINE_DIR=$wine PERF_WINE_PREFIX=$prefix "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} $called --duration $took "--ended=$ended"
+  rm -f $out/$name.wine.log $out/$name.modules.txt
   if [[ ${KEEP_RUNS:-} == <1-> ]]; then zsh $here/prune_runs.sh $out $KEEP_RUNS; fi
   exit 0
 fi
@@ -391,8 +393,8 @@ report=(--label $name --out $out)
 [[ ${PERF_MEMORY:-1} == 0 ]] && report+=(--no-memory)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
 (( $#program )) && report+=(--pids=${(j:,:)${(u)members}} "--arguments=$*")
-"$py" -I $here/perf_report.py $out/$name.trace $report
-rm -f $out/$name.validation.log $out/$name.wine.log
+PERF_WINE_DIR=$wine PERF_WINE_PREFIX=$prefix "$py" -I $here/perf_report.py $out/$name.trace $report
+rm -f $out/$name.validation.log $out/$name.wine.log $out/$name.modules.txt
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);
 # KEEP_TRACE=1 keeps it for Instruments and for trace_tables, trace_count and trace_query on the raw export
 [[ ${KEEP_TRACE:-0} == 1 ]] || rm -rf $out/$name.trace

@@ -113,22 +113,27 @@ def read_bytes(pid):
     return _usage(pid, BYTESREAD_OFFSET)
 
 
-def maps_file_under(pid, folder):
-    """Whether `pid` has a file of `folder` (a real path) in its memory. False for a process that ended or of another user."""
+def mapped_files(pid):
+    """Yields the path of the file behind each region of `pid`'s memory that has one, repeated for each region. Nothing for
+    a process that ended or of another user."""
     lib = _library("/usr/lib/libproc.dylib")
     if lib is None:
-        return False
-    raw, address, inside = ctypes.create_string_buffer(REGION_BYTES), 0, folder.encode() + b"/"
+        return
+    raw, address = ctypes.create_string_buffer(REGION_BYTES), 0
     for _ in range(REGIONS_MAX):
         if lib.proc_pidinfo(ctypes.c_int(pid), PROC_PIDREGIONPATHINFO, ctypes.c_uint64(address), raw, REGION_BYTES) <= 0:
-            return False
-        if raw.raw[REGION_PATH_OFFSET:].startswith(inside):
-            return True
+            return
+        if path := raw.raw[REGION_PATH_OFFSET:].split(b"\0", 1)[0]:
+            yield path.decode("utf-8", "replace")
         start, size = struct.unpack_from("=QQ", raw.raw, REGION_ADDRESS_OFFSET)
         if start + size <= address:
-            return False
+            return
         address = start + size
-    return False
+
+
+def maps_file_under(pid, folder):
+    """Whether `pid` has a file of `folder` (a real path) in its memory."""
+    return any(path.startswith(f"{folder}/") for path in mapped_files(pid))
 
 
 def pressure_level():

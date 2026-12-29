@@ -145,10 +145,15 @@ def setup_mismatch(sa, sb):
     'unknown' on either side are skipped."""
     ca, cb = metrics.common_block(sa), metrics.common_block(sb)
     ma, mb = sa.get("machine") or {}, sb.get("machine") or {}
+    ga, gb = sa.get("graphics_api") or {}, sb.get("graphics_api") or {}
+    kinds = [(metrics.layer_kind(s) or {}).get("value") for s in (sa, sb)]
+    if bool(ga) != bool(gb) and all("none" in (s.get("layer") or {}) for s in (sa, sb)):
+        kinds = [None, None]  # an older run called every native program `native`, one that draws with MoltenVK too
     pairs = (
+        ("graphics_api.driver", ga.get("driver"), gb.get("driver")),
         ("api.runtime", ca["api"].get("runtime"), cb["api"].get("runtime")),
         ("api.translation_layer", ca["api"].get("translation_layer"), cb["api"].get("translation_layer")),
-        ("layer_kind", (metrics.layer_kind(sa) or {}).get("value"), (metrics.layer_kind(sb) or {}).get("value")),
+        ("layer_kind", *kinds),
         ("present_mode", _dominant_present_mode(sa), _dominant_present_mode(sb)),
         *((f"machine.{k}", ma.get(k), mb.get(k)) for k in MACHINE_FIELDS),
     )

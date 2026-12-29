@@ -13,7 +13,7 @@ import time
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from metal_gpu_trace import disk_io, mac_probes, window_state  # noqa: E402
+from metal_gpu_trace import disk_io, graphics_stack, mac_probes, window_state  # noqa: E402
 
 HEADERS = {
     "rss": "time_s,rss_kib",
@@ -106,6 +106,35 @@ class WinePrograms:
         return new
 
 
+class Modules:
+    """Writes the graphics files each process of the program maps, for graphics_stack.py. A program loads them at some moment
+    of its start, and walking its memory takes tens of milliseconds: it is asked at a few ages and not every second."""
+
+    AGES = (2, 4, 7, 10, 13, 16, 20, 25, 40, 90)
+    LATER = 60  # and every so many seconds after the last one
+
+    def __init__(self, path):
+        self.file = open(path, "w", encoding="utf-8")
+        self.first, self.due, self.written = {}, {}, set()
+
+    def look(self, t, pids):
+        for pid in pids or ():
+            age = t - self.first.setdefault(pid, t)
+            if age < self.due.get(pid, self.AGES[0]):  # a late tick skips seconds: an age that passed is asked now
+                continue
+            self.due[pid] = next((later for later in self.AGES if later > age), age + self.LATER)
+            maps = set(mac_probes.mapped_files(pid))
+            if not maps:  # it ended or is another user's: nobody could look, which is not "no such file"
+                continue
+            # the program's name goes too: a native program that draws with Metal has no such file, and Wine's log names it
+            program = graphics_stack.PROGRAM.search(mac_probes.command_line(pid) or "")
+            rows = {path for path in maps if graphics_stack.GRAPHICS_FILE.search(path)} | {program[0].strip() if program else ""}
+            new = {(pid, row) for row in rows} - self.written
+            self.written |= new
+            self.file.write("".join(f"{who}\t{row}\n" for who, row in sorted(new)))
+            self.file.flush()
+
+
 def resident_kib(pid):
     """Returns the resident memory of `pid` in KiB, None when it ended."""
     size = mac_probes.resident_bytes(pid)
@@ -160,6 +189,7 @@ def main(argv=None):
         files[kind].flush()  # whole rows only: the recording ends this process with a signal
     for kind, header in HEADERS.items():
         write(kind, header)
+    modules = Modules(f"{run}{graphics_stack.MODULES_SUFFIX}")
     programs, reads, watching = Programs(exe), disk_io.ReadTotal(), None
 
     def watch_window(pids):
@@ -173,6 +203,7 @@ def main(argv=None):
                 with open(args[5], "a", encoding="utf-8") as list_file:
                     list_file.write("".join(f"{pid}\n" for pid in new))
             pids = None if pids is None else sorted({*pids, *(pid for pid in wine.found if pid in wine.left)})
+        modules.look(t, pids)
         rss = memory_kib(pids, attached)
         if rss is not None:
             write("rss", f"{t},{rss}")

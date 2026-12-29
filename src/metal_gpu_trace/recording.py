@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, quick_report, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, graphics_stack, metrics, paths, perf_report, preflight, quick_report, retention, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
@@ -270,8 +270,8 @@ def runs_on_arm64(wine):
 def layer_of(wine, prefix, program_env="", program=None):
     """Returns what identifies the translation layer a recording runs on: the Wine version, the overrides in force
     and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. A 32-bit
-    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. Which of the two copies Wine
-    loads is not known: Instruments does not keep Wine's own log."""
+    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. It is read before the
+    program runs, so it is where Wine is expected to look: `graphics_api.files` has what was loaded."""
     # NAME=/an/absolute/path keeps only the file name, so summaries can be shared
     pairs = [pair.partition("=") for pair in program_env.split()]
     env = " ".join(f"{k}={pathlib.Path(v).name}" if s and v.startswith("/") else k + s + v for k, s, v in pairs)
@@ -287,7 +287,7 @@ def layer_of(wine, prefix, program_env="", program=None):
         version = None
     caller = os.environ.get("WINEDLLOVERRIDES")
     windows, bits32 = prefix / "drive_c" / "windows", program is not None and is_32bit(program)
-    builtin = wine / "lib" / "wine" / ("i386-windows" if bits32 else "x86_64-windows")
+    folders = graphics_stack.dll_folders(wine, bits32, graphics_stack.variable("WINEDLLPATH", program_env, os.environ))
     # a prefix made for 32 bits only has no syswow64
     system = windows / ("syswow64" if bits32 and (windows / "syswow64").is_dir() else "system32")
     identity = {
@@ -295,8 +295,9 @@ def layer_of(wine, prefix, program_env="", program=None):
         # what perf_record.sh passes, then the prefix's registry entries
         "overrides": {"environment": f"{caller};mscoree=;mshtml=" if caller else "mscoree=;mshtml=",
                       "registry": registry_overrides(prefix)},
-        "dlls": {name: {"builtin": workloads.file_id(builtin / f"{name}.dll"),
-                        "prefix": workloads.file_id(system / f"{name}.dll")}
+        "dlls": {name: {"builtin": next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders)), None),
+                        "prefix": workloads.file_id(system / f"{name}.dll"),
+                        **({"prefix_is_builtin": True} if graphics_stack.stands_for_builtin(system / f"{name}.dll") else {})}
                  for name in LAYER_DLLS},
     }
     # a prefix copy identical to Wine's (Wine's first boot makes one) is the same DLL, so it changes nothing
@@ -306,8 +307,9 @@ def layer_of(wine, prefix, program_env="", program=None):
 
 
 def effective_dlls(layer):
-    """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists, else Wine's own."""
-    return {name: copies.get("prefix") or copies.get("builtin") for name, copies in (layer.get("dlls") or {}).items()}
+    """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists and is not a stand-in for Wine's own,
+    else Wine's."""
+    return {name: (copies.get("builtin") if copies.get("prefix_is_builtin") else None) or copies.get("prefix") or copies.get("builtin") for name, copies in (layer.get("dlls") or {}).items()}
 
 
 layer_label = metrics.layer_label  # one copy, shared with the engines (metrics cannot import this module)
@@ -395,10 +397,22 @@ def layer_change(sa, sb, a, b):
         return (layer_label(layer).split(" ", 1)[-1], layer.get("overrides"), effective_dlls(layer), layer.get("bits"))
     same = layer_label(la) == layer_label(lb) if "fingerprint" not in la or "fingerprint" not in lb \
         else identity(la) == identity(lb)
+    # the files each program had loaded, when both runs say: they also tell a Vulkan driver, and a DLL outside LAYER_DLLS
+    fa, fb = ((s.get("graphics_api") or {}).get("files") for s in (sa, sb))
+    other_files = []
+    if fa and fb:
+        other_files = sorted(name for name in {*fa, *fb} if fa.get(name) != fb.get(name))
+        # what was loaded settles it: the DLLs of `layer` are where Wine was expected to look before the program ran
+        # (one of them that was loaded is in both `files`, so it is not another copy)
+        same = not other_files and all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
     out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
            "differs": [d for d in LAYER_DLLS if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
            "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
                    "different layers: this compares two layers, not one change"}
+    if same and out["differs"]:
+        out["note"] += "; the DLLs in `differs` are not among the files either program loaded"
+    if other_files:
+        out["loaded_differs"] = other_files
     if not same and la.get("bits") != lb.get("bits"):
         out["note"] += "; one runs a 32-bit program and the other does not"
     if la.get("program_env") != lb.get("program_env"):

@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, crash_reports, disk_io, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, crash_reports, disk_io, graphics_stack, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -599,6 +599,8 @@ def add_samples(summary, trace, launched):
         summary["system_memory_pressure"] = perf_report_frames.pressure_summary(pressure)
     if window_csv.is_file():
         summary["window_visibility"] = window_state.summary(window)
+    if found := graphics_stack.read(trace.with_suffix(""), (summary.get("process") or {}).get("pid")):
+        summary["graphics_api"] = found
     t0 = summary.get("started_unix_ms")
     pressure, window = perf_report_frames.since(t0, pressure), perf_report_frames.since(t0, window)
     activity = agx_summary(trace.with_suffix(".agx.csv"))

@@ -14,7 +14,7 @@ import time
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from metal_gpu_trace import crash_reports, metrics, paths, perf_report, perf_report_host  # noqa: E402
+from metal_gpu_trace import crash_reports, graphics_stack, metrics, paths, perf_report, perf_report_host  # noqa: E402
 
 TOOL = "/usr/bin/metalperftrace"
 SOURCE = "metalperftrace"
@@ -101,7 +101,10 @@ def why_no_frame(run, name):
     """What is known of a program under Wine that left no frame, for the error."""
     if name != "wine":
         return ""
-    said = "; under Wine the layer must draw with Metal, as DXMT does: Wine's own Direct3D draws with OpenGL"
+    found = graphics_stack.read(run)
+    said = f"; it went {' > '.join(found['chain'])}" if found else ""
+    if not found or "opengl" in found["chain"]:
+        said += "; under Wine the layer must draw with Metal, as DXMT does: Wine's own Direct3D draws with OpenGL"
     log = run.with_name(f"{run.name}.wine.log")
     caught = crash_reports.wine_unhandled(log.read_text(errors="replace").splitlines()) if log.is_file() else None
     return said + (f"; Wine caught an unhandled {caught['reports'][0]['exception']}" if caught else "")

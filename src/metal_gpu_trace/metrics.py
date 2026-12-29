@@ -263,7 +263,7 @@ LAYER_DLL_NAMES = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")  # the DL
 
 def layer_kind(summary):
     """Returns {"value", "confidence", "basis"} for a summary: which translation layer the program ran on, as `value` (dxmt, mullion,
-    d3dmetal, moltenvk, dxvk, vkd3d, native), or None when it cannot be told. `basis` names what decided it
+    d3dmetal, mtld3d, moltenvk, kosmickrisp, dxvk, vkd3d, wined3d, angle, native), or None when it cannot be told. `basis` names what decided it
     (a variable name, never a value; no path). A layer that replaced Wine's DLLs but left no mark is `None` with `low`."""
     s = _dict(summary)
     layer, api = _dict(s.get("layer")), _dict(s.get("graphics_api"))
@@ -272,9 +272,11 @@ def layer_kind(summary):
     overrides = " ".join(str(v) for v in (over.get("environment"), *_dict(over.get("registry")).values()) if v).lower()
     if "moltenvk" in layer:
         return {"value": "moltenvk", "confidence": "high", "basis": ["layer.moltenvk"]}
-    mapped = {"dxvk": "dxvk", "vkd3d-proton": "vkd3d"}.get(api.get("translation_layer"))
+    mapped = {"vkd3d-proton": "vkd3d"}.get(api.get("translation_layer"), api.get("translation_layer"))
     if mapped:
-        return {"value": mapped, "confidence": "high", "basis": ["graphics_api.translation_layer"]}
+        return {"value": mapped, "confidence": api.get("confidence", "high"), "basis": ["graphics_api.translation_layer"]}
+    if api.get("driver"):  # Vulkan with no Direct3D above
+        return {"value": api["driver"], "confidence": api.get("confidence", "high"), "basis": ["graphics_api.driver"]}
     if "none" in layer:
         return {"value": "native", "confidence": "high", "basis": ["layer.none"]}
     for prefix, kind in LAYER_ENV_PREFIXES:

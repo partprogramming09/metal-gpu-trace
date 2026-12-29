@@ -70,6 +70,30 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `recording.py::layer_of`) and
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
 
+## Which layers a program draws through
+
+The summary's `graphics_api.chain` says it from the program's API down to Metal. Checked on 2026-12-29 (M1 Pro, macOS 27.2):
+
+| Chain | Seen with |
+|---|---|
+| `d3d11 > dxmt > metal` | an arm64 Wine, 64-bit and 32-bit programs |
+| `d3d11 > mullion > metal`, `d3d12 > mullion > metal` | an arm64 Wine; Direct3D 11 also with an x86-64 one |
+| `d3d12 > vkd3d-proton > vulkan > moltenvk > metal`, and with `kosmickrisp` | an arm64 Wine |
+| `d3d11 > d3dmetal > metal`, `d3d12 > d3dmetal > metal` | the layer was told; the test program did not draw |
+| `d3d9 > mtld3d > metal` | the layer was told; macOS kept no frame of the test program |
+| `d3d11 > wined3d > opengl > metal` | Wine's own Direct3D |
+| `vulkan > moltenvk > metal`, `metal` | native programs |
+
+- **By what is loaded, not by folders.** `sampler.py` lists the graphics files each process maps, and Wine names the DLLs it loads
+  (`WINEDEBUG=-all,+loaddll,+pid`; a `WINEDEBUG` of your own wins). A launcher and its game write to one log: the `.exe` each Wine
+  process loaded says whose a DLL is. Layers share file names, so each is told by a word its code holds
+  (`graphics_stack.py::MARKS`).
+- **Another layer is not guessed.** It gives `unknown` with `low`, and `files` still tells one build from another.
+- **`medium` is a guess**: two Direct3D that could both draw, a Wine that told nothing (an attached program), DLLs that may be another
+  process's, or a native program with MoltenVK loaded, which may still draw with Metal. A Direct3D put there beats Wine's own.
+- Two runs share a layer when those files are the same (`perf_compare`: `layer.loaded_differs` names the ones that are not).
+- Not seen: a MoltenVK linked into the program itself, which looks like plain Metal, and DXVK with a program that draws.
+
 ## A 32-bit program under an arm64 Wine
 
 An arm64 process cannot become a 32-bit x86 program, so a Wine built for Apple silicon opens it through `start.exe` as

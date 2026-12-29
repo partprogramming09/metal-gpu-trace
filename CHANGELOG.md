@@ -8,6 +8,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Added
 
 - ⚡ `perf_record` takes `tier=quick` (macOS 27; native programs, and Wine ones whose layer draws with Metal, as DXMT does): FPS and the mean time the GPU is busy with a frame without Instruments or Xcode. macOS keeps those numbers of every Metal program by itself, and its own `metalperftrace` reads them once the program has ended. For 5 s of a test program the reading took about 2 s of processor time, where recording and reading with Instruments took about 90. It has no 1% low, stutter, percentiles, passes or Metal memory, and it covers about 1 s less than was recorded; it compares only with other quick recordings. Not checked yet: a real game, an unlocked screen, and layers over MoltenVK. [Guide](docs/guides/recording/quick.md).
+- 🔍 Summaries say which layers a program draws through, from its API to Metal, as `d3d12 > vkd3d-proton > vulkan > kosmickrisp > metal` (`graphics_api.chain`, macOS, every tier). They are told by the files the program had loaded and not by folders or variables: DXMT, Mullion, D3DMetal, mtld3d, vkd3d-proton, vkd3d, DXVK, Wine's own Direct3D, MoltenVK, KosmicKrisp and ANGLE. `perf_compare` names the files that differ. [Guide](docs/guides/recording/macos-journey.md#which-layers-a-program-draws-through).
 
 ### Changed
 
@@ -17,6 +18,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 ### Fixed
 
 - 🐛 When the server is killed while Wine is still starting, `perf_record` ends its recording at once, in every tier. `wineserver -k` fails when no Wine server runs yet, and that failure ended the process that stops the recording, which went on to its time limit. A recording stopped this way no longer leaves its lock behind either.
+- 🐛 The layer fingerprint of a Wine built for arm64 tells its layers apart. Its DLLs were looked for in the x86-64 folder and `WINEDLLPATH` was not read, so DXMT, vkd3d-proton and no layer at all had the same one, and `perf_compare` called them the same layer. Those recordings get a new fingerprint.
 
 ## 0.43.11 — 2026-12-27
 
