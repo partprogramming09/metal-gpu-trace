@@ -61,6 +61,7 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 0 | `mac_probes` | What `sampler` asks macOS, through its libraries and without starting `ps` or `ioreg` |
 | 0 | `graphics_stack` | The graphics layers between the program and Metal (`graphics_api`), from the files it loaded |
 | 0 | `disk_io`, `window_state` | A program's disk reads and the state of its window |
+| 0 | `skills` | The agent skill, served to clients through MCP |
 | 0 | `crash_reports` | How the program crashed, from macOS's report or Wine's own words |
 | 0 | `app_metrics`, `app_events` | The numbers and the events a program writes about itself |
 | 0 | `perf_record_windows`, `perf_record_windows_processes`, `perf_record_windows_system`, `perf_record_windows_presentmon` | Windows recording (also a script); its processes, its machine and PresentMon have a file each |

@@ -303,7 +303,7 @@ claude mcp list
 
 `claude mcp list` shows `metal-trace` as connected. `--scope user` makes it available in every project; leave it out to add it to the current project only.
 
-Optional: the agent skill in [`skills/metal-gpu-trace`](https://github.com/partprogramming09/metal-gpu-trace/tree/main/skills/metal-gpu-trace) tells the agent which tool and action fits each job, which flags to read before trusting a number, and which prompt runs a longer job. Copy that folder into `~/.claude/skills/` (or a project's `.claude/skills/`); other clients that read `SKILL.md` files take the same folder.
+The agent skill in [`skills/metal-gpu-trace`](https://github.com/partprogramming09/metal-gpu-trace/tree/main/skills/metal-gpu-trace) tells the agent which tool and action fits each job, which flags to read before trusting a number, and which prompt runs a longer job. The server offers it by itself to clients that take [skills from MCP servers](https://modelcontextprotocol.io/extensions/skills/overview): in Claude Code it is `/metal-trace:metal-gpu-trace`, and [its documentation](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers) says which plans and sessions have them. For any other, copy that folder into `~/.claude/skills/` (or a project's `.claude/skills/`); other clients that read `SKILL.md` files take the same folder.
 
 ### Windows
 

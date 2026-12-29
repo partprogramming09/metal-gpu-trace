@@ -3,7 +3,7 @@ Streamable HTTP (--http) in the 2026-07-28 era.
 
 Needs the SDK, so tests/run.py leaves it out. Run it with:
     uvx --python 3.13 --with-requirements tests/conformance/requirements.txt --with pytest pytest -q -p no:cacheprovider tests/conformance
-Client API used (mcp 2.3.0): mcp.client.stdio.stdio_client, mcp.ClientSession.discover() for 2026-07-28 and
+Client API used (mcp 2.4.1, with its `skills` extra): mcp.client.stdio.stdio_client, mcp.ClientSession.discover() for 2026-07-28 and
 ClientSession.initialize() for the initialize handshake, mcp.client.streamable_http.streamable_http_client with an
 httpx2.AsyncClient that carries the bearer token. test_every_tool_meets_its_output_schema calls every tool that runs
 without hardware or network, and the SDK checks each answer against the outputSchema the tool declared."""
@@ -23,7 +23,9 @@ import pytest
 pytest.importorskip("mcp", reason="needs the official MCP SDK: see the module docstring")
 import anyio  # noqa: E402  (installed with mcp)
 from mcp import ClientSession, StdioServerParameters  # noqa: E402
+from mcp import Client, ConnectionClosedError, RequestTimeoutError  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
+from mcp.extensions.skills.client import SkillsClientExtension  # noqa: E402
 from mcp.client.streamable_http import streamable_http_client  # noqa: E402
 import httpx2  # noqa: E402  (installed with mcp)
 
@@ -70,6 +72,57 @@ def test_official_client_legacy(tmp_path):
     assert version == "2025-11-25", version  # the newest initialize version both sides know
     assert sorted(names) == sorted(registry.TOOLS), names
     assert not result.is_error, result
+
+
+def stdio_client_of(tmp_path, *args, **options):
+    """Returns the SDK's high-level Client over a server started as `python args`."""
+    return Client(StdioServerParameters(command=sys.executable, args=["-I", *map(str, args)],
+                                        env={**os.environ, "METAL_TRACE_OUT": str(tmp_path), "METAL_TRACE_LOG": "off"}), **options)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_official_client_reads_the_skill(tmp_path, mode):
+    """The SDK finds the skill and checks its size, its digest and, with a real YAML parser, its front matter."""
+    async def main():
+        async with stdio_client_of(tmp_path, SERVER, mode=mode, extensions=[SkillsClientExtension()]) as client:
+            served = client.extension(SkillsClientExtension)
+            (skill,) = (await served.list_skills()).skills
+            assert (await served.get_skill(skill.uri)).skill == skill
+            return (await served.read_file(skill, "SKILL.md")).content
+    content = anyio.run(main)
+    assert (content if isinstance(content, bytes) else content.encode()) == (ROOT / "skills" / "metal-gpu-trace" / "SKILL.md").read_bytes()
+
+
+# the real server with one tool that takes long or ends the process, as a recording or a crash would
+SLOW_SERVER = """
+import functools, os, sys, time
+sys.path.insert(0, {src!r})
+from metal_gpu_trace import metal_trace_mcp, registry
+tool = registry.BRANCHES["gpu_family"][0]
+@functools.wraps(tool)
+def slow(name=None, **_):
+    time.sleep(1.5) if name == "M3" else os._exit(1)
+registry.BRANCHES["gpu_family"] = (slow, *registry.BRANCHES["gpu_family"][1:])
+sys.argv = ["metal-gpu-trace"]
+metal_trace_mcp.main()
+"""
+
+
+def test_a_client_tells_a_slow_tool_from_a_server_that_died(tmp_path):
+    """A call that outlasts the client's limit is a timeout and the server goes on answering; a server that ends in the
+    middle of a call is a closed connection at once, not a wait without end."""
+    script = tmp_path / "slow.py"
+    script.write_text(SLOW_SERVER.format(src=str(ROOT / "src")))
+
+    async def main():
+        async with stdio_client_of(tmp_path, script) as client:
+            with pytest.raises(RequestTimeoutError):
+                await client.call_tool("gpu_family", {"name": "M3"}, read_timeout_seconds=0.3)
+            with anyio.fail_after(10):
+                assert (await client.list_tools()).tools
+            with anyio.fail_after(10), pytest.raises(ConnectionClosedError):
+                await client.call_tool("gpu_family", {"name": "M4"})
+    anyio.run(main)
 
 
 def free_port():

@@ -623,7 +623,8 @@ def test_discover(tmp_path):
     result = protocol.handle(modern("server/discover", mid="d"))["result"]
     assert result["resultType"] == "complete"
     assert result["supportedVersions"] == ["2026-07-28"]
-    assert result["capabilities"] == {"tools": {}, "resources": {}, "prompts": {}}
+    assert result["capabilities"] == {"tools": {}, "resources": {}, "prompts": {},
+                                      "extensions": {"io.modelcontextprotocol/skills": {}}}
     assert result["instructions"] == metal_trace_mcp.INSTRUCTIONS
     assert result["_meta"]["io.modelcontextprotocol/serverInfo"] == {"name": "metal-trace",
                                                                        "version": metal_trace_mcp.__version__}

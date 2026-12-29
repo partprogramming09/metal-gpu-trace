@@ -4,6 +4,9 @@
   "jsonrpc": "2.0",
   "result": {
    "capabilities": {
+    "extensions": {
+     "io.modelcontextprotocol/skills": {}
+    },
     "prompts": {},
     "resources": {},
     "tools": {}
@@ -21,6 +24,9 @@
   "jsonrpc": "2.0",
   "result": {
    "capabilities": {
+    "extensions": {
+     "io.modelcontextprotocol/skills": {}
+    },
     "prompts": {},
     "resources": {},
     "tools": {}
@@ -2039,6 +2045,9 @@
    },
    "cacheScope": "public",
    "capabilities": {
+    "extensions": {
+     "io.modelcontextprotocol/skills": {}
+    },
     "prompts": {},
     "resources": {},
     "tools": {}
