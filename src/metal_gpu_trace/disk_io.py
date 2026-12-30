@@ -14,7 +14,7 @@ MAX_FILLED_S = 60  # a longer gap is the clock being set, not missed readings
 # name counts only as the command itself, bare or from a bin folder (Blackhawk.exe holds "awk", a folder may be called
 # "ps games"), or where a shell runs the recorder. A client whose command names the tool and the program is not the
 # program either. perf_record.sh has the same text for awk
-HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report|quick_report)"
+HELPERS = "^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report|quick_report|program_group)"
 
 
 def read_bytes(pid):

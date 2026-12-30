@@ -280,7 +280,8 @@ HELPER_LINES = (  # (is it one of the recorder's own processes, a command line `
     (True, "/Applications/Xcode.app/Contents/Developer/usr/bin/xctrace record --launch -- /g/Blackhawk.exe"),
     (True, "xcrun xctrace record --launch -- /g/game"), (True, "awk -v exe=Blackhawk.exe index"), (True, "/usr/bin/awk -v exe=g"),
     (True, "/bin/zsh -c run Blackhawk.exe"), (True, "zsh /s/metal_gpu_trace/perf_record.sh l 5 native - /g /g/game"),
-    (True, "/py/Python -I /s/metal_gpu_trace/sampler.py /o/a 5 game"), (True, "-zsh"),
+    (True, "/py/Python -I /s/metal_gpu_trace/sampler.py /o/a 5 game"),
+    (True, "/py/Python -I /s/metal_gpu_trace/program_group.py 4242 game"), (True, "-zsh"),
     (True, "ps -axo pid=,command="))
 
 

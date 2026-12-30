@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from metal_gpu_trace import app_events, app_metrics, call_context, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, perf_report_host, preflight, quick_report, retention, run_identity, workloads
+from metal_gpu_trace import app_events, app_metrics, call_context, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, perf_report_host, preflight, program_group, quick_report, retention, run_identity, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
@@ -214,64 +214,6 @@ def cooldown(seconds):
         step = min(1.0, left)
         time.sleep(step)
         left -= step
-
-
-LEFT_RUNNING = "ps failed three times, so {} may still be running"  # perf_record.sh prints the same line
-
-
-def holds_program(group, name):
-    """Returns whether process group `group` is still the one of the program `name`: its leader runs that program, or
-    the leader is gone while the group lives on (a pid is not reused while a process group holds its number; a
-    leader in state Z ended and still holds it). None when ps fails three times: it is asked for launchd (pid 1) too, which
-    always runs, so a failure is not taken for a leader that is gone."""
-    for _ in range(3):
-        try:
-            listed = subprocess.run(["ps", "-o", "pid=,stat=,comm=", "-p", f"1,{group}"], capture_output=True,
-                                    text=True, timeout=10).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            listed = ""
-        rows = {row[0]: row[1:] for line in listed.splitlines() if len(row := line.split(None, 2)) == 3}
-        if "1" in rows:
-            state, leader = rows.get(str(group), ("Z", ""))
-            return state.startswith("Z") or pathlib.PurePath(leader.strip()).name == name
-        time.sleep(0.2)
-    return None
-
-
-def leader_name(group):
-    """Returns the name of the program that leads process group `group`, or None. A quick recording's group is the one the
-    script made, and its leader may be the shell of a #! script instead of the program's name."""
-    try:
-        found = subprocess.run(["ps", "-o", "comm=", "-p", str(group)], capture_output=True, text=True, timeout=10).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return pathlib.PurePath(found.strip()).name or None
-
-
-def kill_program(group, name):
-    """Stops the process group `group`, the program `name` a recording launched and the children it started, never
-    another process with its name: SIGTERM first, then SIGKILL when it ignores it (a game that catches SIGTERM kept
-    running for 40 minutes after its recording was cancelled). A group that is gone, 0 or the caller's own, 1 and
-    below, or whose leader now runs another program, is left alone. shortcut: a child that leaves the group (setsid
-    or setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that.
-    Returns "", or LEFT_RUNNING for `name` when ps could not say whose the group is, which leaves it alone too."""
-    if group <= 1 or group == os.getpgrp():
-        return ""
-    try:
-        os.killpg(group, 0)  # gone already: nothing to stop, nor to ask ps
-        if not (held := holds_program(group, name)):
-            return LEFT_RUNNING.format(name) if held is None else ""
-        os.killpg(group, signal.SIGTERM)
-        for _ in range(6):
-            time.sleep(0.5)
-            os.killpg(group, 0)
-        if held := holds_program(group, name):
-            os.killpg(group, signal.SIGKILL)
-        elif held is None:
-            return LEFT_RUNNING.format(name)
-    except (ProcessLookupError, PermissionError):
-        pass
-    return ""
 
 
 def worst_case_message(limit, windows):
@@ -540,11 +482,11 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         if left <= 0 or call_context.cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
             group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
-            leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
+            leads = None if tier == "quick" else pathlib.Path(command[0]).name if command else ""  # None: the script made the group
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
             unsure = ""
-            if group and (said := kill_program(group, leads)):
+            if group and (said := program_group.kill_program(group, leads)):
                 unsure = f"; {said}"
             if wine not in ("native", "attach"):
                 subprocess.run([str(pathlib.Path(wine) / "bin" / "wineserver"), "-k"],
@@ -578,8 +520,8 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
         raise paths.ToolError(f"recording failed (exit {proc.returncode}): {reason}")
     summary = json.loads(new[-1].read_text(encoding="utf-8"))
-    unsure = LEFT_RUNNING.format(pathlib.Path(command[0]).name) if command else ""
-    unsure = unsure if unsure in stderr.splitlines() else ""
+    unsure = program_group.UNSURE.format(pathlib.Path(command[0]).name) if command else None
+    unsure = next((line for line in stderr.splitlines() if unsure and unsure in line), "")
     if unsure:
         summary["program_left_running"] = unsure
     crash = crash_block(summary)

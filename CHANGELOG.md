@@ -5,6 +5,10 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+### Fixed
+
+- 🐛 On macOS a native program that saves as it closes has up to 3 s for it when a recording ends, as it had when one was cancelled. It was killed after 1 s, so a program that takes 2 s lost what it was saving. Both ends now follow one rule (`program_group`), which a second Ctrl-C does not cut short; when that step itself fails, the summary says the program may still be running.
+
 ### Changed
 
 - 🧱 Inside the package only, with the same tools, answers and summaries: what identifies a run (`run_identity`), the arguments' schemas (`tool_schemas`), the prompts (`prompts`), the call a client can cancel (`call_context`) and what each table of a trace says (`perf_report_tables`) have a module each, and neither reading saved runs, serving a call nor watching a window depends on the recorder's code any more.

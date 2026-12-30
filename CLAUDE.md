@@ -18,6 +18,7 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
   `tool_schemas.py`, `prompts.py`, `protocol.py`, `stdio.py`, `http_transport.py`, `worker.py` (JSON-RPC),
   `call_context.py` (cancel and progress of the running call).
 - Recording: `recording.py`, `perf_record.sh` (macOS), `perf_record_windows.py` (Windows engine),
+  `program_group.py` (stops the launched program, for the script and the server),
   `run_identity.py` (the layer and commit of a run, also read by the analysis).
 - Summaries: `perf_report.py` (macOS `.trace`; `perf_report_tables.py` reads each table), `gputrace_read.py` (`.gputrace`), `metrics.py` (the numbers both
   engines share, and `SCHEMA_VERSION`).
