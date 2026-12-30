@@ -11,7 +11,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ### Changed
 
-- 🧱 Inside the package only, with the same tools, answers and summaries: what identifies a run (`run_identity`), the arguments' schemas (`tool_schemas`), the prompts (`prompts`), the call a client can cancel (`call_context`) and what each table of a trace says (`perf_report_tables`) have a module each, and neither reading saved runs, serving a call nor watching a window depends on the recorder's code any more.
+- 🧱 Inside the package only, with the same tools, answers and summaries: what identifies a run (`run_identity`), the arguments' schemas (`tool_schemas`), the prompts (`prompts`), the call a client can cancel (`call_context`), the verdict and advice of `perf_diagnose` (`diagnosis`) and what each table of a trace says (`perf_report_tables`) have a module each, and neither reading saved runs, serving a call nor watching a window depends on the recorder's code any more.
 
 ## 0.43.14 — 2026-12-29
 

@@ -22,7 +22,7 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
   `run_identity.py` (the layer and commit of a run, also read by the analysis).
 - Summaries: `perf_report.py` (macOS `.trace`; `perf_report_tables.py` reads each table), `gputrace_read.py` (`.gputrace`), `metrics.py` (the numbers both
   engines share, and `SCHEMA_VERSION`).
-- Analysis: `experiments.py`, `analysis.py`. Project and paths: `project.py`, `paths.py`. Facts: `data/`.
+- Analysis: `experiments.py`, `analysis.py`, `diagnosis.py` (verdict and advice). Project and paths: `project.py`, `paths.py`. Facts: `data/`.
 - Tests: `tests/test_*.py` per area, `tests/run.py` without pytest, `tests/conformance/` (official MCP SDK as a
   client), `tests/golden/` (contract with clients). Windows machine scripts: `windows/` (repo root, not in `tests/`).
 
