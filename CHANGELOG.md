@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Changed
+
+- 🧱 Inside the package only, with the same tools, answers and summaries: what identifies a run (`run_identity`), the arguments' schemas (`tool_schemas`), the prompts (`prompts`) and what each table of a trace says (`perf_report_tables`) have a module each, and reading saved runs no longer depends on the recorder's code.
+
 ## 0.43.14 — 2026-12-29
 
 (The agent's skill comes with the server, and a client no longer waits without end after an internal error. Proof: [docs/evidence/v0.43.14.md](docs/evidence/v0.43.14.md).)

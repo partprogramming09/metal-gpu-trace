@@ -23,7 +23,8 @@ import xml.etree.ElementTree as ET
 
 if __package__ in (None, ""):  # run by path (perf_record.sh does): make the package importable
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from metal_gpu_trace import config, crash_reports, disk_io, graphics_stack, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import config, disk_io, graphics_stack, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
+from metal_gpu_trace import perf_report_tables as trace_tables  # noqa: E402
 
 # the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
 SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
@@ -51,9 +52,6 @@ OPTIONAL = ("metal-application-encoders-list", "graphics-compiler-activity-inter
 # read only when PERF_INSTRUMENTS names Virtual Memory Trace (perf_record memory_faults): each export of a table the
 # trace lacks is one more xctrace call on every run; never listed in missing_tables
 VM_INSTRUMENT, VM_TABLES = "Virtual Memory Trace", ("virtual-memory",)
-# the Virtual Memory Trace operations that mean a thread waited for memory macOS had compressed or swapped out; File
-# Backed Page In is the program reading its own files (disk_read covers it) and stays in the per-operation counts only
-MEMORY_WAIT_OPS = ("Decompress Memory", "Decompress Memory from Swap", "Anonymous Memory Page In")
 # each xctrace export keeps a temporary store of gigabytes on a big trace: two at a time bound the disk it needs
 EXPORT_WORKERS = 2
 # Metal GPU Counters (PERF_INSTRUMENTS): about 450 000 samples and 64 MB of XML per recorded second, so its export may take minutes
@@ -215,23 +213,6 @@ def rows(path, sink=None, keep=False):
             os.unlink(path)
 
 
-def text(el):
-    """Returns an exported cell's formatted value, or "" for a missing cell."""
-    return (el.attrib.get("fmt") or el.text or "").strip() if el is not None else ""
-
-
-def number(el):
-    return int(el.text) if el is not None and el.text and el.text.strip().lstrip("-").isdigit() else None
-
-
-def pid_of(process):
-    """Returns the pid of a <process> value, whose <pid> child may itself be a reference."""
-    if process is None:
-        return None
-    pid = process.find("pid")
-    return int(pid.attrib.get("fmt") or pid.text) if pid is not None and (pid.text or pid.attrib.get("fmt")) else None
-
-
 def missing_tables(toc):
     """Returns the optional tables a trace's table of contents lacks; raises ValueError when it lacks the GPU
     intervals every summary needs, as when an Xcode version renames them."""
@@ -249,9 +230,9 @@ def counter_stats(info_path, value_path, info_sink=None):
     `top_limiter` is the counter named ... Limiter with the highest mean: the unit the GPU waited on most."""
     info = {}
     for row in rows(info_path, sink=info_sink):
-        cid = number(row.get("counter-id"))
+        cid = trace_tables.number(row.get("counter-id"))
         if cid is not None:
-            info[cid] = (text(row.get("name")), text(row.get("type")))
+            info[cid] = (trace_tables.text(row.get("name")), trace_tables.text(row.get("type")))
     ints, decimals, per, total = {}, array.array("f"), collections.defaultdict(lambda: array.array("f")), 0
     limiters, times, bins = {cid for cid, (name, _) in info.items() if name.endswith("Limiter")}, {}, {}
     try:
@@ -302,156 +283,6 @@ def counter_stats(info_path, value_path, info_sink=None):
               "bins": {b: {info[cid][0]: slot for cid, slot in by_counter.items()} for b, by_counter in bins.items()}}
     return {"samples": total, "counters": counters, "top_limiter": {"name": top["name"], "mean": top["mean"]} if top else None,
             "_series": series}
-
-
-VALIDATION_MESSAGE = re.compile(r"^(?:Invalid Metal usage:|-\[MTL.*?\]:\d+: failed assertion)\s*(.*)$")
-PATH_TEXT = re.compile(r"/(?:[\w.@+-]+/)+[\w.@+-]*")
-VALIDATION_KINDS = 20
-
-
-def validation_summary(lines):
-    """Counts Metal validation messages in a program's output by kind (the message without its offset and function, paths
-    replaced by <path>) and returns {"messages", "by_kind" (at most VALIDATION_KINDS, the rest under "other"), "examples" (the
-    first full line of up to five kinds)}, or None when there are none. `lines` is read once. The shader validation layer prints
-    "Invalid Metal usage: <kind> at offset N, executing compute function: "name"" and the API layer a "-[MTL...]:N: failed
-    assertion" line."""
-    kinds, examples = collections.Counter(), {}
-    for line in lines:
-        found = VALIDATION_MESSAGE.match(line.strip())
-        if found:
-            text = PATH_TEXT.sub("<path>", line.strip())
-            kind = re.sub(r" at offset \d+.*$", "", PATH_TEXT.sub("<path>", found[1])).strip()
-            kinds[kind] += 1
-            if len(examples) < 5:
-                examples.setdefault(kind, text)
-    if not kinds:
-        return None
-    top = kinds.most_common(VALIDATION_KINDS)
-    by_kind = dict(top)
-    if len(kinds) > len(top):
-        by_kind["other"] = sum(kinds.values()) - sum(n for _, n in top)
-    return {"messages": sum(kinds.values()), "by_kind": by_kind, "examples": list(examples.values())}
-
-
-# the memory modes a resource allocation's label can name
-RESOURCE_MODES = ("Shared", "Private", "Managed", "Memoryless")
-
-
-def resource_summary(table_rows, pid, frames):
-    """Summarizes the Metal resource allocation events of process `pid` from the rows of `metal-resource-allocations`:
-    `events` and `mib` allocated (a running total, not memory in use: a drawable's texture each frame counts), `per_frame`, `by_type` (buffer, texture...), `after_3s` (events after the first 3 s of
-    the trace, the start-up) and `per_second` counts from second 0. `live` is what was allocated and not freed by the
-    end (a lower bound: what was allocated before the recording does not show), by `by_mode` (Shared, Private...,
-    "unknown" when the label has none) and `by_type`; `freed` what was allocated here and freed, and
-    `freed_before_recording` the deallocations whose allocation is not in the recording. Pairs by resource-id; an empty
-    id is ignored and a repeated one replaces the earlier. Other processes are left out; {"events": 0} when there are
-    no allocations."""
-    events, total, after, after_bytes, by_type, per_second = 0, 0, 0, 0, {}, collections.Counter()
-    live, freed, freed_bytes, early = {}, 0, 0, 0  # resource-id -> (mode, type, size)
-    for row in table_rows:
-        when, size = number(row.get("timestamp")), number(row.get("resource-size")) or 0
-        if pid_of(row.get("process")) != pid or when is None:
-            continue
-        event, rid, kind_name = text(row.get("event-type")), text(row.get("resource-id")), text(row.get("resource-type")) or "other"
-        if event == "Deallocation" and rid:
-            gone = live.pop(rid, None)
-            if gone:
-                freed, freed_bytes = freed + 1, freed_bytes + gone[2]
-            else:
-                early += 1
-        if event != "Allocation":
-            continue
-        if rid:
-            label = text(row.get("event-label"))
-            live[rid] = (next((m for m in RESOURCE_MODES if m in label), "unknown"), kind_name, size)
-        events += 1
-        total += size
-        kind = by_type.setdefault(kind_name, [0, 0])
-        kind[0] += 1
-        kind[1] += size
-        per_second[when // 1_000_000_000] += 1
-        if when >= 3_000_000_000:
-            after += 1
-            after_bytes += size
-    if not events:
-        return {"events": 0}
-    mib = lambda n: round(n / 2 ** 20, 1)
-    groups = {"by_mode": collections.defaultdict(lambda: [0, 0]), "by_type": collections.defaultdict(lambda: [0, 0])}
-    for mode, kind_name, size in live.values():
-        for group, key in (("by_mode", mode), ("by_type", kind_name)):
-            groups[group][key][0] += 1
-            groups[group][key][1] += size
-    return {"events": events,
-            "live": {"count": len(live), "mib": mib(sum(v[2] for v in live.values())),
-                     **{g: {k: {"count": v[0], "mib": mib(v[1])} for k, v in sorted(d.items())} for g, d in groups.items()}},
-            "freed": {"count": freed, "mib": mib(freed_bytes)}, "freed_before_recording": early, "mib": mib(total), "per_frame": round(events / frames, 2) if frames else None,
-            "by_type": {k: {"count": v[0], "mib": mib(v[1])} for k, v in sorted(by_type.items())},
-            "after_3s": {"count": after, "mib": mib(after_bytes)},
-            "per_second": [per_second[s] for s in range(max(per_second) + 1)]}
-
-
-def spill_summary(table_rows, pid):
-    """Counts the shader register spills of process `pid` from the rows of `graphics-compiler-spill-events`: `events`,
-    `bytes` spilled and the distinct `encoders` (rows without an encoder-id are not counted as one). {"events": 0}
-    when the program has no row."""
-    events, spilled, encoders = 0, 0, set()
-    for row in table_rows:
-        if pid_of(row.get("process")) != pid:
-            continue
-        events += 1
-        spilled += number(row.get("spilled-bytes")) or 0
-        if text(row.get("encoder-id")):
-            encoders.add(text(row.get("encoder-id")))
-    return {"events": events, "bytes": spilled, "encoders": len(encoders)} if events else {"events": 0}
-
-
-def memory_fault_summary(table_rows, pid):
-    """Returns ({faults, memory_wait_ms, by_operation: {operation: {count, ms}}}, wait spans) for the virtual-memory rows
-    of process `pid`: wait spans are the sorted (start ms, end ms) of the MEMORY_WAIT_OPS rows. Rows without a start, a
-    duration or an operation are skipped."""
-    count, ns, waits = collections.Counter(), collections.Counter(), []
-    for row in table_rows:
-        start, duration, operation = number(row.get("start")), number(row.get("duration")), text(row.get("operation"))
-        if pid_of(row.get("process")) != pid or start is None or duration is None or not operation:
-            continue
-        count[operation] += 1
-        ns[operation] += duration
-        if operation in MEMORY_WAIT_OPS:
-            waits.append((start / 1e6, (start + duration) / 1e6))
-    waits.sort()
-    return ({"faults": sum(count.values()),
-             "memory_wait_ms": round(sum(ns[op] for op in MEMORY_WAIT_OPS) / 1e6, 3),
-             "by_operation": {op: {"count": count[op], "ms": round(ns[op] / 1e6, 3)} for op, _ in ns.most_common()}},
-            waits)
-
-
-def command_buffer_errors(error_rows, program_buffers):
-    """Returns {"count", "by_code"}: the errors of the program's command buffers in `metal-command-buffer-error`, by
-    `error-code` ("unknown" when a row has none). That table has no process column, so a buffer is the program's when
-    its `cmdbuffer-id` is in `program_buffers` (those `metal-application-encoders-list` names under the program's pid);
-    errors of other or unknown buffers do not count. None when `program_buffers` is None (no encoders table): whose
-    errors they are cannot be told."""
-    if program_buffers is None:
-        return None
-    by_code = collections.Counter(text(row.get("error-code")) or "unknown"
-                                  for row in error_rows if text(row.get("cmdbuffer-id")) in program_buffers)
-    return {"count": sum(by_code.values()), "by_code": dict(by_code.most_common())}
-
-
-def compiler_summary(intervals, startup_until_ms=None):
-    """Returns the graphics compiler's work of the program from its (start, end) intervals in ms: `intervals`, `busy_ms`,
-    and `duration_ms` (count, mean, p50, p95, max of one compile) when there is any. With `startup_until_ms` (when the
-    10th frame begins), `startup` and `in_flight` split the intervals by their start: compiles in the start-up are
-    expected, those in flight can cause a hitch."""
-    out = {"intervals": len(intervals), "busy_ms": round(sum(b - a for a, b in intervals), 3)}
-    if intervals:
-        out["duration_ms"] = metrics.stats([b - a for a, b in intervals])
-    if startup_until_ms is not None:
-        early = [i for i in intervals if i[0] < startup_until_ms]
-        late = [i for i in intervals if i[0] >= startup_until_ms]
-        out["startup"] = {"intervals": len(early), "busy_ms": round(sum(b - a for a, b in early), 3)}
-        out["in_flight"] = {"intervals": len(late), "busy_ms": round(sum(b - a for a, b in late), 3)}
-    return out
 
 
 def agx_summary(path):
@@ -561,7 +392,7 @@ class _RowsOf:
         self.sink, self.pid, self.columns = sink, pid, sink.columns
 
     def add(self, row):
-        if pid_of(row.get("process")) == self.pid:
+        if trace_tables.pid_of(row.get("process")) == self.pid:
             self.sink.add(row)
 
 
@@ -570,8 +401,8 @@ def busiest(path, pids):
     program's group also holds start.exe and helpers of the same name. With no work by any, the first one."""
     work = collections.Counter()
     for row in rows(path, keep=True):
-        if (pid := pid_of(row.get("process"))) in pids:
-            work[pid] += number(row.get("duration")) or 0
+        if (pid := trace_tables.pid_of(row.get("process"))) in pids:
+            work[pid] += trace_tables.number(row.get("duration")) or 0
     return work.most_common(1)[0][0] if work else pids[0]
 
 
@@ -613,6 +444,54 @@ def add_samples(summary, trace, launched):
     return disk_rates, pressure, window
 
 
+def launched_process(toc, tables, pids, arguments):
+    """Returns (attributes, pid, name, arguments) of the program summarized: the one the trace launched or attached to, or, with
+    `pids`, the one of them with the most GPU work."""
+    if pids:
+        pid = busiest(tables["metal-gpu-intervals"], pids)
+        launched = {"pid": str(pid), "recorded": "all_processes"}
+        name, arguments = "wine", metrics.public_arguments(arguments)
+    else:
+        process = next((p for p in toc.iter("process") if p.attrib.get("type") in ("launched", "attached")), None)
+        if process is None:
+            raise ValueError("the trace has no launched or attached process; record it with xctrace --launch or --attach")
+        launched, pid = process.attrib, int(process.attrib["pid"])
+        name, arguments = metrics.launched_program(launched.get("name"), launched.get("arguments"))
+    return launched, pid, name, arguments
+
+
+def run_facts(toc, label, trace, process):
+    """Returns the first keys of a summary: what was recorded, on which kind of Mac, and the tables the trace lacks."""
+    return {
+        "schema_version": metrics.SCHEMA_VERSION,
+        "label": label,
+        "trace": trace,
+        "process": process,
+        # the machine's name and UUID stay out: these summaries are meant to be shared
+        "device": {
+            k: v
+            for k, v in (toc.find(".//device").attrib.items() if toc.find(".//device") is not None else [])
+            if k in ("platform", "model", "memory-size", "os-version")
+        },
+        "template": toc.findtext(".//template-name"),
+        "duration_s": float(toc.findtext(".//summary/duration") or 0),
+        "machine": machine_info({k: v for k, v in (toc.find(".//device").attrib.items()
+                                                   if toc.find(".//device") is not None else [])}),
+        # their numbers come out empty
+        "missing_tables": missing_tables(toc),
+    }
+
+
+def launched_ms(trace):
+    """Returns when perf_record.sh started xctrace (the trace's .t0 file), in Unix ms, or None."""
+    t0_path, launched = trace.with_suffix(".t0"), None
+    if t0_path.is_file():
+        t0_text = t0_path.read_text(encoding="utf-8", errors="replace").strip()
+        if t0_text.isascii() and t0_text.isdigit():
+            launched = int(t0_text)
+    return launched
+
+
 def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db=True, pids=None, arguments=""):
     """Summarizes `trace`, writes the JSON and CSV files into `out` (default: beside it) and returns the summary.
     With `memory` false the Metal memory table, the slowest to read, is skipped: no metal_memory_mib and no CSV.
@@ -640,73 +519,16 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         sink = writer.table(schema) if writer is not None else None
         if not pids or schema not in TARGET_TABLES:
             return rows(tables[schema], sink=sink)
-        return (row for row in rows(tables[schema], sink=sink and _RowsOf(sink, pid)) if pid_of(row.get("process")) == pid)
+        return (row for row in rows(tables[schema], sink=sink and _RowsOf(sink, pid)) if trace_tables.pid_of(row.get("process")) == pid)
 
     try:
-        if pids:
-            pid = busiest(tables["metal-gpu-intervals"], pids)
-            launched = {"pid": str(pid), "recorded": "all_processes"}
-            name, arguments = "wine", metrics.public_arguments(arguments)
-        else:
-            process = next((p for p in toc.iter("process") if p.attrib.get("type") in ("launched", "attached")), None)
-            if process is None:
-                raise ValueError("the trace has no launched or attached process; record it with xctrace --launch or --attach")
-            launched, pid = process.attrib, int(process.attrib["pid"])
-            name, arguments = metrics.launched_program(launched.get("name"), launched.get("arguments"))
-        summary = {
-            "schema_version": metrics.SCHEMA_VERSION,
-            "label": label,
-            "trace": trace.name,
-            "process": {"name": name} | {k: launched.get(k) for k in ("pid", "termination-reason")}
-                       | {"arguments": arguments} | ({"recorded": launched["recorded"]} if pids else {}),
-            # the machine's name and UUID stay out: these summaries are meant to be shared
-            "device": {
-                k: v
-                for k, v in (toc.find(".//device").attrib.items() if toc.find(".//device") is not None else [])
-                if k in ("platform", "model", "memory-size", "os-version")
-            },
-            "template": toc.findtext(".//template-name"),
-            "duration_s": float(toc.findtext(".//summary/duration") or 0),
-            "machine": machine_info({k: v for k, v in (toc.find(".//device").attrib.items()
-                                                       if toc.find(".//device") is not None else [])}),
-            # their numbers come out empty
-            "missing_tables": missing_tables(toc),
-        }
+        launched, pid, name, arguments = launched_process(toc, tables, pids, arguments)
+        summary = run_facts(toc, label, trace.name, {"name": name} | {k: launched.get(k) for k in ("pid", "termination-reason")}
+                            | {"arguments": arguments} | ({"recorded": launched["recorded"]} if pids else {}))
 
         # GPU work of the launched process, per frame and per channel (vertex, fragment, compute)
-        frames = collections.defaultdict(lambda: collections.defaultdict(float))
-        first_start = {}
-        intervals = 0
-        spans = []
-        latency_frames, latency_ns = array.array("q"), array.array("q")  # start-latency of each row that has one
-        kinds = {}  # encoder id -> render, compute or blit, from the channel of its intervals
-        by_process, own_ns = collections.Counter(), 0  # GPU ns of every other process, by pid, and of the program
-        unattributed_rows = []
-        for row in read("metal-gpu-intervals"):
-            if pid_of(row.get("process")) != pid:
-                other_pid, other = pid_of(row.get("process")), number(row.get("duration"))
-                if other_pid is not None and other and other > 0:
-                    by_process[other_pid] += other
-                elif other_pid is None:
-                    channel = (row.get("channel-name").text or "?").strip() if row.get("channel-name") is not None else "?"
-                    unattributed_rows.append((text(row.get("gpu-submission-id")), channel, number(row.get("start")), other))
-                continue
-            own_ns += number(row.get("duration")) or 0
-            frame, start, duration = number(row.get("frame-number")), number(row.get("start")), number(row.get("duration"))
-            if frame is None or duration is None:
-                continue
-            channel = (row.get("channel-name").text or "?").strip() if row.get("channel-name") is not None else "?"
-            frames[frame][channel] += duration / 1e6
-            latency = number(row.get("start-latency"))
-            if latency is not None and 0 <= latency < 2**62 and abs(frame) < 2**62:  # a sentinel is not a latency
-                latency_frames.append(frame)
-                latency_ns.append(latency)
-            first_start[frame] = min(first_start.get(frame, start), start)
-            intervals += 1
-            if start is not None:
-                spans.append((frame, start, duration, text(row.get("encoder-id")), text(row.get("cmdbuffer-id"))))
-                if (kind := metrics.encoder_kind(channel)) and spans[-1][3]:
-                    kinds.setdefault(spans[-1][3], kind)
+        work = trace_tables.gpu_work(read("metal-gpu-intervals"), pid)
+        frames, first_start, spans = work.frames, work.first_start, work.spans
 
         # work the program never presented is not a frame: it is left out and reported in gpu.unpresented
         channel_busy_s = {
@@ -719,7 +541,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                                             for c in {c for f in frames.values() for c in f}}, len(set(frames) - left))
         kept = presented(spans, stalled)
         if stalled:
-            intervals -= len(spans) - len(kept["spans"])
+            work.intervals -= len(spans) - len(kept["spans"])
             for frame in stalled["frames"]:
                 del frames[frame], first_start[frame]
 
@@ -730,20 +552,20 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         gaps = kept["gaps"]
         left_out = set(stalled["frames"]) if stalled else set()
         summary["gpu"] = {
-            "intervals": intervals,
+            "intervals": work.intervals,
             "frames": len(ordered),
             "frame_gpu_ms": stats(totals),
             "per_channel_ms": {c: stats([frames[f].get(c, 0.0) for f in ordered]) for c in channels},
             "channel_busy_s": channel_busy_s,
             "frame_interval_ms": stats(gaps),
             # how long the GPU takes to start work once it is sent; the whole run, as frames.csv does not keep it
-            "start_latency_ms": stats([ns / 1e6 for f, ns in zip(latency_frames, latency_ns)
+            "start_latency_ms": stats([ns / 1e6 for f, ns in zip(*work.latencies)
                                        if f not in left_out]),
             "fps_estimate": round(1000 / statistics.median(gaps), 1) if gaps else None,
         }
         if stalled:
             summary["gpu"]["unpresented"] = stalled
-        if (unattributed_summary := unattributed(unattributed_rows)) is not None:
+        if (unattributed_summary := unattributed(work.unattributed_rows)) is not None:
             summary["gpu_unattributed"] = unattributed_summary
         if profile:
             summary["detected"] = {"workload_profile": profile}
@@ -753,12 +575,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "metal-application-encoders-list" in tables:
             program_buffers = set()
             for row in read("metal-application-encoders-list"):
-                labels[text(row.get("encoder-id"))] = text(row.get("encoder-label-indexed"))
-                if pid_of(row.get("process")) == pid:
-                    program_buffers.add(text(row.get("cmdbuffer-id")))
+                labels[trace_tables.text(row.get("encoder-id"))] = trace_tables.text(row.get("encoder-label-indexed"))
+                if trace_tables.pid_of(row.get("process")) == pid:
+                    program_buffers.add(trace_tables.text(row.get("cmdbuffer-id")))
             program_buffers -= {None, ""}
         summary["encoders"] = encoder_stats(kept["spans"], labels)
-        if switches := metrics.encoder_switches(kept["spans"], kinds):
+        if switches := metrics.encoder_switches(kept["spans"], work.kinds):
             summary["encoder_switches_per_frame"] = switches  # macOS only: Metal says what each encoder is
         if "metal-application-encoders-list" in tables and (share := metrics.unlabeled_encoder_share(kept["spans"], labels)) is not None:
             summary["unlabeled_encoder_share"] = share
@@ -767,27 +589,13 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         # Metal memory the launched process holds over time
         allocated = []
         if memory:
-            for row in read(MEMORY):
-                size, start = number(row.get("current-allocated-size")), number(row.get("start"))
-                if pid_of(row.get("process")) == pid and size is not None and start is not None:
-                    allocated.append((start / 1e6, size))
-            allocated.sort()
-            mib = [size / 2**20 for _, size in allocated]
-            summary["metal_memory_mib"] = (
-                {"samples": len(mib), "peak": round(max(mib), 2), "final": round(mib[-1], 2), "mean": round(statistics.fmean(mib), 2),
-                 "trend_mib_per_min": memory_trend(allocated)}
-                if mib else {"samples": 0}
-            )
+            summary["metal_memory_mib"], allocated = trace_tables.memory_block(read(MEMORY), pid)
             table_files.write(out, f"{label}.metal_memory", ["time_ms", "metal_allocated_bytes"],
                               ((round(t, 3), size) for t, size in allocated))
 
         # the trace's own start is the zero of its timestamps; .t0 is stamped before xctrace starts (about 2 s earlier)
         trace_start = start_date_ms(toc.findtext(".//summary/start-date"))
-        t0_path, launched = trace.with_suffix(".t0"), None
-        if t0_path.is_file():
-            t0_text = t0_path.read_text(encoding="utf-8", errors="replace").strip()
-            if t0_text.isascii() and t0_text.isdigit():
-                launched = int(t0_text)
+        launched = launched_ms(trace)
         if trace_start is not None or launched is not None:
             summary["started_unix_ms"] = trace_start if trace_start is not None else launched
         disk_rates, pressure, window = add_samples(summary, trace, launched)
@@ -797,46 +605,27 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["noisy_environment"] = noisy["flag"]
             if noisy["flag"]:
                 summary["noisy_basis"] = {k: noisy[k] for k in ("gpu_device_pct_mean", "process_busy_pct", "external_pct")}
-                summary["noisy_basis"]["other_processes"] = other_processes(by_process, own_ns)
+                summary["noisy_basis"]["other_processes"] = other_processes(work.by_process, work.own_ns)
 
         # the GPU's clock states over the recording, as a share of time
-        states = collections.Counter()
-        for row in read("gpu-performance-state-intervals"):
-            state, duration = row.get("gpu-performance-state"), number(row.get("duration"))
-            if state is not None and duration:
-                states[(state.attrib.get("fmt") or state.text or "?").strip()] += duration
-        total_state = sum(states.values())
-        summary["gpu_performance_state_share"] = {k: round(v / total_state, 3) for k, v in states.most_common()} if total_state else {}
+        summary["gpu_performance_state_share"] = trace_tables.clock_state_share(read("gpu-performance-state-intervals"))
 
         # the graphics compiler's activity for the process and the device's thermal state, in ms
-        compiler, thermal, thermal_time = [], [], collections.Counter()
+        compiler, thermal = [], []
         if "graphics-compiler-activity-intervals" in tables:
-            for row in read("graphics-compiler-activity-intervals"):
-                start, duration = number(row.get("start")), number(row.get("duration"))
-                if pid_of(row.get("process")) == pid and start is not None and duration is not None:
-                    compiler.append((start / 1e6, (start + duration) / 1e6))
+            compiler = trace_tables.compiler_intervals(read("graphics-compiler-activity-intervals"), pid)
             frame_starts = sorted(first_start.values())
-            summary["graphics_compiler"] = compiler_summary(
+            summary["graphics_compiler"] = trace_tables.compiler_summary(
                 compiler, frame_starts[9] / 1e6 if len(frame_starts) > 9 else None)
         if "device-thermal-state-intervals" in tables:
-            for row in read("device-thermal-state-intervals"):
-                start, duration, state = number(row.get("start")), number(row.get("duration")), text(row.get("thermal-state"))
-                if start is not None and duration:
-                    thermal_time[state] += duration
-                    if state != "Nominal":
-                        thermal.append((start / 1e6, (start + duration) / 1e6))
-            total_thermal = sum(thermal_time.values())
-            summary["thermal_state_share"] = {k: round(v / total_thermal, 3) for k, v in thermal_time.most_common()}
+            summary["thermal_state_share"], thermal = trace_tables.thermal_states(read("device-thermal-state-intervals"))
         cpu = []
         if "ProcessCPUUsage" in tables:
-            for row in read("ProcessCPUUsage"):
-                start, pct = number(row.get("start")), text(row.get("cpu-usage")).rstrip("%")
-                if pid_of(row.get("process")) == pid and start is not None and pct.replace(".", "", 1).isdigit():
-                    cpu.append((start / 1e6, float(pct)))
+            cpu = trace_tables.cpu_samples(read("ProcessCPUUsage"), pid)
             if cpu:
                 summary["cpu"] = stats([pct for _, pct in cpu])
         if "metal-resource-allocations" in tables:
-            allocations = resource_summary(read("metal-resource-allocations"), pid, len(frames))
+            allocations = trace_tables.resource_summary(read("metal-resource-allocations"), pid, len(frames))
             if allocations["events"]:
                 summary["resource_allocations"] = allocations
         waits = None
@@ -844,28 +633,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["missing_tables"] = sorted(summary["missing_tables"] + ["virtual-memory"])
         if "virtual-memory" in tables:
             # read, not stored in the tables file: about 1 000 rows a second, each with the program's stack and addresses
-            summary["memory_faults"], waits = memory_fault_summary(rows(tables["virtual-memory"]), pid)
+            summary["memory_faults"], waits = trace_tables.memory_fault_summary(rows(tables["virtual-memory"]), pid)
         if "graphics-compiler-spill-events" in tables:
-            summary["shader_spills"] = spill_summary(read("graphics-compiler-spill-events"), pid)
+            summary["shader_spills"] = trace_tables.spill_summary(read("graphics-compiler-spill-events"), pid)
         if "metal-command-buffer-error" in tables:
-            errors = list(read("metal-command-buffer-error"))
-            mine = command_buffer_errors(errors, program_buffers)
-            if mine is None:  # no encoders table: every process's errors, said in `command_buffer_errors_scope`
-                summary["command_buffer_errors"], summary["command_buffer_errors_scope"] = len(errors), "all_processes"
-            else:  # scope "program" (summaries without this key counted every process)
-                summary["command_buffer_errors"], summary["command_buffer_errors_scope"] = mine["count"], "program"
-                if mine["by_code"]:
-                    summary["command_buffer_error_codes"] = mine["by_code"]
-        log = out / f"{label}.validation.log"
-        if log.is_file():
-            with log.open(errors="replace") as handle:
-                found = validation_summary(handle)
-            summary["validation"] = found or {"messages": 0}
-        for log in (out / f"{label}.wine.log", out / f"{label}.validation.log"):  # perf_record.sh writes one at most
-            if log.is_file():
-                with log.open(errors="replace") as handle:
-                    if caught := crash_reports.wine_unhandled(crash_reports.last_of_lines(handle)):
-                        summary["wine_crash"] = caught
+            summary.update(trace_tables.buffer_error_block(list(read("metal-command-buffer-error")), program_buffers))
+        summary.update(trace_tables.log_findings(out, label))
         counter_series = None
         if all(schema in tables for schema in COUNTER_TABLES):
             # the tables file keeps gpu-counter-info only: the samples are millions of rows (229 MB of a 233 MB file for 6 s,

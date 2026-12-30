@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from unittest import mock
 
 from support import PKG, golden, unique_program, slow  # also puts src/ on sys.path
-from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
+from metal_gpu_trace import config, metrics, perf_report, perf_report_tables, traces  # noqa: E402
 from test_tabledb import use, xml_table  # noqa: E402
 
 
@@ -162,10 +162,10 @@ def test_report(tmp_path):
                        '<row><process ref="1"/><duration>7</duration></row></node></trace-query-result>')
         got = perf_report.rows(str(xml))
         first = next(got)
-        assert perf_report.pid_of(first["process"]) == 42
+        assert perf_report_tables.pid_of(first["process"]) == 42
         rest = [] if early else list(got)
         got.close()
-        assert early or perf_report.pid_of(rest[0]["process"]) == 42, rest
+        assert early or perf_report_tables.pid_of(rest[0]["process"]) == 42, rest
         assert not xml.exists(), "the exported XML must be deleted once read"
     assert perf_report.public_arguments("/opt/games/x/game.exe -w 1") == "game.exe -w 1"
     try:
@@ -392,12 +392,12 @@ def test_resource_summary(tmp_path):
                 "resource-type": cell(kind), "event-type": cell(event)}
     rows = [row(7, 100, 1 << 20), row(7, 900, 1 << 20), row(7, 1500, 2 << 20, "Texture"), row(7, 3200, 1 << 20),
             row(7, 3300, 512 << 10, event="Deallocation"), row(8, 200, 1 << 30), row(7, 5900, 1 << 20)]
-    got = perf_report.resource_summary(rows, 7, frames=50)
+    got = perf_report_tables.resource_summary(rows, 7, frames=50)
     assert got["events"] == 5 and got["mib"] == 6.0 and got["per_frame"] == 0.1, got
     assert got["by_type"] == {"Buffer": {"count": 4, "mib": 4.0}, "Texture": {"count": 1, "mib": 2.0}}, got
     assert got["after_3s"] == {"count": 2, "mib": 2.0} and got["per_second"] == [2, 1, 0, 1, 0, 1], got
-    assert perf_report.resource_summary(rows, 99, frames=50) == {"events": 0}
-    assert perf_report.resource_summary(rows, 7, frames=0)["per_frame"] is None
+    assert perf_report_tables.resource_summary(rows, 99, frames=50) == {"events": 0}
+    assert perf_report_tables.resource_summary(rows, 7, frames=0)["per_frame"] is None
 
 def test_resource_summary_live_and_freed():
     """resource_allocations says what is still allocated at the end, by mode and type, what was freed and how many
@@ -420,17 +420,17 @@ def test_resource_summary_live_and_freed():
             row(7, 50, mib, "99", event="Deallocation"), row(7, 60, mib, "4", label="Shared"),
             row(7, 70, 2 * mib, "4", label="Managed"), row(7, 80, mib, ""), row(8, 90, 1 << 30, "5", label="Shared"),
             row(8, 95, mib, "1", event="Deallocation"), row(7, 99, mib, "", event="Deallocation")]
-    got = perf_report.resource_summary(rows, 7, frames=10)
+    got = perf_report_tables.resource_summary(rows, 7, frames=10)
     assert got["live"] == {"count": 3, "mib": 5.0,
                            "by_mode": {"Managed": {"count": 1, "mib": 2.0}, "Shared": {"count": 1, "mib": 1.0},
                                        "unknown": {"count": 1, "mib": 2.0}},
                            "by_type": {"Buffer": {"count": 2, "mib": 3.0}, "Texture": {"count": 1, "mib": 2.0}}}, got["live"]
     assert got["freed"] == {"count": 1, "mib": 1.0} and got["freed_before_recording"] == 1, got
-    assert perf_report.resource_summary([r for r in rows if r["event-type"].text == "Deallocation"], 7, 10) == {"events": 0}
-    assert perf_report.resource_summary([], 7, 10) == {"events": 0}
+    assert perf_report_tables.resource_summary([r for r in rows if r["event-type"].text == "Deallocation"], 7, 10) == {"events": 0}
+    assert perf_report_tables.resource_summary([], 7, 10) == {"events": 0}
     pairs = [row(7, t, mib, str(t), event=e) for t in range(2000) for e in ("Allocation", "Deallocation")]
     pairs.append(row(7, 5000, mib, "m", label="Memoryless"))
-    got = perf_report.resource_summary(pairs, 7, 10)
+    got = perf_report_tables.resource_summary(pairs, 7, 10)
     assert got["live"]["count"] == 1 and got["live"]["by_mode"] == {"Memoryless": {"count": 1, "mib": 1.0}}, got["live"]
     assert got["freed"]["count"] == 2000, got["freed"]
 
@@ -447,22 +447,22 @@ def test_command_buffer_errors_count_the_program_by_error_code():
     errors = [{"cmdbuffer-id": cell(b), "error-code": cell(c)} for b, c in
               (("1", "Timeout"), ("1", "Timeout"), ("2", "Hang"), ("9", "Timeout"), ("3", "Hang"))]
     mine = {"1", "2"}
-    assert perf_report.command_buffer_errors(errors, mine) == {"count": 3, "by_code": {"Timeout": 2, "Hang": 1}}
-    assert perf_report.command_buffer_errors(errors, set()) == {"count": 0, "by_code": {}}
-    assert perf_report.command_buffer_errors([], mine) == {"count": 0, "by_code": {}}
-    assert perf_report.command_buffer_errors([{"cmdbuffer-id": cell("1")}], mine) == {"count": 1, "by_code": {"unknown": 1}}
-    assert perf_report.command_buffer_errors(errors, None) is None  # no encoders table: cannot tell whose they are
+    assert perf_report_tables.command_buffer_errors(errors, mine) == {"count": 3, "by_code": {"Timeout": 2, "Hang": 1}}
+    assert perf_report_tables.command_buffer_errors(errors, set()) == {"count": 0, "by_code": {}}
+    assert perf_report_tables.command_buffer_errors([], mine) == {"count": 0, "by_code": {}}
+    assert perf_report_tables.command_buffer_errors([{"cmdbuffer-id": cell("1")}], mine) == {"count": 1, "by_code": {"unknown": 1}}
+    assert perf_report_tables.command_buffer_errors(errors, None) is None  # no encoders table: cannot tell whose they are
 
 
 def test_compiler_summary_has_percentiles():
     """graphics_compiler keeps intervals and busy_ms and adds the spread of one compile: p50, p95 and max in ms."""
-    assert perf_report.compiler_summary([]) == {"intervals": 0, "busy_ms": 0.0}
-    one = perf_report.compiler_summary([(0.0, 4.0)])
+    assert perf_report_tables.compiler_summary([]) == {"intervals": 0, "busy_ms": 0.0}
+    one = perf_report_tables.compiler_summary([(0.0, 4.0)])
     assert one == {"intervals": 1, "busy_ms": 4.0, "duration_ms": {"count": 1, "mean": 4.0, "p50": 4.0, "p95": 4.0, "max": 4.0}}, one
-    split = perf_report.compiler_summary([(1.0, 2.0), (5.0, 6.0), (50.0, 53.0)], startup_until_ms=10.0)
+    split = perf_report_tables.compiler_summary([(1.0, 2.0), (5.0, 6.0), (50.0, 53.0)], startup_until_ms=10.0)
     assert split["startup"] == {"intervals": 2, "busy_ms": 2.0} and split["in_flight"] == {"intervals": 1, "busy_ms": 3.0}, split
-    assert "startup" not in perf_report.compiler_summary([(1.0, 2.0)])  # no cut-off known: no split
-    many = perf_report.compiler_summary([(i, i + d) for i, d in enumerate([1, 2, 3, 4, 100])])
+    assert "startup" not in perf_report_tables.compiler_summary([(1.0, 2.0)])  # no cut-off known: no split
+    many = perf_report_tables.compiler_summary([(i, i + d) for i, d in enumerate([1, 2, 3, 4, 100])])
     assert many["intervals"] == 5 and many["busy_ms"] == 110.0 and many["duration_ms"]["max"] == 100.0, many
 
 
@@ -479,9 +479,9 @@ def test_spill_summary():
         ET.SubElement(process, "pid", {"fmt": str(pid)})
         return {"process": process, "encoder-id": cell(encoder), "spilled-bytes": cell(str(size))}
     rows = [row(7, "a", 4096), row(7, "a", 1024), row(7, "b", 512), row(8, "c", 1 << 20), row(7, "", "x")]
-    assert perf_report.spill_summary(rows, 7) == {"events": 4, "bytes": 5632, "encoders": 2}
-    assert perf_report.spill_summary(rows, 9) == {"events": 0}
-    assert perf_report.spill_summary([], 7) == {"events": 0}
+    assert perf_report_tables.spill_summary(rows, 7) == {"events": 4, "bytes": 5632, "encoders": 2}
+    assert perf_report_tables.spill_summary(rows, 9) == {"events": 0}
+    assert perf_report_tables.spill_summary([], 7) == {"events": 0}
 
 
 def test_gpu_activity(tmp_path):
@@ -519,22 +519,22 @@ def test_memory_trend(tmp_path):
 
 def test_validation(tmp_path):
     """validation_summary counts the shader and API validation messages of a program's output by kind, whatever the offset."""
-    from metal_gpu_trace import perf_report
+    from metal_gpu_trace import perf_report_tables
     lines = ["Metal GPU Validation Enabled", "",
              "Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 4000000, executing compute function: \"k\" ",
              "Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 8, executing compute function: \"k\"",
              "Invalid Metal usage: Invalid load in 'constant' address space at offset 12, executing fragment function: \"f\"",
              "-[MTLDebugComputeCommandEncoder dispatch]:1: failed assertion `Dispatch Threads Validation'"]
-    found = perf_report.validation_summary(lines)
+    found = perf_report_tables.validation_summary(lines)
     assert found["messages"] == 4 and found["by_kind"]["Invalid store in 'device' or 'constant' address space"] == 2, found
     assert "Dispatch Threads Validation'" in " ".join(found["by_kind"]), found
     assert len(found["examples"]) == 3, found
-    assert perf_report.validation_summary(["Metal API Validation Enabled"]) is None
-    assert perf_report.validation_summary(["my failed assertion: foo", "/Users/bob/a.c:12: failed assertion `x'"]) is None
-    leak = perf_report.validation_summary(["Invalid Metal usage: bad store at 0x10 in /Users/bob/x/y.metal"])
+    assert perf_report_tables.validation_summary(["Metal API Validation Enabled"]) is None
+    assert perf_report_tables.validation_summary(["my failed assertion: foo", "/Users/bob/a.c:12: failed assertion `x'"]) is None
+    leak = perf_report_tables.validation_summary(["Invalid Metal usage: bad store at 0x10 in /Users/bob/x/y.metal"])
     assert "/Users" not in json.dumps(leak) and "<path>" in json.dumps(leak), leak
-    many = perf_report.validation_summary(f"Invalid Metal usage: kind {i}" for i in range(100))
-    assert len(many["by_kind"]) == perf_report.VALIDATION_KINDS + 1 and many["by_kind"]["other"] == 80, many
+    many = perf_report_tables.validation_summary(f"Invalid Metal usage: kind {i}" for i in range(100))
+    assert len(many["by_kind"]) == perf_report_tables.VALIDATION_KINDS + 1 and many["by_kind"]["other"] == 80, many
     assert len(many["examples"]) == 5
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
@@ -990,7 +990,7 @@ def test_rows_constant_memory(tmp_path):
 def test_rows_resolve_refs_after_freeing(tmp_path):
     """A ref still gets the cell it names after the row that defined it was freed."""
     write_table(tmp_path / "t.xml", 3, ids_on_every_cell=True)
-    got = [perf_report.pid_of(row["process"]) for row in perf_report.rows(tmp_path / "t.xml")]
+    got = [perf_report_tables.pid_of(row["process"]) for row in perf_report.rows(tmp_path / "t.xml")]
     assert got == [42, 42, 42, 42], got
 
 
@@ -1047,7 +1047,7 @@ def test_rows_truncated_table_keeps_rows_that_use_refs(tmp_path):
     write_table(path, 3, ids_on_every_cell=True)
     text = path.read_text()
     path.write_text(text[:text.rindex("</row>") + len("</row>")])  # no closing </node></trace-query-result>
-    got = [perf_report.pid_of(row["process"]) for row in perf_report.rows(path)]
+    got = [perf_report_tables.pid_of(row["process"]) for row in perf_report.rows(path)]
     assert got == [42, 42, 42, 42], got
 
 
@@ -1713,7 +1713,7 @@ def test_memory_fault_summary(tmp_path):
         ["<start>9</start>", "<operation>Zero Fill</operation>", "<duration/>", '<process><pid>7</pid></process>'],
         ["<start>9</start>", "<operation/>", "<duration>5</duration>", '<process><pid>7</pid></process>'],  # no operation
     ])
-    summary, waits = perf_report.memory_fault_summary(perf_report.rows(path), 7)
+    summary, waits = perf_report_tables.memory_fault_summary(perf_report.rows(path), 7)
     assert summary == {"faults": 4, "memory_wait_ms": 3.0, "by_operation": {
         "Decompress Memory": {"count": 1, "ms": 2.0}, "Decompress Memory from Swap": {"count": 1, "ms": 1.0},
         "File Backed Page In": {"count": 1, "ms": 0.5}, "Zero Fill": {"count": 1, "ms": 0.25}}}, summary
@@ -1941,3 +1941,23 @@ def test_a_trace_of_every_process_is_read_for_the_program_that_draws(tmp_path):
         assert idle["gpu"]["intervals"] == 0 and idle["process"]["pid"] == str(start), "no work: nobody else's is taken"
     finally:
         perf_report.toc_and_tables = saved
+
+
+def test_the_script_reads_the_pids_of_a_wine_recording(tmp_path):
+    """perf_record.sh passes --pids=1,2 for a trace of every process: they reach summarize as numbers, and an empty list, a
+    program that never started, ends with a message instead of a summary."""
+    from metal_gpu_trace import perf_report
+    calls, saved = [], (perf_report.summarize, sys.argv)
+    perf_report.summarize = lambda trace, label, out, **options: calls.append(options["pids"]) or {}
+    try:
+        sys.argv = ["perf_report.py", str(tmp_path / "x.trace"), "--pids=12,34"]
+        perf_report.main()
+        sys.argv[-1] = "--pids="
+        try:
+            perf_report.main()
+            raise AssertionError("a program that never started was summarized")
+        except SystemExit as stop:
+            assert "never started" in str(stop)
+    finally:
+        perf_report.summarize, sys.argv = saved
+    assert calls == [[12, 34]], calls

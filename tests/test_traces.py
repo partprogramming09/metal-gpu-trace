@@ -3,7 +3,7 @@ import os
 
 from support import ROOT  # noqa: F401  (puts src/ on sys.path)
 
-from metal_gpu_trace import config, paths, perf_report, traces
+from metal_gpu_trace import config, paths, perf_report, perf_report_tables, traces
 from test_tabledb import GPU, sample, store, use, xml_table  # noqa: E402
 
 
@@ -107,12 +107,12 @@ def test_window_ms_pages_its_windows(tmp_path):
 
 def test_window_ms_keeps_only_the_given_process(tmp_path):
     rows = [[("a", 1_000_000), ("p", 42)], [("b", 2_000_000), ("q", 7)], [("c", 15_000_000), ("p", 42)]]
-    saved = perf_report.pid_of
-    perf_report.pid_of = lambda element: int(element.text)
+    saved = perf_report_tables.pid_of
+    perf_report_tables.pid_of = lambda element: int(element.text)
     try:
         got = query(tmp_path, ["start", "process"], rows, window_ms=10, pid=42)
     finally:
-        perf_report.pid_of = saved
+        perf_report_tables.pid_of = saved
     assert got["rows"] == [{"start_ms": 0, "count": 1}, {"start_ms": 10, "count": 1}], got
 
 

@@ -8,7 +8,7 @@ import re
 import sqlite3
 import subprocess
 
-from metal_gpu_trace import analysis, analysis_advice, config, gputrace_read, metrics, paths, perf_report, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
+from metal_gpu_trace import analysis, analysis_advice, config, gputrace_read, metrics, paths, perf_report, perf_report_tables, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
 
 
 def tool_perf_export_trace(run):
@@ -282,7 +282,7 @@ def tool_trace_query(trace, schema, offset=0, limit=50, pid=None, window_ms=None
     except FileNotFoundError:
         raise missing(path) from None
     selected = (row for row in exported
-                if pid is None or "process" not in row or perf_report.pid_of(row["process"]) == int(pid))
+                if pid is None or "process" not in row or perf_report_tables.pid_of(row["process"]) == int(pid))
     try:
         if window is not None:
             windows, skipped = windows_of(selected, window)
@@ -351,7 +351,7 @@ def tool_trace_count(trace, tables=None):
             for row in perf_report.rows(perf_report.export(paths.trace_path(trace), xpath=xpath)):
                 total += 1
                 if "process" in row and row["process"] is not None:
-                    name = row["process"].attrib.get("fmt") or str(perf_report.pid_of(row["process"]))
+                    name = row["process"].attrib.get("fmt") or str(perf_report_tables.pid_of(row["process"]))
                     per[name] = per.get(name, 0) + 1
         except (RuntimeError, subprocess.TimeoutExpired) as error:  # one table's export failing leaves the others
             out[schema] = {"rows": None, "note": str(error)}

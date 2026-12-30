@@ -58,7 +58,7 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 0 | `tables` | Reads and writes the per-frame and Metal memory tables, `.csv.gz` or the plain `.csv` of older recordings |
 | 0 | `tabledb` | The `<run>.tables.sqlite` file: writes the tables a summary reads, reads them back through declarative filters ([ADR-0007](../adr/0007-sqlite-tables-beside-the-compressed-tables.md)) |
 | 0 | `metrics` | Numbers that Mac and Windows summaries share |
-| 0 | `perf_report`, `perf_report_frames`, `perf_report_host` | Summarizes a `.trace` (also a script); frame pacing and the facts of the Mac have a file each |
+| 0 | `perf_report`, `perf_report_tables`, `perf_report_frames`, `perf_report_host` | Summarizes a `.trace` (also a script); what each table says, frame pacing and the facts of the Mac have a file each |
 | 0 | `quick_report` | Summarizes a `tier` quick recording from the numbers macOS 27 keeps, with its `metalperftrace` (also a script) |
 | 0 | `sampler` | The one process that watches a macOS recording once a second: memory, disk reads, window, GPU counters, memory pressure and the graphics files loaded (a script) |
 | 0 | `mac_probes` | What `sampler` asks macOS, through its libraries and without starting `ps` or `ioreg` |
