@@ -998,17 +998,19 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
 @macos_only
 def test_a_program_that_saves_as_it_ends_has_the_time_to(tmp_path):
     """The script asks the program to end and gives it as long as a cancelled recording does, with Instruments and in a
-    quick recording: one that takes 2 s to save was killed after 1 s, its save lost."""
+    quick recording: one that takes 1.5 s to save was killed after 1 s, its save lost."""
     from metal_gpu_trace import quick_report
     stubs, out, _ = hang_stubs(tmp_path)
-    xcrun = stubs / "xcrun"  # an xctrace that ends after 2 s, its program still running, with an empty trace
-    xcrun.write_text(xcrun.read_text().replace("sleep 60", "sleep 2"))
-    program, saved = tmp_path / f"sv-{secrets.token_hex(4)}", tmp_path / "saved"
+    program, saved, ready = tmp_path / f"sv-{secrets.token_hex(4)}", tmp_path / "saved", tmp_path / "ready"
+    xcrun = stubs / "xcrun"  # an xctrace that ends, with an empty trace, once its program runs and the script knows its
+    # group: a fixed wait could ask a program that a slow Mac was still starting, which ends at once and saves nothing
+    xcrun.write_text(xcrun.read_text().replace(
+        "sleep 60", f"for _ in {{1..300}}; do [[ -e {ready} && -e $PERF_LOCK/program ]] && break; sleep 0.1; done"))
     source = tmp_path / "save.c"
     source.write_text("#include <fcntl.h>\n#include <signal.h>\n#include <unistd.h>\nstatic volatile sig_atomic_t asked;\n"
                       "static void ask(int s) { (void)s; asked = 1; }\nint main(int argc, char **argv) {\n  (void)argc;\n"
-                      "  signal(SIGTERM, ask);\n  for (int i = 0; i < 600 && !asked; i++) usleep(100000);\n"
-                      "  for (int i = 0; i < 20; i++) usleep(100000);\n  close(open(argv[1], O_CREAT | O_WRONLY, 0600));\n"
+                      "  signal(SIGTERM, ask);\n  close(open(argv[2], O_CREAT | O_WRONLY, 0600));\n  for (int i = 0; i < 600 && !asked; i++) usleep(100000);\n"
+                      "  usleep(1500000);\n  close(open(argv[1], O_CREAT | O_WRONLY, 0600));\n"
                       "  return 0;\n}\n")
     subprocess.run(["cc", "-o", str(program), str(source)], check=True)
     env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
@@ -1016,9 +1018,12 @@ def test_a_program_that_saves_as_it_ends_has_the_time_to(tmp_path):
     try:
         for quick in ("0", "1") if pathlib.Path(quick_report.TOOL).exists() else ("0",):
             saved.unlink(missing_ok=True)
-            subprocess.run(["zsh", str(PKG / "perf_record.sh"), "save", "1", "native", "-", str(tmp_path), str(program),
-                            str(saved)], env=dict(env, PERF_QUICK=quick), capture_output=True, text=True, timeout=60)
-            assert saved.exists(), f"the program was killed while it saved (PERF_QUICK={quick})"
+            ready.unlink(missing_ok=True)
+            # a quick recording starts the program itself and ends at its time limit: 4 s leave a slow Mac time to start it
+            done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "save", "4", "native", "-", str(tmp_path), str(program),
+                                   str(saved), str(ready)], env=dict(env, PERF_QUICK=quick), capture_output=True, text=True, timeout=60)
+            assert ready.exists(), f"the program never started (PERF_QUICK={quick}): {done}"
+            assert saved.exists(), f"the program was killed while it saved (PERF_QUICK={quick}): {done}"
     finally:
         stop_all(program)
 
