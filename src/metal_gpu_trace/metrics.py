@@ -258,7 +258,7 @@ def launched_program(name, arguments):
 # detect the same things)
 LAYER_ENV_PREFIXES = (("DXMT_", "dxmt"), ("MULLION_", "mullion"), ("D3DM_", "d3dmetal"), ("DXVK_", "dxvk"),
                       ("VKD3D_", "vkd3d"), ("MVK_", "moltenvk"))
-LAYER_DLL_NAMES = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")  # the DLLs a layer replaces (recording.LAYER_DLLS)
+LAYER_DLL_NAMES = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")  # the DLLs a layer replaces (run_identity.LAYER_DLLS)
 
 
 def layer_kind(summary):

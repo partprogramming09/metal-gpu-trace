@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from metal_gpu_trace import config, paths, perf_report, preflight, recording, retention, run_delete, traces
+from metal_gpu_trace import config, metrics, paths, perf_report, preflight, recording, retention, run_delete, run_identity, traces
 
 ALLOW = "MTL_CAPTURE_ENABLED=1"
 MARK = "METAL_TRACE_CAPTURE_ID"  # in the environment of the launched program and what it starts, to tell them from others
@@ -301,7 +301,7 @@ def tool_perf_capture(label, program=None, seconds=5, wine=None, prefix=None, wo
     saved = False
     mark = uuid.uuid4().hex
     try:
-        layer = layer or recording.layer_of(wine, prefix, program_env, pathlib.Path(workdir, command[0]))
+        layer = layer or run_identity.layer_of(wine, prefix, program_env, pathlib.Path(workdir, command[0]))
         env = environment(wine, prefix, program_env, mark)
         launch = command if wine == "native" else [str(pathlib.Path(wine) / "bin" / "wine"), *command]
         try:
@@ -329,7 +329,7 @@ def tool_perf_capture(label, program=None, seconds=5, wine=None, prefix=None, wo
             watcher.wait()
         recording.free_lock(os.getpid())
     answer = {"capture": out.name, "mib": round(retention.size_of(out) / 2**20, 1),
-              "layer": recording.layer_label(layer), "surface": None if surface == "(null)" else surface,
+              "layer": metrics.layer_label(layer), "surface": None if surface == "(null)" else surface,
               "records": read["records"],  # no counts of draws or buffers: the reader misses several of their call ids
               "hint": "read it with capture_read: action=summary, or action=passes for the pass and draw of a fault"}
     if config.MAX_DISK_MB and not preflight.recording_running():

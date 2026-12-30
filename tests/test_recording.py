@@ -144,7 +144,7 @@ def test_levers(tmp_path):
 def test_rosetta_layer(tmp_path):
     """An api marked rosetta in data/workloads.json is named as such in the run's layer, so perf_compare against native
     Metal says it compares two layers."""
-    from metal_gpu_trace import config, recording, workloads
+    from metal_gpu_trace import config, metrics, run_identity, workloads
     entry = {"title": "t", "about": "a", "license": "l", "url": "https://example.invalid/x.tar.gz", "bytes": 1,
              "sha256": "0" * 64, "dir": "demo", "dim_variable": "DIM",
              "apis": {"mtl": {"program": "demo", "args": "--mtl", "wine": False},
@@ -155,11 +155,11 @@ def test_rosetta_layer(tmp_path):
         assert workloads.workload_layer("demo", "mtl", 20) is None
         layer = workloads.workload_layer("demo", "mtl-x64", 20)
         assert "rosetta" in layer and layer["program_env"] == "DIM=20", layer
-        assert recording.layer_label(layer) == "rosetta"
+        assert metrics.layer_label(layer) == "rosetta"
         native = {"none": "native Metal, no translation layer", "program_env": "DIM=20"}
         ma = {"layer": native, "gpu": {"frames": 300}}
         mb = {"layer": layer, "gpu": {"frames": 300}}
-        got = recording.layer_change(ma, mb, "a", "b")
+        got = run_identity.layer_change(ma, mb, "a", "b")
         assert got["same"] is False and got["b"] == "rosetta" and "two layers" in got["note"], got
     finally:
         config.WORKLOADS = saved
@@ -244,7 +244,7 @@ def test_size(tmp_path):
 def test_layer(tmp_path):
     """A recording's layer fingerprint is stable, changes with any Direct3D DLL, carries the overrides and program
     variables, and perf_compare tells two layers from one."""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import metrics, run_identity
     wine, prefix = tmp_path / "mullion-wine", tmp_path / "prefix"
     (wine / "bin").mkdir(parents=True)
     (wine / "bin" / "wine").write_text("#!/bin/sh\necho wine-11.0\n")
@@ -252,7 +252,7 @@ def test_layer(tmp_path):
     builtin, system32 = wine / "lib" / "wine" / "x86_64-windows", prefix / "drive_c" / "windows" / "system32"
     builtin.mkdir(parents=True)
     system32.mkdir(parents=True)
-    for name in recording.LAYER_DLLS:
+    for name in run_identity.LAYER_DLLS:
         (builtin / f"{name}.dll").write_bytes(name.encode())
     (system32 / "d3d12.dll").write_bytes(b"d3d12")
     (prefix / "user.reg").write_text('[Software\\\\Wine\\\\DllOverrides] 1\n"*d3d12"="native,builtin"\n"comctl32"="n"\n'
@@ -260,8 +260,8 @@ def test_layer(tmp_path):
     saved = os.environ.get("WINEDLLOVERRIDES")
     os.environ["WINEDLLOVERRIDES"] = "d3d11=n"
     try:
-        one = recording.layer_of(str(wine), str(prefix), "MULLION_DIAG=profile LOG=/tmp/x/log.txt")
-        assert one == recording.layer_of(str(wine), str(prefix), "MULLION_DIAG=profile LOG=/tmp/x/log.txt")
+        one = run_identity.layer_of(str(wine), str(prefix), "MULLION_DIAG=profile LOG=/tmp/x/log.txt")
+        assert one == run_identity.layer_of(str(wine), str(prefix), "MULLION_DIAG=profile LOG=/tmp/x/log.txt")
     finally:
         os.environ.pop("WINEDLLOVERRIDES") if saved is None else os.environ.update(WINEDLLOVERRIDES=saved)
     assert one["wine"] == "mullion-wine" and one["wine_version"] == "wine-11.0", one
@@ -269,31 +269,31 @@ def test_layer(tmp_path):
     assert one["dlls"]["d3d12"]["prefix"]["bytes"] == 5 and one["dlls"]["dxgi"]["prefix"] is None, one["dlls"]
     assert one["program_env"] == "MULLION_DIAG=profile LOG=log.txt" and str(tmp_path) not in json.dumps(one)
     (builtin / "d3d11.dll").write_bytes(b"other build")
-    two = recording.layer_of(str(wine), str(prefix))
+    two = run_identity.layer_of(str(wine), str(prefix))
     assert two["fingerprint"] != one["fingerprint"]
     # Wine's first boot copies its own DLLs into the prefix: the same DLL, so nothing changes
     (system32 / "dxgi.dll").write_bytes(b"dxgi")
-    assert recording.layer_of(str(wine), str(prefix))["fingerprint"] == two["fingerprint"]
+    assert run_identity.layer_of(str(wine), str(prefix))["fingerprint"] == two["fingerprint"]
     (system32 / "dxgi.dll").write_bytes(b"other dxgi")
-    three = recording.layer_of(str(wine), str(prefix))
+    three = run_identity.layer_of(str(wine), str(prefix))
     assert three["fingerprint"] != two["fingerprint"]
-    assert recording.layer_change({"layer": two}, {"layer": three}, "a", "b")["differs"] == ["dxgi"]
+    assert run_identity.layer_change({"layer": two}, {"layer": three}, "a", "b")["differs"] == ["dxgi"]
     (system32 / "dxgi.dll").unlink()
-    assert recording.layer_of("native", "-") == {"none": "native Metal, no translation layer", "program_env": ""}
-    runs = {"one": one, "one-again": one, "two": two, "native": recording.layer_of("native", "-"), "old": None}
-    same = recording.layer_change({"layer": runs["one"]}, {"layer": runs["one-again"]}, "a", "b")
+    assert run_identity.layer_of("native", "-") == {"none": "native Metal, no translation layer", "program_env": ""}
+    runs = {"one": one, "one-again": one, "two": two, "native": run_identity.layer_of("native", "-"), "old": None}
+    same = run_identity.layer_change({"layer": runs["one"]}, {"layer": runs["one-again"]}, "a", "b")
     assert same["same"] and same["differs"] == [] and "program_env" not in same, same
-    other = recording.layer_change({"layer": runs["one"]}, {"layer": runs["two"]}, "a", "b")
+    other = run_identity.layer_change({"layer": runs["one"]}, {"layer": runs["two"]}, "a", "b")
     assert not other["same"] and other["differs"] == ["d3d11"] and "two layers" in other["note"], other
     assert other["program_env"] == {"a": "MULLION_DIAG=profile LOG=log.txt", "b": ""}
-    assert not recording.layer_change({"layer": runs["native"]}, {"layer": runs["one"]}, "a", "b")["same"]
-    assert recording.layer_change({}, {"layer": runs["one"]}, "old", "b")["missing_in"] == ["old"]
-    assert recording.layer_label(runs["native"]) == "native" and recording.layer_label(one).endswith("mullion-wine wine-11.0")
+    assert not run_identity.layer_change({"layer": runs["native"]}, {"layer": runs["one"]}, "a", "b")["same"]
+    assert run_identity.layer_change({}, {"layer": runs["one"]}, "old", "b")["missing_in"] == ["old"]
+    assert metrics.layer_label(runs["native"]) == "native" and metrics.layer_label(one).endswith("mullion-wine wine-11.0")
 
 def test_layer_of_a_32bit_program(tmp_path):
     """A 32-bit program's layer is read from the 32-bit folders of Wine and the prefix; a 64-bit, .NET or unreadable
     one keeps the 64-bit folders and the fingerprint it had."""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import run_identity
 
     def pe(name, machine, dotnet=False, directories=16):
         head = b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\0\0" + machine.to_bytes(2, "little") + bytes(18)
@@ -308,7 +308,7 @@ def test_layer_of_a_32bit_program(tmp_path):
     for folder in (wine / "lib" / "wine" / "x86_64-windows", wine / "lib" / "wine" / "i386-windows", windows / "syswow64", windows / "system32"):
         folder.mkdir(parents=True)
         (folder / "d3d11.dll").write_text(folder.name)
-    layer = lambda *program: recording.layer_of(str(wine), str(tmp_path / "prefix"), "", *program)
+    layer = lambda *program: run_identity.layer_of(str(wine), str(tmp_path / "prefix"), "", *program)
     size = lambda found: {k: v and v["bytes"] for k, v in found["dlls"]["d3d11"].items()}
     x86, wide = layer(pe("x86.exe", 0x14C)), layer()
     assert x86["bits"] == 32 and size(x86) == {"builtin": len("i386-windows"), "prefix": len("syswow64")}
@@ -318,7 +318,7 @@ def test_layer_of_a_32bit_program(tmp_path):
     for program in (pe("x64.exe", 0x8664), pe("anycpu.exe", 0x14C, dotnet=True), tmp_path / "short.exe", tmp_path / "missing.exe"):
         assert layer(program) == wide, program.name
     def same(one, two):
-        assert (one["fingerprint"] == two["fingerprint"]) == recording.layer_change({"layer": one}, {"layer": two}, "a", "b")["same"]
+        assert (one["fingerprint"] == two["fingerprint"]) == run_identity.layer_change({"layer": one}, {"layer": two}, "a", "b")["same"]
         return one["fingerprint"] == two["fingerprint"]
 
     assert same(x86, layer(tmp_path / "x86.exe")) and not same(x86, wide)
@@ -327,7 +327,7 @@ def test_layer_of_a_32bit_program(tmp_path):
     assert same(wide, layer()), "which a 64-bit program does not load"
     for folder in ("i386-windows", "x86_64-windows"):
         (wine / "lib" / "wine" / folder / "d3d11.dll").write_text("the same bytes")
-    alike = [recording.layer_of(str(wine), str(tmp_path / "no prefix"), "", program) for program in (tmp_path / "x86.exe", None)]
+    alike = [run_identity.layer_of(str(wine), str(tmp_path / "no prefix"), "", program) for program in (tmp_path / "x86.exe", None)]
     assert not same(*alike), "32 and 64 bits are never one layer, even with equal files"
     (windows / "syswow64" / "d3d11.dll").unlink()
     (windows / "syswow64").rmdir()
@@ -1052,7 +1052,7 @@ def test_moltenvk(tmp_path):
     """api vk needs METAL_TRACE_MOLTENVK (a directory with libMoltenVK.dylib and no spaces), runs the program with
     DYLD_LIBRARY_PATH set to it, and names MoltenVK as the layer without a local path, so perf_compare tells a
     MoltenVK run from a native Metal run."""
-    from metal_gpu_trace import config, paths, recording, workloads
+    from metal_gpu_trace import config, metrics, paths, recording, run_identity, workloads
     entry = {"title": "t", "about": "a", "license": "l", "url": "https://example.invalid/x.tar.gz", "bytes": 1,
              "sha256": "0" * 64, "dir": "demo", "dim_variable": "DIM",
              "apis": {"mtl": {"program": "demo", "args": "--mtl", "wine": False},
@@ -1097,9 +1097,9 @@ def test_moltenvk(tmp_path):
         os.environ.pop("METAL_TRACE_MOLTENVK", None) if saved[3] is None else os.environ.__setitem__("METAL_TRACE_MOLTENVK", saved[3])
     vk, vk2 = {"layer": layer}, {"layer": {**layer}}
     native = {"layer": {"none": "native Metal, no translation layer", "program_env": "DIM=20"}}
-    assert recording.layer_label(layer).startswith("moltenvk ") and len(recording.layer_label(layer)) == 21
-    assert recording.layer_change(native, vk, "a", "b")["same"] is False
-    assert recording.layer_change(vk, vk2, "a", "b")["same"] is True
+    assert metrics.layer_label(layer).startswith("moltenvk ") and len(metrics.layer_label(layer)) == 21
+    assert run_identity.layer_change(native, vk, "a", "b")["same"] is False
+    assert run_identity.layer_change(vk, vk2, "a", "b")["same"] is True
     assert "vk" in json.loads((PKG / "data" / "workloads.json").read_text())["workloads"]["drawstress"]["apis"]
 
 def test_pack_examples(tmp_path):
@@ -1436,7 +1436,7 @@ def test_no_gpu_work_is_an_error(tmp_path):
 def test_crossover_version(tmp_path):
     """CrossOver's wine --version prints several "Key: Value" lines: the layer keeps its product name and public
     version on one line; a plain Wine keeps its one line."""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import run_identity
     for printed, expected in (("wine-11.0", "wine-11.0"),
                               ("Product Name: CrossOver\nPublic Version: 26.3.0\nProduct Version: 26.3.0.39832\n"
                                "Build Tag: cxoffice-26.3.0rc2\nBuild Timestamp: 20260715T103801Z", "CrossOver 26.3.0"),
@@ -1445,14 +1445,14 @@ def test_crossover_version(tmp_path):
         (wine / "bin").mkdir(parents=True, exist_ok=True)
         (wine / "bin" / "wine").write_text(f"#!/bin/sh\nprintf '%s\\n' '{printed}'\n" if printed else "#!/bin/sh\n")
         (wine / "bin" / "wine").chmod(0o755)
-        assert recording.layer_of(str(wine), str(tmp_path / "prefix"))["wine_version"] == expected, printed
+        assert run_identity.layer_of(str(wine), str(tmp_path / "prefix"))["wine_version"] == expected, printed
 
 
 # --- context: where a run came from ---------------------------------------------------------------------------------
 
 def context_with(tmp_path, answers, project=True):
-    """Runs recording.run_context with `answers` {first argv word: output or exception} and returns (context, argvs)."""
-    from metal_gpu_trace import config, recording
+    """Runs run_identity.run_context with `answers` {first argv word: output or exception} and returns (context, argvs)."""
+    from metal_gpu_trace import config, run_identity
     argvs, envs = [], []
 
     def read(argv, env=None):
@@ -1467,7 +1467,7 @@ def context_with(tmp_path, answers, project=True):
     config.PROJECT = {"name": "p", "root": tmp_path} if project else None
     try:
         context_with.envs = envs
-        return recording.run_context(read), argvs
+        return run_identity.run_context(read), argvs
     finally:
         config.PROJECT = saved
 
@@ -1515,23 +1515,23 @@ def test_context_names_no_branch_path_or_person(tmp_path):
 
 
 def test_context_change_says_whether_two_runs_share_a_context():
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import run_identity
     one = {"context": {"git": {"commit": "abc1234", "dirty": False}, "instruments": "27.2 (27B52)"}}
     two = {"context": {"git": {"commit": "def5678", "dirty": False}, "instruments": "27.2 (27B52)"}}
-    assert recording.context_change(one, dict(one), "a", "b") == {"same": True}
-    got = recording.context_change(one, two, "a", "b")
+    assert run_identity.context_change(one, dict(one), "a", "b") == {"same": True}
+    got = run_identity.context_change(one, two, "a", "b")
     assert got["same"] is False and got["a"] == one["context"] and got["b"] == two["context"], got
-    old = recording.context_change(one, {}, "a", "b")
+    old = run_identity.context_change(one, {}, "a", "b")
     assert old["missing_in"] == ["b"], old
     nogit = {"context": {"git": None, "instruments": "27.2 (27B52)"}}
-    assert recording.context_change(nogit, dict(nogit), "a", "b") == {"same": None, "unknown_in": ["a", "b"]}
-    mixed = recording.context_change(one, nogit, "a", "b")
+    assert run_identity.context_change(nogit, dict(nogit), "a", "b") == {"same": None, "unknown_in": ["a", "b"]}
+    mixed = run_identity.context_change(one, nogit, "a", "b")
     assert mixed["same"] is False and mixed["unknown_in"] == ["b"], mixed
 
 
 def test_context_records_extra_sources_without_paths(tmp_path):
     from subprocess import CalledProcessError
-    from metal_gpu_trace import config, recording
+    from metal_gpu_trace import config, run_identity
     dxmt = (tmp_path / ".." / "dxmt").resolve()
     missing = (tmp_path / "missing").resolve()
 
@@ -1548,9 +1548,9 @@ def test_context_records_extra_sources_without_paths(tmp_path):
     saved = config.PROJECT
     try:
         config.PROJECT = {"name": "p", "root": tmp_path, "sources": {}}
-        assert "sources" not in recording.run_context(read)
+        assert "sources" not in run_identity.run_context(read)
         config.PROJECT = {"name": "p", "root": tmp_path, "sources": {"dxmt": dxmt, "other": missing}}
-        got = recording.run_context(read)
+        got = run_identity.run_context(read)
         assert got["sources"] == {"dxmt": {"commit": "222222222222", "dirty": True}, "other": None}, got
         text = json.dumps(got)
         assert str(dxmt) not in text and str(missing) not in text and "/" not in text, text
@@ -1559,24 +1559,24 @@ def test_context_records_extra_sources_without_paths(tmp_path):
 
 
 def test_context_change_compares_sources():
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import run_identity
     base = {"git": {"commit": "abc1234", "dirty": False}, "instruments": "27.2"}
     a = {"context": {**base, "sources": {"dxmt": {"commit": "111111111111", "dirty": False}}}}
     b = {"context": {**base, "sources": {"dxmt": {"commit": "222222222222", "dirty": False}}}}
     plain = {"context": dict(base)}
-    diff = recording.context_change(a, b, "a", "b")
+    diff = run_identity.context_change(a, b, "a", "b")
     assert diff["same"] is True
     assert diff["sources"] == {"same": False, "changed": ["dxmt"], "only_a": [], "only_b": [], "unknown": []}, diff
-    same = recording.context_change(a, dict(a), "a", "b")
+    same = run_identity.context_change(a, dict(a), "a", "b")
     assert same["sources"] == {"same": True, "changed": [], "only_a": [], "only_b": [], "unknown": []}, same
-    only_a = recording.context_change(a, plain, "a", "b")
+    only_a = run_identity.context_change(a, plain, "a", "b")
     assert only_a["sources"] == {"same": False, "changed": [], "only_a": ["dxmt"], "only_b": [], "unknown": []}, only_a
-    only_b = recording.context_change(plain, b, "a", "b")
+    only_b = run_identity.context_change(plain, b, "a", "b")
     assert only_b["sources"] == {"same": False, "changed": [], "only_a": [], "only_b": ["dxmt"], "unknown": []}, only_b
     gone = {"context": {**base, "sources": {"dxmt": None}}}
-    unknown = recording.context_change(gone, dict(gone), "a", "b")
+    unknown = run_identity.context_change(gone, dict(gone), "a", "b")
     assert unknown["sources"] == {"same": None, "changed": [], "only_a": [], "only_b": [], "unknown": ["dxmt"]}, unknown
-    mixed = recording.context_change(a, gone, "a", "b")
+    mixed = run_identity.context_change(a, gone, "a", "b")
     assert mixed["sources"]["same"] is None and mixed["sources"]["unknown"] == ["dxmt"], mixed
 
 
@@ -1743,9 +1743,9 @@ def test_validation_hints_need_messages():
 
 def test_resolve_tier_table():
     """A tier sets memory, counters and whether the .trace is kept; a memory or counters given on its own wins."""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import config, recording
     resolve = recording.resolve_tier
-    assert recording.TIERS == ("quick", "light", "standard", "deep")
+    assert config.TIERS == ("quick", "light", "standard", "deep")
     assert resolve("quick", None, None) == (False, False, False)
     assert resolve("light", None, None) == (False, False, False)
     assert resolve("standard", None, None) == (True, False, False)
@@ -2968,13 +2968,13 @@ def pe32(path, machine=0x14C):
 def test_every_process_is_recorded_only_for_a_32bit_program_under_an_arm64_wine(tmp_path):
     """A Wine built for arm64 opens a 32-bit program as another process: only then PERF_FOLLOW asks perf_record.sh to
     record every process, whatever the server's own environment says."""
-    from metal_gpu_trace import config, paths, recording
+    from metal_gpu_trace import config, paths, recording, run_identity
     arm, intel = 0x0100000C, 0x01000007
     fat = lambda *types: b"\xca\xfe\xba\xbe" + len(types).to_bytes(4, "big") + b"".join(t.to_bytes(4, "big") + bytes(16) for t in types)
     wine = tmp_path / "wine"
     (wine / "bin").mkdir(parents=True)
     x86, x64 = pe32(tmp_path / "x86.exe"), pe32(tmp_path / "x64.exe", 0x8664)
-    assert not recording.runs_on_arm64(wine), "no wine there"
+    assert not run_identity.runs_on_arm64(wine), "no wine there"
     saved = config.PACKAGE_DIR, config.OUT, os.environ.get("PERF_FOLLOW")
     config.PACKAGE_DIR, config.OUT = tmp_path / "package", tmp_path
     config.PACKAGE_DIR.mkdir()

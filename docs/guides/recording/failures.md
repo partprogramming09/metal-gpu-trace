@@ -20,7 +20,7 @@ changing the recorder so the cleanup keeps working. Example: if the client cance
 | The recording runs past its deadline | `the recording took over N s and was stopped; nothing was saved. The likely cause is a hidden window: ...` | Nothing | `recording.py::run_recording` |
 | The program does no GPU work | `the program did no GPU work: it ended (<reason>) after N s of recording, and its summary was not saved; check that it starts (under Wine: the Wine build, the prefix and the program's own log)` | The `.trace` only if it was asked to be kept; the message says so | `recording.py::run_recording` |
 | The server dies mid-recording | Nothing to see | A watcher loop in the script stops the program and Instruments | `perf_record.sh:174-187` |
-| `wine --version` hangs | The layer's version is `null`; the recording goes on | | `recording.py::layer_of` |
+| `wine --version` hangs | The layer's version is `null`; the recording goes on | | `run_identity.py::layer_of` |
 | Two recordings race for a lock whose owner is dead | One takes it, the other gets `another recording is running` | | `perf_record.sh::dead_owner`, [data guide](../data-and-lifecycle/cache-and-lock.md#the-lock) |
 
 ### What happens if Instruments dies part-way

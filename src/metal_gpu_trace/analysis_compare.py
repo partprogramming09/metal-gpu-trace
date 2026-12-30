@@ -5,7 +5,7 @@ import math
 import re
 import statistics
 
-from metal_gpu_trace import analysis_advice, metrics, paths, quick_report, recording
+from metal_gpu_trace import analysis_advice, metrics, paths, quick_report, run_identity
 
 
 UNPRESENTED_NOTE = ("the program stopped presenting (its window hidden behind another, minimized or off screen, or a "
@@ -150,7 +150,7 @@ def setup_mismatch(sa, sb):
     if bool(ga) != bool(gb) and all("none" in (s.get("layer") or {}) for s in (sa, sb)):
         kinds = [None, None]  # an older run called every native program `native`, one that draws with MoltenVK too
     layers = [c["api"].get("translation_layer") for c in (ca, cb)]
-    if sa.get("layer") and sb.get("layer") and recording.layer_change(sa, sb, "a", "b")["same"] is not False:
+    if sa.get("layer") and sb.get("layer") and run_identity.layer_change(sa, sb, "a", "b")["same"] is not False:
         layers = [None, None]  # the label holds DLLs the program may not have loaded
     pairs = (
         ("graphics_api.driver", ga.get("driver"), gb.get("driver")),
@@ -188,7 +188,7 @@ def compare_summaries(sa, sb, a, b, short_us=25):
         except (KeyError, TypeError):
             out[name] = change(None, None)
     short = [r for r, s in ((a, sa), (b, sb)) if (s.get("gpu") or {}).get("frames", 0) < 100]
-    result = {"a": a, "b": b, "layer": recording.layer_change(sa, sb, a, b), "context": recording.context_change(sa, sb, a, b), "metrics": out, "too_short": short}
+    result = {"a": a, "b": b, "layer": run_identity.layer_change(sa, sb, a, b), "context": run_identity.context_change(sa, sb, a, b), "metrics": out, "too_short": short}
     apart = time_apart(a, b)
     if apart:
         result["time_apart"] = apart

@@ -46,6 +46,7 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 2 | `screenshots` | PNG screenshots of a run: black, flat, frozen, flickering, local grid hints (`grid_cells`), and reference comparison (`screenshots_check`) |
 | 2 | `window_watch` | The same checks on the window of a running program, picture by picture (macOS): `screenshots_check` with `process`, and `metal-gpu-trace watch-window` |
 | 2 | `capture_passes` | The picture each render pass and draw of a `.gputrace` leaves, through Apple's `gpudebug`, to name where a fault appears (`capture_read action=passes`) |
+| 1 | `run_identity` | What a run ran on (the translation layer) and came from (the commit), and whether two runs share them; the recorder writes it and the analysis compares it |
 | 1 | `retention` | Keeps the runs folder under `METAL_TRACE_MAX_DISK_MB`: removes the oldest heavy files, never a summary or a link's target |
 | 1 | `paths` | Names and paths a caller may use, paging, reading a file of the runs folder |
 | 1 | `project` | The `metal-gpu-trace.json` project file: finds it, checks it, points the recordings folder at it |
@@ -111,7 +112,7 @@ Think of the runs folder as one drawer per project: everything about a project (
 - **The program's own numbers.** `record_run` points the program at a private CSV file through `METAL_TRACE_APP_METRICS`;
   `recording.finish` reads it with `app_metrics.safe_read` into the summary's `app_metrics` (top level, never comparable)
   and the folder is removed whatever happened. Details: [Program telemetry](./recording/macos-journey.md#program-telemetry).
-- **Where a run came from.** `recording.run_context` adds `context` to each new summary: the 12-character commit and the
+- **Where a run came from.** `run_identity.run_context` adds `context` to each new summary: the 12-character commit and the
   dirty flag of the repository that holds the project file (`null` without a project file or a git repository) and
   Instruments' version. It drops the `GIT_*` variables before running git, so they cannot point at another repository,
   and leaves out the branch. `perf_compare` returns `context` (`same`, different, unknown, or missing for a run from
