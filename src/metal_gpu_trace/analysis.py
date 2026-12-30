@@ -7,7 +7,7 @@ import math
 import statistics
 import time
 
-from metal_gpu_trace import analysis_advice, analysis_compare, config, metrics, paths, perf_report_frames, tabledb, tables
+from metal_gpu_trace import analysis_advice, analysis_compare, config, diagnosis, metrics, paths, perf_report_frames, tabledb, tables
 
 # comparing summaries lives in analysis_compare and the advice in analysis_advice; these names keep the interface
 UNPRESENTED_NOTE, NOISY_NOTE = analysis_compare.UNPRESENTED_NOTE, analysis_compare.NOISY_NOTE
@@ -18,9 +18,8 @@ compare_summaries, CHECKED, ranges = analysis_compare.compare_summaries, analysi
 noise_bands = analysis_compare.noise_bands
 spreads, judge, change = analysis_compare.spreads, analysis_compare.judge, analysis_compare.change
 label_changes = analysis_compare.label_changes
-reason, REFRESH_RATES = analysis_advice.reason, analysis_advice.REFRESH_RATES
-pauses, pause_advice = analysis_advice.pauses, analysis_advice.pause_advice
-STUCK_SUBMISSION_S, stuck_submission = analysis_advice.STUCK_SUBMISSION_S, analysis_advice.stuck_submission
+reason = analysis_advice.reason
+pauses = analysis_advice.pauses
 display_synced_hz, _number = analysis_advice.display_synced_hz, analysis_advice._number
 suggested_actions, _startup_skip_s = analysis_advice.suggested_actions, analysis_advice._startup_skip_s
 
@@ -527,43 +526,6 @@ def _frames_or_none(run):
         return None
 
 
-MEMORY_RAM_SHARE = 0.35  # a working set above this share of the RAM counts as high memory
-MEMORY_FALLBACK_MIB = 1500.0  # the old fixed limit, kept when the summary does not say the RAM
-
-
-def _ram_mib(summary):
-    """Returns the machine's RAM in MiB from the summary's `device.memory-size` (bytes), or None when it is missing or not a
-    positive whole number."""
-    raw = (summary.get("device") or {}).get("memory-size")
-    if isinstance(raw, bool):  # int(True) is 1: not a size
-        return None
-    try:
-        size = int(raw)
-    except (TypeError, ValueError):
-        return None
-    return size / 1048576 if size > 0 else None
-
-
-def _why(bottleneck, idle_share, gpu_ms, interval_ms, working_set, limit_mib, ram_known, limiter, start_latency, stuck=None):
-    """Returns the sentences that explain a verdict with the numbers behind it, and the counter and start latency when the
-    recording has them."""
-    out = []
-    if idle_share is not None:
-        out.append(f"GPU idle share {idle_share:.0%}; GPU {gpu_ms:.1f} ms against {interval_ms:.1f} ms between frames.")
-    if bottleneck == "GPU_STUCK_NO_PRESENT":
-        busy = (stuck or {}).get("busy_s")
-        out.append(f"The GPU was busy {busy} s in a single {stuck.get('channel') or 'GPU'} submission and the program did not "
-                   "present." if busy is not None else "The GPU had to be recovered and the program did not present.")
-    if bottleneck == "MEMORY_PRESSURE_SUSPECTED":
-        basis = f"{MEMORY_RAM_SHARE:.0%} of the RAM" if ram_known else "the fixed limit"
-        out.append(f"Working set {working_set:.0f} MiB is above {limit_mib:.0f} MiB ({basis}) with uneven frame times.")
-    if isinstance(limiter, dict) and limiter.get("name"):
-        out.append(f"The GPU counter that limited most was {limiter['name']} (mean {limiter.get('mean')}).")
-    if isinstance(start_latency, (int, float)) and not isinstance(start_latency, bool):
-        out.append(f"The GPU took a median {start_latency} ms to start a frame after it was submitted.")
-    return out
-
-
 @reads_recordings
 def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
     """Says whether a saved recording splits GPU work into too many short encoders (as DXMT, Mullion or MoltenVK do):
@@ -577,156 +539,27 @@ def tool_perf_diagnose(run, min_encoders=4, short_us=25, short_share=0.25):
         raise paths.ToolError(f"{run} was summarized before version 0.4.0 and has no encoder numbers; record it again")
     if int(short_us) not in metrics.SHORT_US:
         raise paths.ToolError(f"short_us is one of {', '.join(map(str, metrics.SHORT_US))}")
-    share = encoders["short_share"].get(str(int(short_us)))  # None without encoder spans (PresentMon, DWM)
-    per_frame = encoders["per_frame"].get("p50", 0)
-    gpu = s.get("gpu") or {}
-    frames = gpu.get("frames", 0)
-    too_many_short = per_frame >= min_encoders and share is not None and share >= short_share
-
-    frame_gpu_ms = gpu.get("frame_gpu_ms") or {}
-    frame_interval_ms = gpu.get("frame_interval_ms") or {}
-    gpu_idle = s.get("gpu_idle") or {}
-    stutter_rate = gpu.get("stutter_rate_pct") or 0.0
-    jitter_ms = gpu.get("frame_jitter_ms") or 0.0
-    worst_spike = frame_interval_ms.get("max") or frame_gpu_ms.get("max") or 0.0
-
-    if gpu.get("stutter_rate_pct") is None:
-        stutter_verdict = "UNKNOWN"
-    elif stutter_rate > 7.0:
-        stutter_verdict = "SEVERE_STUTTER"
-    elif stutter_rate >= 2.0:
-        stutter_verdict = "MICRO_STUTTER"
-    else:
-        stutter_verdict = "SMOOTH"
-
-    idle_share = gpu_idle.get("idle_share")
-    gpu_ms_mean = frame_gpu_ms.get("mean") or 0.0
-    interval_ms_mean = frame_interval_ms.get("mean") or 0.0
-    interval_p50 = frame_interval_ms.get("p50") or 0.0
-    interval_p95 = frame_interval_ms.get("p95") or 0.0
-    mem_working_set = max((s.get("process_rss_mib") or {}).get("max") or 0.0,
-                          (s.get("process_footprint_mib") or {}).get("max") or 0.0,
-                          (s.get("metal_memory_mib") or {}).get("peak") or 0.0)
-
-    high_variance = jitter_ms >= 3.0 or (interval_p95 - interval_p50) >= 5.0
-    ram_mib = _ram_mib(s)
-    memory_limit_mib = MEMORY_RAM_SHARE * ram_mib if ram_mib else MEMORY_FALLBACK_MIB  # a share of the machine's RAM
-    high_memory = mem_working_set >= memory_limit_mib
-    gpu_saturated = idle_share is not None and idle_share <= 0.15  # the GPU has almost no idle time: it is the limit
-    has_frame_data = bool(frame_gpu_ms.get("count", 0) > 0 or frame_interval_ms.get("count", 0) > 0)
-
-    stuck = stuck_submission(s)
-    if has_frame_data and high_variance and high_memory and not gpu_saturated:
-        # Inferred from a large working set plus uneven frame times; memory bandwidth itself is not measured.
-        bottleneck = "MEMORY_PRESSURE_SUSPECTED"
-    elif stuck:
-        bottleneck = "GPU_STUCK_NO_PRESENT"
-    elif idle_share is None:
-        bottleneck = "UNKNOWN"
-    elif has_frame_data and (idle_share >= 0.25 or (too_many_short and idle_share >= 0.20)):
-        # A program locked to the display waits for it, so its GPU idle time says nothing about the CPU.
-        bottleneck = "DISPLAY_SYNCED" if display_synced_hz(gpu) else "CPU_SUBMISSION_BOUND"
-    elif has_frame_data and idle_share <= 0.15 and gpu_ms_mean > 0 and (
-            gpu_ms_mean >= 0.80 * interval_ms_mean if interval_ms_mean > 0 else True):
-        bottleneck = "GPU_BOUND"
-    else:
-        bottleneck = "BALANCED"
-
-    recommendations = []
-    if bottleneck == "GPU_BOUND":
-        recommendations.append("The GPU is the limit: lower the render resolution or use dynamic resolution scaling.")
-        recommendations.append("Lower the cost of the heaviest passes, such as post-processing or heavy shaders, and compare again" +
-                               ("." if s.get("template") == "Windows Native Trace" else " (perf_diagnose action=passes lists them)."))
-    elif bottleneck == "CPU_SUBMISSION_BOUND":
-        if s.get("template") == "Windows Native Trace":
-            recommendations.append("Reduce how many frames the CPU queues ahead of the GPU (the driver's or the game's pre-render queue) to smooth out the submission.")
-        recommendations.append("Merge draw calls with instancing, or reduce geometry complexity and dynamic objects.")
-    elif bottleneck == "MEMORY_PRESSURE_SUSPECTED":
-        recommendations.append("Hypothesis (bandwidth is not measured): shrink the largest render targets or textures to ease the unified memory.")
-        recommendations.append("Hypothesis: check what the program loads or allocates while it runs (perf_diagnose action=memory on a recording above tier light).")
-    if too_many_short:
-        recommendations.append("Merge render passes and reduce short encoders to cut the overhead of the translation layer.")
-    if stutter_verdict in ("MICRO_STUTTER", "SEVERE_STUTTER"):
-        recommendations.append("Turn on a frame rate cap or vertical sync/VRR to steady the presentation intervals.")
-    throttling = gpu.get("throttling_analysis") or {}
-    if throttling.get("thermal_throttling_detected"):
-        drift_pct = throttling.get("fps_drift_pct", 0)
-        recommendations.append(f"Thermal throttling detected ({drift_pct}% FPS drop): check the fan curves and the cooling of the APU/GPU.")
-    hitches = s.get("hitches") or {}
-    top_cause = next(iter(hitches.get("causes") or {}), None)
-    if top_cause == "shader_compile":
-        recommendations.append("The hitches coincide with the graphics shader compiler: precompile or warm up the shader cache.")
-    elif top_cause == "memory_growth":
-        recommendations.append("The hitches coincide with Metal memory growth: check for resources loaded in the middle of play.")
-    elif top_cause == "thermal":
-        recommendations.append("The hitches coincide with a thermal state other than Nominal.")
-    elif top_cause == "idle_wait":
-        recommendations.append("The hitches happen while both the GPU and the program's CPU sit idle: look for a lock, a "
-                               "synchronous GPU readback or a sleep on the render thread (perf_diagnose action=incidents lists them).")
-    elif top_cause == "memory_wait":
-        recommendations.append("The hitches coincide with the program waiting for memory macOS had compressed or swapped out: "
-                               "lower its working set (textures, resolution, caches) or close other programs, then record again.")
-    spills = s.get("shader_spills") or {}
-    if spills.get("events"):
-        where = f" in {spills['encoders']} encoders" if spills.get("encoders") else ""
-        recommendations.append(f"There are {spills['events']} shader register spills ({spills.get('bytes', 0)} bytes{where}): "
-                               "simplify or split the shader that causes them.")
-    synced = display_synced_hz(gpu)
-    if synced:
-        recommendations.append(f"The FPS ({gpu['fps_estimate']}) matches a {synced} Hz display and the intervals are regular: "
-                               "probably vsync; the GPU has headroom and drops to a lower performance state, so its ms per frame "
-                               "rise: compare only runs with the same pace.")
-    activity = s.get("gpu_activity") or {}
-    if activity.get("gpu_recovered"):
-        n = activity["recoveries"]
-        recommendations.append(f"The GPU recovered {n} {'time' if n == 1 else 'times'} during the recording (the driver's "
-                               "recoveryCount): a hang or a command that timed out; the numbers of this recording are not reliable.")
-    if (activity.get("split_scenes") or 0) > 0:
-        recommendations.append(f"The driver's SplitSceneCount counter grew by {activity['split_scenes']}: the GPU split "
-                               f"{activity['split_scenes']} scenes; the cause is not measured here, compare it between recordings.")
-    stuck = stuck if bottleneck == "GPU_STUCK_NO_PRESENT" else None
+    verdict = diagnosis.judge(s, min_encoders, short_us, short_share)
+    gpu, stuck = s.get("gpu") or {}, verdict.stuck
     stalled = unpresented(**{run: s})
-    if bottleneck == "GPU_STUCK_NO_PRESENT":
-        what = (f"A single {stuck['channel'] or 'GPU'} submission ran {stuck['busy_s']} s without finishing (probably the "
-                "program's: Metal does not attribute it)" if stuck["busy_s"] is not None else "The GPU had to be recovered")
-        recommendations.insert(0, f"{what} and the program did not present: isolate the translation layer and record 10 s.")
-    elif stalled:
-        recommendations.insert(0, f"The program stopped presenting at {gpu['unpresented']['from_s']} s (window covered or "
-                                  "minimized, or a load that presented nothing): that work does not count as frames and this "
-                                  "diagnosis only covers the presented frames; record again with the window visible.")
     paused = [] if stuck else pauses(s)
-    if paused:
-        recommendations.insert(0, pause_advice(paused))
-    beat = None if stuck else analysis_advice.periodic_stalls(s)
-    if beat:
-        recommendations.append(analysis_advice.stall_advice(beat))
     unowned = None if stuck else analysis_advice.unowned_work(s)
-    if unowned:
-        recommendations.insert(0, analysis_advice.unowned_advice(unowned))
     limiter = (s.get("gpu_counters") or {}).get("top_limiter")
     start_latency = (gpu.get("start_latency_ms") or {}).get("p50")
-    why = _why(bottleneck, idle_share, gpu_ms_mean, interval_ms_mean, mem_working_set, memory_limit_mib, ram_mib is not None,
-               limiter, start_latency, stuck)
-    if unowned:
-        why.append(f"{unowned['busy_s']} s of GPU work with no owner are not in this verdict: if they are the program's, the GPU "
-                   "works more than it says")
-    if bottleneck == "UNKNOWN":
-        recommendations.append("No GPU activity data in this recording: there is no bottleneck verdict.")
-    elif not recommendations:
-        recommendations.append("Balanced performance; no critical bottlenecks detected.")
-
-    return {"run": run, "too_many_short_encoders": too_many_short,
+    return {"run": run, "too_many_short_encoders": verdict.too_many_short,
             "thresholds": {"min_encoders": min_encoders, "short_us": int(short_us), "short_share": short_share},
-            "encoders_per_frame_p50": per_frame,
+            "encoders_per_frame_p50": verdict.per_frame,
             "command_buffers_per_frame_p50": encoders["command_buffers_per_frame"].get("p50"),
-            "short_encoder_share": share, "fps": gpu.get("fps_estimate"),
-            "bottleneck": bottleneck, "stuck": stuck, "why": why,
+            "short_encoder_share": verdict.short_share, "fps": gpu.get("fps_estimate"),
+            "bottleneck": verdict.bottleneck, "stuck": stuck,
+            "why": diagnosis.why(verdict, limiter, start_latency, unowned),
             "gpu_limiter": limiter if isinstance(limiter, dict) else None, "gpu_start_latency_ms_p50": start_latency,
-            "stutter_analysis": {"stutter_rate_pct": stutter_rate, "worst_spike_ms": worst_spike,
-                                 "verdict": stutter_verdict},
-            "recommendations": recommendations, "hitches": hitches or None,
-            "display_synced_hz": synced, "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
-            "too_short": frames < 100, "suggested_skip_s": _suggested_skip(run),
+            "stutter_analysis": {"stutter_rate_pct": verdict.stutter_rate, "worst_spike_ms": verdict.worst_spike,
+                                 "verdict": verdict.stutter},
+            "recommendations": diagnosis.recommend(s, verdict, stalled, paused, unowned),
+            "hitches": s.get("hitches") or None, "display_synced_hz": display_synced_hz(gpu),
+            "gpu_idle": s.get("gpu_idle"), "gpu_activity": s.get("gpu_activity"), "by_label": encoders["by_label"],
+            "too_short": gpu.get("frames", 0) < 100, "suggested_skip_s": _suggested_skip(run),
             **({"unpresented": stalled} if stalled else {}), **({"pauses": paused} if paused else {}),
             **({"unowned": unowned} if unowned else {}),
             "suggested_actions": suggested_actions(s, run, 0, lambda: _frames_or_none(run), stuck)}
