@@ -4,7 +4,7 @@ import pathlib
 import re
 
 import support
-from metal_gpu_trace import capture_passes, config, paths, protocol, registry
+from metal_gpu_trace import call_context, capture_passes, config, paths, protocol, registry
 from test_screenshots import png
 from test_window_watch import BLACK, MAGENTA, boxed, flat, raises, scene
 
@@ -173,7 +173,7 @@ def test_long_captures_stay_in_step(monkeypatch, tmp_path):
     fake = Gpudebug(monkeypatch, tmp_path, {
         "a.gputrace": [render(f"P{i}", STILL) for i in range(5)], "b.gputrace": [render(f"P{i}", STILL) for i in range(6)]})
     steps = []
-    monkeypatch.setattr(capture_passes.recording, "progress", lambda done, total, message: steps.append((done, total)))
+    monkeypatch.setattr(call_context, "progress", lambda done, total, message: steps.append((done, total)))
     got = capture_passes.tool_capture_passes(a=fake.files["a.gputrace"], b=fake.files["b.gputrace"])
     assert got["first_difference"]["a"] is None and got["first_difference"]["b"]["label"] == "P5", got
     assert got["first_passes_left_out"] == 3 and steps == [(i, 5) for i in range(1, 6)], steps
@@ -212,7 +212,7 @@ def test_the_pass_is_kept_when_its_draw_cannot_be_found(monkeypatch, tmp_path):
     assert alone["first_pass"]["label"] == pair["b"]["label"] == "Light"
     assert "240 s" in alone["first_draw"]["why"] and "240 s" in pair["first_draw"]["why"]
     monkeypatch.setattr(capture_passes, "faulty", lambda p, real=capture_passes.faulty: cancelled.append(1) or real(p))
-    monkeypatch.setattr(capture_passes.recording, "cancelled", lambda: bool(cancelled))
+    monkeypatch.setattr(call_context, "cancelled", lambda: bool(cancelled))
     assert "cancelled" in raises(lambda: capture_passes.tool_capture_passes(fake.files["bad.gputrace"]))
 
 
@@ -250,9 +250,9 @@ def test_a_warning_after_the_answer_is_not_a_failure(monkeypatch, tmp_path):
 def test_a_failure_still_closes_the_session(monkeypatch, tmp_path):
     fake = Gpudebug(monkeypatch, tmp_path, {"empty.gputrace": [render("Shadow", None, size=None)], "x.gputrace": BAD})
     assert "no render pass" in raises(lambda: capture_passes.tool_capture_passes(fake.files["empty.gputrace"]))
-    monkeypatch.setattr(capture_passes.recording, "cancelled", lambda: True)
+    monkeypatch.setattr(call_context, "cancelled", lambda: True)
     assert "cancelled" in raises(lambda: capture_passes.tool_capture_passes(fake.files["x.gputrace"]))
-    monkeypatch.setattr(capture_passes.recording, "cancelled", lambda: False)
+    monkeypatch.setattr(call_context, "cancelled", lambda: False)
     monkeypatch.setattr(capture_passes, "BUDGET_S", -1)
     assert "took over" in raises(lambda: capture_passes.tool_capture_passes(fake.files["x.gputrace"]))
     assert len(fake.closed) == 3

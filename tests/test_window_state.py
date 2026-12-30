@@ -4,7 +4,7 @@ from unittest import mock
 
 import support  # noqa: F401  (puts src/ on sys.path)
 
-from metal_gpu_trace import mac_probes, perf_report, window_state, window_watch
+from metal_gpu_trace import mac_probes, perf_report_frames, window_state, window_watch
 
 PID, OTHER = 100, 200
 WIN = [PID, 0, 0, 800, 600]
@@ -53,9 +53,9 @@ def test_attribute_hitches_window_label():
         ([(0.0, "onscreen")], "onscreen"),
         ([(5000.0, "offscreen")], None),
     ):
-        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], window=samples)
+        found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], window=samples)
         assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["window_state"] == label, (samples, found)
-    assert "window_state" not in perf_report.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
+    assert "window_state" not in perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [])["worst"][0]
 
 
 def test_a_window_kept_above_the_others_is_the_programs():

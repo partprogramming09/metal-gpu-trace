@@ -45,7 +45,8 @@ stop = []
 signal.signal(signal.SIGTERM, lambda *_: stop.append(1))  # the recorder then stops its program and frees its lock
 sys.path.insert(0, src)
 from metal_gpu_trace import paths, recording
-recording.cancelled = lambda: bool(stop)
+# the side before call_context.py keeps `cancelled` in the recorder itself
+getattr(recording, "call_context", recording).cancelled = lambda: bool(stop)
 try:
     print("RESULT " + json.dumps(recording.record_new_summary(label, **json.loads(options))[0]))
 except paths.ToolError as error:

@@ -7,7 +7,7 @@ import math
 import statistics
 import time
 
-from metal_gpu_trace import analysis_advice, analysis_compare, config, metrics, paths, perf_report, tabledb, tables
+from metal_gpu_trace import analysis_advice, analysis_compare, config, metrics, paths, perf_report_frames, tabledb, tables
 
 # comparing summaries lives in analysis_compare and the advice in analysis_advice; these names keep the interface
 UNPRESENTED_NOTE, NOISY_NOTE = analysis_compare.UNPRESENTED_NOTE, analysis_compare.NOISY_NOTE
@@ -490,7 +490,7 @@ def steady_summary(run, skip_s=0):
     gpu.update(frames=len(kept), frame_gpu_ms=metrics.stats(totals), frame_interval_ms=metrics.stats(gaps),
                fps_estimate=round(1000 / statistics.median(gaps), 1) if gaps else None,
                **{k: None for k in ("fps_1pct_low", "fps_01pct_low", "stutter_rate_pct", "frame_jitter_ms")})
-    gpu.update(perf_report.frame_pacing(gaps, totals))
+    gpu.update(perf_report_frames.frame_pacing(gaps, totals))
     old = s.get("hitches") or {}
     limit = old.get("threshold_ms")
     first = kept[0][0]

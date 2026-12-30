@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from metal_gpu_trace import paths, recording, screenshots, window_watch
+from metal_gpu_trace import call_context, paths, screenshots, window_watch
 
 MAX_PASSES = 200  # a pass costs about 0.3 s; the last ones are read, which hold the final picture
 BUDGET_S = 240
@@ -112,7 +112,7 @@ def quoted(texts):
 
 def in_time(end):
     """Raises ToolError once the call is cancelled or `end` has passed."""
-    if recording.cancelled():
+    if call_context.cancelled():
         raise paths.ToolError("the call was cancelled")
     if time.monotonic() > end:
         raise paths.ToolError(f"reading the passes took over {BUDGET_S} s; capture fewer frames")
@@ -147,7 +147,7 @@ def read(session, found, folder, end, done=0, total=0):
         except Unreadable as error:  # one odd format must not hide the fault of another pass
             entry.update(picture=None, unread=str(error))
         out.append(entry)
-        recording.progress(done + number + 1, total or len(found), where)
+        call_context.progress(done + number + 1, total or len(found), where)
     return out
 
 
@@ -209,7 +209,7 @@ def searched(search, *args):
     try:
         return search(*args)
     except paths.ToolError as error:
-        if recording.cancelled():
+        if call_context.cancelled():
             raise
         return {"why": f"the draw was not found: {error}"}
 

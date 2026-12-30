@@ -26,21 +26,6 @@ if __package__ in (None, ""):  # run by path (perf_record.sh does): make the pac
 from metal_gpu_trace import config, disk_io, graphics_stack, metrics, paths, perf_report_frames, perf_report_host, tabledb, window_state, tables as table_files  # noqa: E402  (summarize has a local named tables)
 from metal_gpu_trace import perf_report_tables as trace_tables  # noqa: E402
 
-# the numbers shared with the Windows recorder live in metrics; these names keep perf_report's interface
-SHORT_US, stats, label_name = metrics.SHORT_US, metrics.stats, metrics.label_name
-encoder_stats, idle_gaps, public_arguments = metrics.encoder_stats, metrics.idle_gaps, metrics.public_arguments
-# frame pacing lives in perf_report_frames and the machine's state in perf_report_host; these names keep the interface
-UNPRESENTED_MIN_BUFFERS, UNPRESENTED_FACTOR = perf_report_frames.UNPRESENTED_MIN_BUFFERS, perf_report_frames.UNPRESENTED_FACTOR
-UNPRESENTED_MIN_S, STUTTER_FLOOR_MS = perf_report_frames.UNPRESENTED_MIN_S, perf_report_frames.STUTTER_FLOOR_MS
-last_pause = perf_report_frames.last_pause
-unpresented, presented, frame_pacing = perf_report_frames.unpresented, perf_report_frames.presented, perf_report_frames.frame_pacing
-attribute_hitches, attach_limiters = perf_report_frames.attribute_hitches, perf_report_frames.attach_limiters
-limiter_in, memory_trend = perf_report_frames.limiter_in, perf_report_frames.memory_trend
-NOISY_EXTERNAL_PCT, noisy_environment = perf_report_host.NOISY_EXTERNAL_PCT, perf_report_host.noisy_environment
-other_processes, read_command = perf_report_host.other_processes, perf_report_host.read_command
-screen_locked, power_state, power_block = perf_report_host.screen_locked, perf_report_host.power_state, perf_report_host.power_block
-machine_info = perf_report_host.machine_info
-gpu_load = perf_report_host.gpu_load
 
 # the tables a summary reads, one xpath each (a multi-table xpath keeps the first table's columns only)
 MEMORY = "metal-current-allocated-size"
@@ -319,7 +304,7 @@ def agx_summary(path):
         return round(count / span * 60, 3) if count is not None and span > 0 else None
     splits = growth("split_scenes")
     return {"samples": len(rows),
-            **{key: (stats(column(name)) if column(name) else None)
+            **{key: (metrics.stats(column(name)) if column(name) else None)
                for key, name in (("device_pct", "device_pct"), ("renderer_pct", "renderer_pct"),
                                  ("tiler_pct", "tiler_pct"), ("in_use_mib", "in_use_mib"))},
             "split_scenes": splits, "split_scenes_per_min": per_minute(splits),
@@ -419,13 +404,13 @@ def add_samples(summary, trace, launched):
         for key, column in (("process_rss_mib", "rss_kib"), ("process_footprint_mib", "footprint_kib")):
             if key == "process_rss_mib" or column in columns:
                 sizes = [int(r[column]) / 1024 for r in samples if (r[column] or "").isdigit()]
-                summary[key] = stats(sizes) if sizes else {"count": 0}
+                summary[key] = metrics.stats(sizes) if sizes else {"count": 0}
     disk_rates = []
     disk_csv = trace.with_suffix(".disk.csv")
     if disk_csv.is_file():
         disk_rows = disk_io.read_samples(disk_csv)
         per_second = disk_io.rates([(t, total) for t, _, total in disk_rows])
-        summary["process_disk_read_mib_s"] = stats([rate for _, rate in per_second]) if per_second else {"count": 0}
+        summary["process_disk_read_mib_s"] = metrics.stats([rate for _, rate in per_second]) if per_second else {"count": 0}
         disk_rates = disk_io.rates(disk_io.on_trace_clock(disk_rows, summary.get("started_unix_ms"), launched))
     # the pressure and window samplers stamp the wall clock too; hitches are matched to them from started_unix_ms, as app_events are
     pressure_csv, window_csv = trace.with_suffix(".pressure.csv"), trace.with_suffix(".window.csv")
@@ -475,8 +460,8 @@ def run_facts(toc, label, trace, process):
         },
         "template": toc.findtext(".//template-name"),
         "duration_s": float(toc.findtext(".//summary/duration") or 0),
-        "machine": machine_info({k: v for k, v in (toc.find(".//device").attrib.items()
-                                                   if toc.find(".//device") is not None else [])}),
+        "machine": perf_report_host.machine_info({k: v for k, v in (toc.find(".//device").attrib.items()
+                                                 if toc.find(".//device") is not None else [])}),
         # their numbers come out empty
         "missing_tables": missing_tables(toc),
     }
@@ -535,11 +520,11 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             c: round(sum(f.get(c, 0.0) for f in frames.values()) / 1e3, 3)
             for c in sorted({c for f in frames.values() for c in f})
         }
-        stalled = unpresented(spans)
+        stalled = perf_report_frames.unpresented(spans)
         left = set(stalled["frames"]) if stalled else set()
         profile = metrics.workload_profile({c: sum(f.get(c, 0.0) for f in frames.values())
                                             for c in {c for f in frames.values() for c in f}}, len(set(frames) - left))
-        kept = presented(spans, stalled)
+        kept = perf_report_frames.presented(spans, stalled)
         if stalled:
             work.intervals -= len(spans) - len(kept["spans"])
             for frame in stalled["frames"]:
@@ -554,12 +539,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         summary["gpu"] = {
             "intervals": work.intervals,
             "frames": len(ordered),
-            "frame_gpu_ms": stats(totals),
-            "per_channel_ms": {c: stats([frames[f].get(c, 0.0) for f in ordered]) for c in channels},
+            "frame_gpu_ms": metrics.stats(totals),
+            "per_channel_ms": {c: metrics.stats([frames[f].get(c, 0.0) for f in ordered]) for c in channels},
             "channel_busy_s": channel_busy_s,
-            "frame_interval_ms": stats(gaps),
+            "frame_interval_ms": metrics.stats(gaps),
             # how long the GPU takes to start work once it is sent; the whole run, as frames.csv does not keep it
-            "start_latency_ms": stats([ns / 1e6 for f, ns in zip(*work.latencies)
+            "start_latency_ms": metrics.stats([ns / 1e6 for f, ns in zip(*work.latencies)
                                        if f not in left_out]),
             "fps_estimate": round(1000 / statistics.median(gaps), 1) if gaps else None,
         }
@@ -579,7 +564,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                 if trace_tables.pid_of(row.get("process")) == pid:
                     program_buffers.add(trace_tables.text(row.get("cmdbuffer-id")))
             program_buffers -= {None, ""}
-        summary["encoders"] = encoder_stats(kept["spans"], labels)
+        summary["encoders"] = metrics.encoder_stats(kept["spans"], labels)
         if switches := metrics.encoder_switches(kept["spans"], work.kinds):
             summary["encoder_switches_per_frame"] = switches  # macOS only: Metal says what each encoder is
         if "metal-application-encoders-list" in tables and (share := metrics.unlabeled_encoder_share(kept["spans"], labels)) is not None:
@@ -600,12 +585,12 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["started_unix_ms"] = trace_start if trace_start is not None else launched
         disk_rates, pressure, window = add_samples(summary, trace, launched)
         activity = summary.get("gpu_activity")
-        noisy = noisy_environment(activity, summary.get("gpu_idle"))
+        noisy = perf_report_host.noisy_environment(activity, summary.get("gpu_idle"))
         if noisy:
             summary["noisy_environment"] = noisy["flag"]
             if noisy["flag"]:
                 summary["noisy_basis"] = {k: noisy[k] for k in ("gpu_device_pct_mean", "process_busy_pct", "external_pct")}
-                summary["noisy_basis"]["other_processes"] = other_processes(work.by_process, work.own_ns)
+                summary["noisy_basis"]["other_processes"] = perf_report_host.other_processes(work.by_process, work.own_ns)
 
         # the GPU's clock states over the recording, as a share of time
         summary["gpu_performance_state_share"] = trace_tables.clock_state_share(read("gpu-performance-state-intervals"))
@@ -623,7 +608,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         if "ProcessCPUUsage" in tables:
             cpu = trace_tables.cpu_samples(read("ProcessCPUUsage"), pid)
             if cpu:
-                summary["cpu"] = stats([pct for _, pct in cpu])
+                summary["cpu"] = metrics.stats([pct for _, pct in cpu])
         if "metal-resource-allocations" in tables:
             allocations = trace_tables.resource_summary(read("metal-resource-allocations"), pid, len(frames))
             if allocations["events"]:
@@ -648,17 +633,17 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             counter_series = found.pop("_series")
             if found["samples"]:
                 summary["gpu_counters"] = found
-        pacing = frame_pacing(gaps, totals)
+        pacing = perf_report_frames.frame_pacing(gaps, totals)
         if "thermal_state_share" in summary and "throttling_analysis" in pacing:
             pacing["throttling_analysis"]["thermal_throttling_detected"] = bool(thermal)
         summary["gpu"].update(pacing)
-        summary["hitches"] = attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, window=window, waits=waits,
+        summary["hitches"] = perf_report_frames.attribute_hitches(ordered, starts, totals, sorted(compiler), sorted(thermal), allocated, cpu=sorted(cpu), disk=disk_rates, pressure=pressure, window=window, waits=waits,
                                            spans=spans)
-        if (paused := last_pause([(start + duration) / 1e6 for _, start, duration, *_ in spans], sorted(cpu), window, sorted(compiler),
+        if (paused := perf_report_frames.last_pause([(start + duration) / 1e6 for _, start, duration, *_ in spans], sorted(cpu), window, sorted(compiler),
                                  allocated, disk_rates, waits)):
             summary["last_pause"] = paused
         if counter_series and counter_series["bins"]:
-            attach_limiters(summary["hitches"]["worst"], counter_series)
+            perf_report_frames.attach_limiters(summary["hitches"]["worst"], counter_series)
         if writer is not None:
             stored = writer.commit()
             if not stored:

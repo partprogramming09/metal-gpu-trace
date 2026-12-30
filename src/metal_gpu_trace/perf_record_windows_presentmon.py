@@ -7,7 +7,7 @@ import pathlib
 import shutil
 import statistics
 
-from metal_gpu_trace import metrics, perf_report
+from metal_gpu_trace import metrics, perf_report_frames
 
 
 def presentmon_dir(environ=None):
@@ -106,8 +106,8 @@ def presentmon_block(extras):
 
 def compute_precision_telemetry(gaps, totals):
     """Returns FPS, 1% and 0.1% lows, stutter rate, jitter and throttling drift from frame intervals (ms, start to
-    start) and GPU ms per frame, as perf_report.frame_pacing computes them, with None for what cannot be judged."""
-    pacing = perf_report.frame_pacing(gaps, totals)
+    start) and GPU ms per frame, as perf_report_frames.frame_pacing computes them, with None for what cannot be judged."""
+    pacing = perf_report_frames.frame_pacing(gaps, totals)
     med = statistics.median(gaps) if gaps else 0
     fps = round(1000.0 / med, 1) if med > 0 else None
     return {

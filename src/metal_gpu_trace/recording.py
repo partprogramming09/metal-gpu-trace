@@ -10,10 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, preflight, quick_report, retention, run_identity, workloads
+from metal_gpu_trace import app_events, app_metrics, call_context, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, perf_report_host, preflight, quick_report, retention, run_identity, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
@@ -178,12 +177,12 @@ def wait_for_process(process, wait_s):
     end = time.monotonic() + wait_s
     while not process_running(process):
         left = end - time.monotonic()
-        if cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("cancelled while waiting for the program")
         if left <= 0:
             raise paths.ToolError(f"no running process matched {process} within {wait_s:g} s; start the program, or "
                                   "raise wait_s (at most 120)")
-        progress(wait_s - left, wait_s, f"waiting for {process}: {int(left) + 1} s left")
+        call_context.progress(wait_s - left, wait_s, f"waiting for {process}: {int(left) + 1} s left")
         time.sleep(min(1.0, left))
 
 
@@ -202,32 +201,16 @@ def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
     return record(label, seconds, "attach", "-", "-", [str(process)], memory_faults=memory_faults)
 
 
-RUN = threading.local()  # the cancel event and progress sender of the tool call this thread is serving
-
-
-def cancelled():
-    """Returns whether the client cancelled the tool call this thread is serving."""
-    event = getattr(RUN, "cancel", None)
-    return bool(event and event.is_set())
-
-
-def progress(done, total, message):
-    """Tells the client how far the running tool call is, when it asked for progress; a no-op otherwise."""
-    send = getattr(RUN, "progress", None)
-    if send:
-        send(done, total, message)
-
-
 def cooldown(seconds):
     """Rests for `seconds` between two recordings, a laptop cooling off, in slices of at most 1 s: each sends a progress
     line, and a cancelled call ends it with a ToolError, so no further recording starts."""
     total = left = float(seconds)
     while True:
-        if cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("cancelled while cooling down")
         if left <= 0:
             return
-        progress(total - left, total, f"cooling down: {math.ceil(left)} s left")
+        call_context.progress(total - left, total, f"cooling down: {math.ceil(left)} s left")
         step = min(1.0, left)
         time.sleep(step)
         left -= step
@@ -450,7 +433,7 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
         if removed["removed"]:
             summary["retention"] = removed
     paths.write_file(json_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
-    RUN.last_run = json_path.stem  # perf_record's reply links to it
+    call_context.RUN.last_run = json_path.stem  # perf_record's reply links to it
     return summary
 
 
@@ -528,13 +511,13 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     layer = layer or run_identity.layer_of(wine, prefix, env["PERF_ENV"], pathlib.Path(workdir, command[0]))
     # Virtual Memory Trace adds a long export like the counters' (about 1 000 rows per recorded second)
     limit = deadline(seconds, True) if (counters or memory_faults) and sys.platform != "win32" else deadline(seconds)
-    progress(0, limit, worst_case_message(limit, sys.platform == "win32"))
+    call_context.progress(0, limit, worst_case_message(limit, sys.platform == "win32"))
     if sys.platform == "win32":
         from metal_gpu_trace import perf_record_windows  # here, not at import: the module may have been imported elsewhere
         try:
             summary, json_path = perf_record_windows.record_windows(
                 label, int(seconds), wine, prefix, workdir, command, env["PERF_ENV"],
-                out_dir=config.OUT, timeout=deadline(seconds), cancelled=cancelled, progress=progress,
+                out_dir=config.OUT, timeout=deadline(seconds), cancelled=call_context.cancelled, progress=call_context.progress,
                 lock_path=config.LOCK, **({"watch": events_file, "watch_s": WATCH_S} if watch else {})
             )
         except (RuntimeError, ValueError) as error:
@@ -543,7 +526,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             raise paths.ToolError(f"recording failed: {error}") from error
         return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir,
                       events_file=events_file, load=load, watch=watch, shot_lag=shot_lag)
-    power_start = perf_report.power_state()
+    power_start = perf_report_host.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
     ktraces = set(tmp.glob("instruments*.ktrace"))
@@ -554,7 +537,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     started, ticks = time.monotonic(), 0
     while True:
         left = limit - (time.monotonic() - started)
-        if left <= 0 or cancelled():
+        if left <= 0 or call_context.cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
             group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
             leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
@@ -589,7 +572,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             ticks += 1
             if ticks % config.PROGRESS_TICKS == 0:
                 done = time.monotonic() - started
-                progress(done, limit, f"recording and reading back: {int(done)} s of up to {limit} s")
+                call_context.progress(done, limit, f"recording and reading back: {int(done)} s of up to {limit} s")
     new = sorted(set(config.OUT.glob(f"{label}_*.json")) - before)
     if proc.returncode or not new:
         reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
@@ -616,7 +599,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
                               f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
-        summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
+        summary["machine"]["power"] = perf_report_host.power_block(power_start, perf_report_host.power_state())
     return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load,
                   watch=watch, shot_lag=shot_lag)
 
@@ -636,7 +619,7 @@ def crash_block(summary):
     # only the launched process's own crash is waited for; summarizing usually takes longer than macOS's ~5 s anyway
     wait = CRASH_WAIT_S if crash_reports.crashed(process.get("termination-reason")) else 0
     return crash_reports.find(config.CRASH_REPORTS, int(pid), start, start + int(duration * 1000), wait_s=wait,
-                              sleep=lambda s: None if cancelled() else time.sleep(s))
+                              sleep=lambda s: None if call_context.cancelled() else time.sleep(s))
 
 
 def crash_text(crash):

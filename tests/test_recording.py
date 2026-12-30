@@ -836,7 +836,7 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
     """When ps fails as a recording is cancelled, the tool's answer says the program may still be running; when it fails as
     one ends well, the summary does (program_left_running). No other recording carries the note."""
     import threading
-    from metal_gpu_trace import config, paths, recording
+    from metal_gpu_trace import call_context, config, paths, recording
     stubs, out, _ = hang_stubs(tmp_path)
     program, bystander = stubborn_pair(tmp_path)
     (stubs / "ps").symlink_to(failing_ps(tmp_path / "ps", '*"comm= -p"*', 99)[0]["PATH"].split(":")[0] + "/ps")
@@ -845,8 +845,8 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
     config.OUT, config.PROGRESS_TICKS = out, 1
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
     note = f"ps failed three times, so {program.name} may still be running"
-    recording.RUN.cancel = cancel
-    recording.RUN.progress = lambda *_: cancel.set() if (config.LOCK / "program").is_file() else None
+    call_context.RUN.cancel = cancel
+    call_context.RUN.progress = lambda *_: cancel.set() if (config.LOCK / "program").is_file() else None
     try:
         recording.tool_perf_record("cancel", str(program), seconds=20, wine="native")
         raise AssertionError("a cancelled recording must fail")
@@ -854,7 +854,7 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
         assert str(error).endswith(f"nothing was saved; {note}"), error
     finally:
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved[:3]
-        recording.RUN.cancel = recording.RUN.progress = None
+        call_context.RUN.cancel = call_context.RUN.progress = None
         stop_all(program, bystander)
     config.PACKAGE_DIR, config.OUT = tmp_path / "package", out
     config.PACKAGE_DIR.mkdir()
@@ -942,7 +942,7 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
     """A cancelled native recording stops the program it launched and that program's child, even though they ignore
     SIGTERM, and leaves alone another process with the same name (pkill -x killed it too)."""
     import threading
-    from metal_gpu_trace import config, paths, recording
+    from metal_gpu_trace import call_context, config, paths, recording
     from support import pids_named
     stubs, out, _ = hang_stubs(tmp_path)
     program, bystander = stubborn_pair(tmp_path)
@@ -958,7 +958,7 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
         ticks.append(1)
         if len(pids_named(program.name)) == 3 and ((config.LOCK / "program").is_file() or len(ticks) > 10):
             cancel.set()
-    recording.RUN.cancel, recording.RUN.progress = cancel, tick
+    call_context.RUN.cancel, call_context.RUN.progress = cancel, tick
     try:
         recording.tool_perf_record("cancel", str(program), seconds=20, wine="native", args="fork")
         raise AssertionError("a cancelled recording must fail")
@@ -968,7 +968,7 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
         assert pids_named(program.name) == [bystander.pid], "the launched program and its child must be stopped"
     finally:
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved
-        recording.RUN.cancel = recording.RUN.progress = None
+        call_context.RUN.cancel = call_context.RUN.progress = None
         stop_all(program, bystander)
     assert not list(out.iterdir()), list(out.iterdir())
 
@@ -997,14 +997,14 @@ def test_recording_end_stops_only_the_launched_program(tmp_path):
 def test_cancelled_attach_leaves_the_program_running(tmp_path):
     """Cancelling perf_attach stops the recording only: the program it attached to keeps running."""
     import threading
-    from metal_gpu_trace import config, paths, recording
+    from metal_gpu_trace import call_context, config, paths, recording
     stubs, out, _ = hang_stubs(tmp_path)
     program, running = stubborn_pair(tmp_path)
     cancel = threading.Event()
     saved = config.OUT, config.PROGRESS_TICKS, os.environ["PATH"]
     config.OUT, config.PROGRESS_TICKS = out, 1
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
-    recording.RUN.cancel, recording.RUN.progress = cancel, lambda done, *a: done > 0 and cancel.set()
+    call_context.RUN.cancel, call_context.RUN.progress = cancel, lambda done, *a: done > 0 and cancel.set()
     try:
         recording.tool_perf_attach("attach", running.pid, seconds=20)
         raise AssertionError("a cancelled recording must fail")
@@ -1013,7 +1013,7 @@ def test_cancelled_attach_leaves_the_program_running(tmp_path):
         assert running.poll() is None, "the attached program must keep running"
     finally:
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved
-        recording.RUN.cancel = recording.RUN.progress = None
+        call_context.RUN.cancel = call_context.RUN.progress = None
         stop_all(program, running)
 
 def test_script_failure_cleanup(tmp_path):
@@ -1904,15 +1904,15 @@ def test_check_cooldown_bounds():
 
 def test_cooldown_sleeps_total_in_short_slices():
     import time
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import call_context, recording
     slept, said = [], []
-    saved = time.sleep, recording.progress
+    saved = time.sleep, call_context.progress
     time.sleep = slept.append
-    recording.progress = lambda done, total, message: said.append((done, total, message))
+    call_context.progress = lambda done, total, message: said.append((done, total, message))
     try:
         recording.cooldown(3.5)
     finally:
-        time.sleep, recording.progress = saved
+        time.sleep, call_context.progress = saved
     assert abs(sum(slept) - 3.5) < 1e-9 and max(slept) <= 1 and len(slept) == 4, slept
     assert said[0][2] == "cooling down: 4 s left" and said[-1][2] == "cooling down: 1 s left", said
     assert all(total == 3.5 for _, total, _ in said)
@@ -1921,13 +1921,13 @@ def test_cooldown_sleeps_total_in_short_slices():
 def test_cooldown_cancel_raises_and_stops():
     import threading
     import time
-    from metal_gpu_trace import paths, recording
+    from metal_gpu_trace import call_context, paths, recording
     slept = []
     event = threading.Event()
     event.set()
-    saved = time.sleep, getattr(recording.RUN, "cancel", None)
+    saved = time.sleep, getattr(call_context.RUN, "cancel", None)
     time.sleep = slept.append
-    recording.RUN.cancel = event
+    call_context.RUN.cancel = event
     try:
         try:
             recording.cooldown(30)
@@ -1936,23 +1936,23 @@ def test_cooldown_cancel_raises_and_stops():
         else:
             raise AssertionError("a cancelled cooldown must raise")
     finally:
-        time.sleep, recording.RUN.cancel = saved
+        time.sleep, call_context.RUN.cancel = saved
     assert slept == [], "no slice is slept once cancelled"
 
 
 def test_cooldown_cancelled_in_the_middle():
     import threading
     import time
-    from metal_gpu_trace import paths, recording
+    from metal_gpu_trace import call_context, paths, recording
     event, slept = threading.Event(), []
 
     def sleep(seconds):
         slept.append(seconds)
         if len(slept) == 2:
             event.set()
-    saved = time.sleep, getattr(recording.RUN, "cancel", None)
+    saved = time.sleep, getattr(call_context.RUN, "cancel", None)
     time.sleep = sleep
-    recording.RUN.cancel = event
+    call_context.RUN.cancel = event
     try:
         try:
             recording.cooldown(10)
@@ -1961,7 +1961,7 @@ def test_cooldown_cancelled_in_the_middle():
         else:
             raise AssertionError("must raise")
     finally:
-        time.sleep, recording.RUN.cancel = saved
+        time.sleep, call_context.RUN.cancel = saved
     assert len(slept) == 2, slept
 
 
@@ -2276,7 +2276,7 @@ def test_attach_waits_for_the_program(tmp_path):
     """wait_s makes perf_attach wait for a program that starts late, fails clearly when none appears, and refuses a value
     outside 0 to 120; a cancel ends the wait."""
     import threading
-    from metal_gpu_trace import paths, recording
+    from metal_gpu_trace import call_context, paths, recording
     token = f"late-{os.getpid()}-{time.monotonic_ns()}"
     for bad in (-1, 121, "5", True):
         try:
@@ -2307,20 +2307,20 @@ def test_attach_waits_for_the_program(tmp_path):
             p.wait()
     cancel = threading.Event()
     cancel.set()
-    recording.RUN.cancel = cancel
+    call_context.RUN.cancel = cancel
     try:
         recording.wait_for_process(token, 10)
         raise AssertionError("a cancelled wait must fail")
     except paths.ToolError as error:
         assert "cancelled" in str(error), error
     finally:
-        recording.RUN.cancel = None
+        call_context.RUN.cancel = None
 
 
 def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
     """Both engines end in finish(), which notes the run it wrote: worker.call turns that into the resource_link of
     perf_record's reply (a call that records nothing leaves none)."""
-    from metal_gpu_trace import config, recording, registry, worker
+    from metal_gpu_trace import call_context, config, recording, registry, worker
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     saved, config.OUT = config.OUT, tmp_path
     original = registry.BRANCHES["perf_record"]
@@ -2333,10 +2333,10 @@ def test_finish_remembers_the_run_for_the_resource_link(tmp_path):
         assert [c["type"] for c in reply["content"]] == ["text", "resource_link"], reply
         assert reply["content"][1]["uri"] == "metal-trace://runs/viaengine_20260101-000000", reply
         assert (tmp_path / "viaengine_20260101-000000.json").is_file()
-        assert recording.RUN.last_run == "viaengine_20260101-000000"
+        assert call_context.RUN.last_run == "viaengine_20260101-000000"
     finally:
         registry.BRANCHES["perf_record"] = original
-        recording.RUN.last_run = None
+        call_context.RUN.last_run = None
         config.OUT = saved
 
 

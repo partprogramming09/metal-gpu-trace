@@ -69,16 +69,15 @@ def wait_for(predicate, seconds):
 def test_cancel_with_reads_in_flight(tmp_path):
     """Cancelling one read leaves the others running, a queued read is answered at once, ids are forgotten when the
     replies are out, and stop_worker ends every thread."""
-    from metal_gpu_trace import config, metal_trace_mcp, registry, worker  # noqa: F401
+    from metal_gpu_trace import call_context, config, metal_trace_mcp, registry, worker  # noqa: F401
     gate, replies, started = threading.Event(), {}, []
     saved_log = os.environ.get("METAL_TRACE_LOG")
     os.environ["METAL_TRACE_LOG"] = "off"
 
     def slow_read(n=0):
-        from metal_gpu_trace import recording
         started.append(n)
         while not gate.wait(0.02):
-            if recording.cancelled():
+            if call_context.cancelled():
                 from metal_gpu_trace import paths
                 raise paths.ToolError("the call was cancelled")
         return {"n": n}

@@ -13,7 +13,7 @@ NOT_MODULES = {"__init__", "__main__"}  # __main__ starts the server when import
 
 # lower numbers are lower layers; a module imports modules of its own layer or below, never above
 LAYERS = {
-    "config": 0, "logs": 0, "tables": 0, "tabledb": 0, "metrics": 0, "app_metrics": 0, "app_events": 0, "disk_io": 0, "mac_probes": 0, "graphics_stack": 0, "sampler": 0, "quick_report": 0, "window_state": 0, "crash_reports": 0, "gputrace_read": 0, "perf_report": 0, "perf_report_frames": 0, "perf_report_host": 0, "perf_report_tables": 0, "perf_record_windows": 0,
+    "call_context": 0, "config": 0, "logs": 0, "tables": 0, "tabledb": 0, "metrics": 0, "app_metrics": 0, "app_events": 0, "disk_io": 0, "mac_probes": 0, "graphics_stack": 0, "sampler": 0, "quick_report": 0, "window_state": 0, "crash_reports": 0, "gputrace_read": 0, "perf_report": 0, "perf_report_frames": 0, "perf_report_host": 0, "perf_report_tables": 0, "perf_record_windows": 0,
     "perf_record_windows_processes": 0, "perf_record_windows_system": 0, "perf_record_windows_presentmon": 0,
     "paths": 0, "fingerprint": 0, "skills": 0, "project": 1, "retention": 1, "run_identity": 1,
     "recording": 2, "preflight": 2, "init": 2, "workloads": 2, "analysis": 2, "analysis_advice": 2, "analysis_compare": 2, "experiments": 2, "traces": 2, "screenshots": 2, "window_watch": 2, "capture_passes": 2, "frame_capture": 2, "winelog": 2, "budgets": 2, "bench_import": 2, "run_delete": 2, "background_load": 2, "tool_schemas": 2, "prompts": 2,
@@ -73,11 +73,12 @@ def test_layers():
     assert not bad, bad
 
 
-def test_analysis_reads_without_the_recorder():
-    """The modules that only read saved runs do not import the one that records them; what both need is in lower layers."""
+def test_only_recording_needs_the_recorder():
+    """The modules that only read saved runs, serve the calls or watch a window do not import the one that records; what
+    they share with it is in lower layers."""
     readers = [name for name in module_names() if name == "analysis" or name.startswith("analysis_")]
     assert len(readers) >= 3, readers
-    assert not [name for name in readers if "recording" in package_imports(name)]
+    assert not [name for name in [*readers, "worker", "window_watch", "capture_passes"] if "recording" in package_imports(name)]
 
 
 def patched_targets(tree):

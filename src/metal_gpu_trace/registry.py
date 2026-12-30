@@ -1,5 +1,5 @@
 """What clients call and read: the tool list, the names that route to each function, and the resources."""
-from metal_gpu_trace import analysis, capture_passes, config, experiments, frame_capture, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
+from metal_gpu_trace import analysis, call_context, capture_passes, config, experiments, frame_capture, paths, preflight, project, recording, run_delete, traces, window_watch, winelog, workloads
 from metal_gpu_trace import tool_schemas as ts
 
 
@@ -18,7 +18,7 @@ def run_link(run):
 
 def links_of_record(value):
     """Returns the links of what perf_record just saved: its run."""
-    run = getattr(recording.RUN, "last_run", None)
+    run = getattr(call_context.RUN, "last_run", None)
     return [run_link(run)] if run else []
 
 

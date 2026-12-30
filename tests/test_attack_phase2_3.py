@@ -8,7 +8,7 @@ import shutil
 import sys
 
 import support  # noqa: F401
-from metal_gpu_trace import analysis, config, paths, perf_record_windows, perf_report, preflight, recording, retention, tables
+from metal_gpu_trace import analysis, config, paths, perf_record_windows, perf_report_host, preflight, recording, retention, tables
 
 MIB = 2**20
 HEADER = ["frame", "start_ms", "gpu_ms_total"]
@@ -380,7 +380,7 @@ def test_noisy_environment_extreme_and_fuzzed_inputs_never_raise():
         ({"device_pct": {"mean": -1e308}}, {"idle_share": -1e306}),
     ]
     for activity, idle in cases:
-        got = perf_report.noisy_environment(activity, idle)
+        got = perf_report_host.noisy_environment(activity, idle)
         assert got is None or isinstance(got, dict), (activity, idle, got)
 
     rng = random.Random(42)
@@ -388,7 +388,7 @@ def test_noisy_environment_extreme_and_fuzzed_inputs_never_raise():
     for _ in range(100):
         act = rng.choice([None, [], "x", {"device_pct": rng.choice(pool)}, {"device_pct": {"mean": rng.choice(pool)}}])
         idl = rng.choice([None, [], "x", {"idle_share": rng.choice(pool)}])
-        got = perf_report.noisy_environment(act, idl)
+        got = perf_report_host.noisy_environment(act, idl)
         assert got is None or isinstance(got, dict), (act, idl, got)
 
 

@@ -7,7 +7,7 @@ import pathlib
 import re
 import subprocess
 
-from metal_gpu_trace import config, fingerprint, graphics_stack, metrics, perf_report
+from metal_gpu_trace import config, fingerprint, graphics_stack, metrics, perf_report_host
 
 
 # the Direct3D DLLs a translation layer replaces (Mullion's README lists the same five for its overrides)
@@ -126,7 +126,7 @@ def effective_dlls(layer):
     return {name: pick(copies) for name, copies in (layer.get("dlls") or {}).items()}
 
 
-def run_context(read=perf_report.read_command):
+def run_context(read=perf_report_host.read_command):
     """Returns where a run came from: `git` (the 12-character commit and whether any tracked file of the whole
     repository had changes; new untracked files do not count) of the repository that holds the project file, null when
     there is no project file or its folder is not a git repository, `instruments` (xctrace's version), null where

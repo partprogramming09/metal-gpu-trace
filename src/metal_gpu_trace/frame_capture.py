@@ -14,7 +14,7 @@ import tempfile
 import time
 import uuid
 
-from metal_gpu_trace import config, metrics, paths, perf_report, preflight, recording, retention, run_delete, run_identity, traces
+from metal_gpu_trace import call_context, config, metrics, paths, perf_report_host, preflight, recording, retention, run_delete, run_identity, traces
 
 ALLOW = "MTL_CAPTURE_ENABLED=1"
 MARK = "METAL_TRACE_CAPTURE_ID"  # in the environment of the launched program and what it starts, to tell them from others
@@ -108,7 +108,7 @@ def rest(seconds):
     """Sleeps `seconds`, or raises ToolError as soon as the call is cancelled."""
     end = time.monotonic() + seconds
     while True:
-        if recording.cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("the capture was cancelled; nothing was saved")
         if (left := end - time.monotonic()) <= 0:
             return
@@ -120,7 +120,7 @@ def drawing(proc, mark, seconds, wine, env):
     window that drew the most frames in the last second: a launcher's window that stays behind draws none."""
     end = time.monotonic() + START_S
     prefix = None if wine == "native" else env["WINEPREFIX"]
-    recording.progress(0, seconds + 2, "waiting for the program's first frame")
+    call_context.progress(0, seconds + 2, "waiting for the program's first frame")
     while not any(count for _, count in (surfaces(proc.pid, mark, prefix) or {}).values()):
         if ended(proc, mark, wine, env):
             raise paths.ToolError(f"the program ended (exit {proc.returncode}) before it drew a frame with Metal; check "
@@ -129,7 +129,7 @@ def drawing(proc, mark, seconds, wine, env):
             raise paths.ToolError(f"no Metal frame in {START_S} s: the program shows no window, draws with something "
                                   "else (OpenGL, the CPU), or is signed so that macOS lets nobody capture it")
         rest(STEP_S)
-    recording.progress(1, seconds + 2, f"drawing for {seconds} s before the capture")
+    call_context.progress(1, seconds + 2, f"drawing for {seconds} s before the capture")
     rest(seconds)
     before = surfaces(proc.pid, mark, prefix)
     for _ in range(SAMPLES):
@@ -260,7 +260,7 @@ def check_ready(wine, command, workdir):
         recording.check_env(os.environ.get("PERF_ENV", ""))
     except paths.ToolError as error:
         raise paths.ToolError(f"PERF_ENV, in the server's environment: {error}") from None
-    if os.environ.get("METAL_TRACE_ALLOW_LOCKED") != "1" and perf_report.screen_locked() is True:
+    if os.environ.get("METAL_TRACE_ALLOW_LOCKED") != "1" and perf_report_host.screen_locked() is True:
         raise paths.ToolError(preflight.SCREEN_LOCKED)
     given = (os.environ.get("PERF_MIN_FREE_GB") or "").strip()
     need = int(given) if given.isascii() and given.isdigit() else MIN_FREE_GB
@@ -313,7 +313,7 @@ def tool_perf_capture(label, program=None, seconds=5, wine=None, prefix=None, wo
         pid, boundary, surface = drawing(proc, mark, wait, wine, env)
         before = temporary(pid, env)  # of a process that had this number before
         out = config.OUT / f"{label}_{time.strftime('%Y%m%d-%H%M%S')}.gputrace"
-        recording.progress(wait + 1, wait + 2, "capturing two frames")
+        call_context.progress(wait + 1, wait + 2, "capturing two frames")
         capture(pid, boundary, out)
         read = traces.tool_capture_summary(out)
         saved = True
