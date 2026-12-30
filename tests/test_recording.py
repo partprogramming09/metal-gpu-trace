@@ -691,15 +691,15 @@ def test_kill_program_and_watchdog(tmp_path):
     that name, when the server named in PERF_PARENT_PID dies. The test's own cleanup leaves another recording alone: it
     used to end every perf_record.sh of the clone, such as one of a test group running beside it."""
     import time
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import program_group
     from support import pids_named, wait_until
     stubs, out, _ = hang_stubs(tmp_path)
     program, bystander = stubborn_pair(tmp_path)
     target = subprocess.Popen([str(program)], start_new_session=True)  # leads its own group, as xctrace's launch
     wait_until(lambda: len(pids_named(program.name)) == 2)
-    recording.kill_program(target.pid, program.name)
+    program_group.kill_program(target.pid, program.name)
     assert target.wait(timeout=15) is not None, "kill_program must escalate to SIGKILL"
-    recording.kill_program(target.pid, program.name)  # gone: a repeated stop raises nothing
+    program_group.kill_program(target.pid, program.name)  # gone: a repeated stop raises nothing
     assert bystander.poll() is None, "kill_program must stop its group only"
     # the recording's parent dies: the script must exit, free its lock and stop the program it launched
     parent = subprocess.Popen(["sleep", "60"])
@@ -761,13 +761,13 @@ def test_kill_program_checks_the_group_before_signalling(tmp_path):
     runs another program (its number was reused); a group whose leader is gone while its members live on is still
     the program's (a pid is not reused while a group holds its number) and is stopped."""
     import time
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import program_group
     from support import pids_named, wait_until
     sent, real = [], os.killpg
     os.killpg = lambda group, sig: sent.append((group, sig))
     try:
         for group in (0, 1, -5):
-            recording.kill_program(group, "anything")
+            program_group.kill_program(group, "anything")
     finally:
         os.killpg = real
     assert sent == [], sent
@@ -778,9 +778,9 @@ def test_kill_program_checks_the_group_before_signalling(tmp_path):
         orphaned.wait()
         wait_until(lambda: len(pids_named(program.name)) == 2)
         started = time.monotonic()
-        recording.kill_program(other.pid, program.name)
+        program_group.kill_program(other.pid, program.name)
         assert other.poll() is None and time.monotonic() - started < 2, "another program's group must not be signalled"
-        recording.kill_program(orphaned.pid, program.name)
+        program_group.kill_program(orphaned.pid, program.name)
         wait_until(lambda: pids_named(program.name) == [bystander.pid])
         assert bystander.poll() is None
     finally:
@@ -793,7 +793,7 @@ def test_kill_program_signals_nothing_when_ps_does_not_answer(tmp_path):
     """A ps that fails does not say whose the group is: another program that got the number was stopped. One failure is
     tried again, so the program is still stopped, also when only its children are left, with a leader that ended (gone, or
     <defunct> until its parent reaps it)."""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import program_group
     from support import pids_named, wait_until
     program, bystander = stubborn_pair(tmp_path)
     other = subprocess.Popen(["sleep", "30"], start_new_session=True)  # a group led by another program
@@ -806,21 +806,21 @@ def test_kill_program_signals_nothing_when_ps_does_not_answer(tmp_path):
         wait_until(lambda: len(pids_named(program.name)) == 4)
         for name, group, times in (("never", other.pid, 99), ("once", other.pid, 1), ("never-own", led.pid, 99)):
             os.environ["PATH"] = failing_ps(tmp_path / name, "*comm=*-p*", times)[0]["PATH"]
-            said = recording.kill_program(group, program.name)
+            said = program_group.kill_program(group, program.name)
             assert ("may still be running" in said) == (times == 99), (name, said)
             time.sleep(0.3)
             assert other.poll() is None, (name, "another program's group must not be signalled")
         assert led.poll() is None, "it cannot be told from another program's"
         for name, group in (("once-led", led.pid), ("once-orphaned", orphaned.pid), ("once-defunct", defunct.pid)):
             os.environ["PATH"] = failing_ps(tmp_path / name, "*comm=*-p*", 1)[0]["PATH"]
-            assert recording.kill_program(group, program.name) == "", name
+            assert program_group.kill_program(group, program.name) == "", name
             time.sleep(0.5)
             listed = subprocess.run(["ps", "-axo", "pid=,ppid=,pgid=,stat=,comm="], capture_output=True, text=True).stdout
             left = [line.split() for line in listed.splitlines() if line.split()[2] == str(group)]
             assert all(row[3].startswith("Z") for row in left), (name, left)
         led.wait(timeout=10)
         os.environ["PATH"] = failing_ps(tmp_path / "never-gone", "*comm=*-p*", 99)[0]["PATH"]
-        assert recording.kill_program(led.pid, program.name) == "", "a program that ended is not told as running"
+        assert program_group.kill_program(led.pid, program.name) == "", "a program that ended is not told as running"
         try:
             wait_until(lambda: pids_named(program.name) == [bystander.pid])
         except AssertionError as error:
@@ -828,6 +828,26 @@ def test_kill_program_signals_nothing_when_ps_does_not_answer(tmp_path):
     finally:
         os.environ["PATH"] = saved
         stop_all(program, bystander, other, led, defunct)
+
+
+@slow
+@macos_only
+def test_the_stop_ends_what_it_began(tmp_path):
+    """A SIGTERM or a Ctrl-C to the step that stops the program does not cut it short, which left a program that ignores
+    SIGTERM running; a group the script made itself is stopped whatever its leader's name, also when ps fails."""
+    from support import stubborn_program
+    program = stubborn_program(tmp_path / f"cu-{secrets.token_hex(4)}")
+    target = subprocess.Popen([str(program)], start_new_session=True)
+    try:
+        time.sleep(0.3)  # until it ignores SIGTERM
+        stop = subprocess.Popen([sys.executable, "-I", str(PKG / "program_group.py"), str(target.pid)],
+                                env=dict(os.environ, PATH=failing_ps(tmp_path / "ps", "*", 99)[0]["PATH"]))
+        for asked in (signal.SIGTERM, signal.SIGINT):
+            time.sleep(0.7)
+            stop.send_signal(asked)
+        assert stop.wait(timeout=15) == 0 and target.wait(timeout=5) == -signal.SIGKILL
+    finally:
+        stop_all(program, target)
 
 
 @slow
@@ -860,7 +880,8 @@ def test_a_program_that_may_still_run_is_told_to_the_client(tmp_path):
     config.PACKAGE_DIR.mkdir()
     os.environ["PATH"] = f"{stubs}:{saved[2]}"  # its xctrace: preflight looks for one
     try:
-        for label, said, expected in (("unsure", note, note), ("sure", "xctrace said something", None)):
+        failed = f"{program.name} may still be running: the step that stops it failed"
+        for label, said, expected in (("unsure", note, note), ("failed", failed, failed), ("sure", "xctrace said something", None)):
             (config.PACKAGE_DIR / "perf_record.sh").write_text(
                 f"echo '{said}' >&2\necho '{{\"gpu\": {{\"intervals\": 1}}}}' > $PERF_OUT/$1_20260101-000000.json\n")
             assert recording.tool_perf_record(label, str(program), seconds=1, wine="native").get(
@@ -971,6 +992,35 @@ def test_cancel_stops_only_the_launched_program(tmp_path):
         call_context.RUN.cancel = call_context.RUN.progress = None
         stop_all(program, bystander)
     assert not list(out.iterdir()), list(out.iterdir())
+
+
+@slow
+@macos_only
+def test_a_program_that_saves_as_it_ends_has_the_time_to(tmp_path):
+    """The script asks the program to end and gives it as long as a cancelled recording does, with Instruments and in a
+    quick recording: one that takes 2 s to save was killed after 1 s, its save lost."""
+    from metal_gpu_trace import quick_report
+    stubs, out, _ = hang_stubs(tmp_path)
+    xcrun = stubs / "xcrun"  # an xctrace that ends after 2 s, its program still running, with an empty trace
+    xcrun.write_text(xcrun.read_text().replace("sleep 60", "sleep 2"))
+    program, saved = tmp_path / f"sv-{secrets.token_hex(4)}", tmp_path / "saved"
+    source = tmp_path / "save.c"
+    source.write_text("#include <fcntl.h>\n#include <signal.h>\n#include <unistd.h>\nstatic volatile sig_atomic_t asked;\n"
+                      "static void ask(int s) { (void)s; asked = 1; }\nint main(int argc, char **argv) {\n  (void)argc;\n"
+                      "  signal(SIGTERM, ask);\n  for (int i = 0; i < 600 && !asked; i++) usleep(100000);\n"
+                      "  for (int i = 0; i < 20; i++) usleep(100000);\n  close(open(argv[1], O_CREAT | O_WRONLY, 0600));\n"
+                      "  return 0;\n}\n")
+    subprocess.run(["cc", "-o", str(program), str(source)], check=True)
+    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
+               PATH=f"{stubs}:{os.environ['PATH']}")
+    try:
+        for quick in ("0", "1") if pathlib.Path(quick_report.TOOL).exists() else ("0",):
+            saved.unlink(missing_ok=True)
+            subprocess.run(["zsh", str(PKG / "perf_record.sh"), "save", "1", "native", "-", str(tmp_path), str(program),
+                            str(saved)], env=dict(env, PERF_QUICK=quick), capture_output=True, text=True, timeout=60)
+            assert saved.exists(), f"the program was killed while it saved (PERF_QUICK={quick})"
+    finally:
+        stop_all(program)
 
 
 @slow

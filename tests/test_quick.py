@@ -203,6 +203,8 @@ def fake_wine(tmp_path, wine):
     for name, lines in (("wine", wine), ("wineserver", f'echo "$WINEPREFIX $*" >> {tmp_path}/server.log')):
         (folder / "bin" / name).write_text(f"#!/bin/sh\n{lines}\n")
         (folder / "bin" / name).chmod(0o755)
+    with (folder / "bin" / "wineserver").open("a") as server:
+        server.write(f'[ ! -e {tmp_path}/lock/program ] || echo "group kept" >> {tmp_path}/server.log\n')
     (tmp_path / "prefix").mkdir()
     return folder
 
@@ -263,6 +265,7 @@ def test_the_script_runs_a_quick_wine_program_and_stops_its_prefix(tmp_path):
     done, files = script(tmp_path, tmp_path / "game.exe", "20", (wine, tmp_path / "prefix"))
     assert (tmp_path / "ran").read_text().split() == [str(tmp_path / "prefix"), str(tmp_path / "game.exe")]
     assert (tmp_path / "server.log").read_text().split()[:2] == [str(tmp_path / "prefix"), "-k"]
+    assert "group kept" not in (tmp_path / "server.log").read_text(), "an empty group's number may be another program's by now"
     assert "exited (code 3)" in done.stderr.splitlines()[-1] and "OpenGL" in done.stderr and files == [], done
 
 

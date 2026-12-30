@@ -40,7 +40,7 @@ def test_a_child_that_detaches_is_out_of_reach_by_design(tmp_path):
     """Documented limit: a program that forks a child into its own session (setsid) gives it a new group, which the
     stop does not follow; the launched program itself still dies. (The attacker's test asked for the child too;
     reaching it needs tracking every descendant, which the stop does not do.)"""
-    from metal_gpu_trace import recording
+    from metal_gpu_trace import program_group
     name = f"dt-{secrets.token_hex(4)}"
     program = tmp_path / name
     source = tmp_path / "detach.c"
@@ -53,7 +53,7 @@ def test_a_child_that_detaches_is_out_of_reach_by_design(tmp_path):
     leader = subprocess.Popen([str(program)], start_new_session=True)
     try:
         wait_until(lambda: len(pids_named(name)) == 2, timeout=10)
-        recording.kill_program(leader.pid, name)
+        program_group.kill_program(leader.pid, name)
         assert leader.wait(timeout=10) == -signal.SIGKILL, "the launched program ignores SIGTERM and must be killed"
         time.sleep(0.5)
         assert len(pids_named(name)) == 1, f"the detached child is left running: {pids_named(name)}"

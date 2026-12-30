@@ -22,7 +22,7 @@ if [[ $wine == native ]]; then
     { echo "${1:t} is not a program the system can run (no Mach-O or #! header)" >&2; exit 2; }
 fi
 # disk_io.HELPERS, the recorder's own processes in a `ps` line that starts with a number
-helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report|quick_report)'
+helpers='^ *[0-9]+ +-?([^ ]*/bin/)?(xctrace|xcrun|awk|zsh|ps)( |$)|[ /](xctrace record|perf_record[.]sh) |[^A-Za-z0-9_/](tool_)?perf_(record|attach)([^A-Za-z0-9_/.]|$)|metal_gpu_trace[/.](sampler|perf_report|quick_report|program_group)'
 # ps can fail for a moment on a busy Mac: up to three tries, for the answers a recording cannot start without
 steady_ps() {
   local try
@@ -146,30 +146,12 @@ if [[ $wine == native && -z $quick ]]; then  # a quick run starts its program it
   ) &
   finder=$!
 fi
-# whether group $1 is still the program's: its leader runs the program, or the leader is gone while the group lives on
-# (a pid is not reused while a process group holds its number). ps is asked for launchd (pid 1) too, which
-# always runs: a ps that fails is not taken for a leader that is gone, and the group, which may be another program's by
-# now, is left alone. A leader in state Z ended and still holds its number. recording.py looks for the message
-holds_program() {
-  local listed pid state comm answered= leader=
-  listed=$(steady_ps -o pid=,stat=,comm= -p 1,$1) || true
-  while read -r pid state comm; do
-    if [[ $pid == 1 ]]; then answered=1; elif [[ $pid == $1 && $state != Z* ]]; then leader=$comm; fi
-  done <<< "$listed"
-  [[ -n $answered ]] || { echo "ps failed three times, so $exe may still be running" >&2; return 1; }
-  [[ -z $leader || ${leader:t} == $exe ]]
-}
-# stops the program's process group: SIGTERM, then SIGKILL for one that ignores it; never the script's or the server's
-# group, nor one whose number was reused by another program. shortcut: a child that leaves the group (setsid or
-# setpgid) is out of reach; following it means tracking every descendant, worth it only if a program does that
+# stops the program's process group by program_group.py's rule, the server's too; never the script's or the server's group
 stop_program() {
-  local group=$(cat $lock/program 2>/dev/null)
-  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) && kill -0 -$group 2>/dev/null || return 0
-  # a quick run's group is the one this script made: its leader may bear another name (a #! script is its shell)
-  [[ -n $quick ]] || holds_program $group || return 0
-  kill -TERM -$group 2>/dev/null &&
-    { sleep 1; kill -0 -$group 2>/dev/null && { [[ -n $quick ]] || holds_program $group; } && kill -KILL -$group 2>/dev/null; }
-  return 0
+  local group=$(cat $lock/program 2>/dev/null) name=($exe)
+  [[ $group == <2-> ]] && (( ! ${mine[(Ie)$group]} )) || return 0
+  [[ -z $quick ]] || name=()  # the group is the one this script made: its leader may bear another name (a #! script is its shell)
+  "$py" -I $here/program_group.py $group $name || echo "$exe may still be running: the step that stops it failed" >&2
 }
 # PERF_PARENT_PID is the server that started this recording: when it dies the recording and its program are stopped
 if [[ -n ${PERF_PARENT_PID:-} ]]; then
@@ -314,6 +296,8 @@ record_quick() {
     (( left > 0 )) || break
     sleep $(( left < 1 ? left : 1 ))
     members+=($(pgrep -g $leader)) || true  # a child may be the one that draws, and end before the program
+    # the group is empty while a game it started goes on: its number may be another program's by the time of the stop
+    kill -0 $leader 2>/dev/null || kill -0 -- -$leader 2>/dev/null || rm -f $lock/program
   done
   took=$(( EPOCHREALTIME - start ))
   if quick_runs; then
