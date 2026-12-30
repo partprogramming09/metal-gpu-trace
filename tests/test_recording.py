@@ -15,7 +15,7 @@ from support import ROOT, PKG, HANG, darwin_only, macos_only, posix_only, hang_s
 
 def test_memory_param(tmp_path):
     """perf_record passes memory=false on to the recording, which sets PERF_MEMORY=0, and offers it in its schema."""
-    from metal_gpu_trace import recording, registry
+    from metal_gpu_trace import recording, tool_schemas
     seen = []
     saved = recording.record
     recording.record = lambda *args, **kw: seen.append(args[-1]) or {}
@@ -27,7 +27,7 @@ def test_memory_param(tmp_path):
     finally:
         recording.record = saved
     assert seen == [True, False], seen
-    assert registry.RECORD_PROPS["memory"]["type"] == "boolean"
+    assert tool_schemas.RECORD_PROPS["memory"]["type"] == "boolean"
 
 @macos_only
 def test_disk_guard(tmp_path):
@@ -81,7 +81,7 @@ def test_attach_by_name_never_picks_the_process_that_called_it(tmp_path):
 def test_levers(tmp_path):
     """memory_free_pct holds memory_pressure around a recording and stops it even when the recording fails;
     background sets PERF_PREFIX for perf_record.sh; out-of-range or Windows use is refused before anything starts."""
-    from metal_gpu_trace import config, paths, preflight, recording, registry
+    from metal_gpu_trace import config, paths, preflight, recording, tool_schemas
     stable = tmp_path / "stable.sh"
     stable.write_text("#!/bin/sh\necho 'Stable at percent free: 40.'\nexec sleep 300\n")
     never = tmp_path / "never.sh"
@@ -139,7 +139,7 @@ def test_levers(tmp_path):
         config.MEMORY_PRESSURE, recording.record_run = saved
         recording.hold_memory_pressure = original
         preflight.check = real_check
-    assert registry.RECORD_PROPS["memory_free_pct"]["type"] == "integer" and registry.RECORD_PROPS["background"]["type"] == "boolean"
+    assert tool_schemas.RECORD_PROPS["memory_free_pct"]["type"] == "integer" and tool_schemas.RECORD_PROPS["background"]["type"] == "boolean"
 
 def test_rosetta_layer(tmp_path):
     """An api marked rosetta in data/workloads.json is named as such in the run's layer, so perf_compare against native
@@ -196,7 +196,7 @@ def test_workloads_workflow():
 def test_size(tmp_path):
     """size ("WxH") becomes the workload's two size variables, is refused for a workload without them or when badly
     written, and perf_sweep can sweep it."""
-    from metal_gpu_trace import config, experiments, paths, recording, registry, workloads
+    from metal_gpu_trace import config, experiments, paths, recording, tool_schemas, workloads
     entry = {"title": "t", "about": "a", "license": "l", "url": "https://example.invalid/x.tar.gz", "bytes": 1,
              "sha256": "0" * 64, "dir": "demo", "dim_variable": "DIM", "size_variables": ["DEMO_W", "DEMO_H"],
              "apis": {"mtl": {"program": "demo", "args": "--mtl", "wine": False}}}
@@ -238,7 +238,7 @@ def test_size(tmp_path):
             recording.tool_perf_record, config.OUT = saved_record, saved_out
     finally:
         config.WORKLOADS, config.CACHE = saved, cache
-    assert registry.RECORD_PROPS["size"]["type"] == "string"
+    assert tool_schemas.RECORD_PROPS["size"]["type"] == "string"
 
 @macos_only
 def test_layer(tmp_path):
@@ -1143,7 +1143,7 @@ def test_pack_examples(tmp_path):
 
 def test_workload_example(tmp_path):
     """A workload with `examples` needs one named, and its argument follows the api's arguments."""
-    from metal_gpu_trace import config, paths, registry, workloads
+    from metal_gpu_trace import config, paths, tool_schemas, workloads
     entry = {"title": "t", "about": "a", "license": "l", "url": "https://example.invalid/x.tar.gz", "bytes": 1,
              "sha256": "0" * 64, "dir": "demo", "dim_variable": "DIM",
              "examples": {"21-deferred": "21-", "01-cubes": "01-"},
@@ -1177,7 +1177,7 @@ def test_workload_example(tmp_path):
         assert workloads.tool_workload_list()["workloads"][0]["examples"] == ["21-deferred", "01-cubes"]
     finally:
         config.WORKLOADS, config.CACHE = saved
-    assert registry.RECORD_PROPS["example"]["type"] == "string"
+    assert tool_schemas.RECORD_PROPS["example"]["type"] == "string"
 
 
 def test_daemon_candidates():
@@ -1881,8 +1881,8 @@ def test_deep_refused_on_windows(tmp_path):
 
 
 def test_tier_is_in_the_record_schemas():
-    from metal_gpu_trace import registry
-    assert registry.RECORD_PROPS["tier"]["enum"] == ["quick", "light", "standard", "deep"]
+    from metal_gpu_trace import registry, tool_schemas
+    assert tool_schemas.RECORD_PROPS["tier"]["enum"] == ["quick", "light", "standard", "deep"]
     for tool in ("perf_record", "perf_baseline", "perf_experiment"):
         assert "tier" in registry.TOOLS[tool][1]["properties"], tool
     for tool in ("perf_compare", "perf_check", "perf_diagnose"):

@@ -8,7 +8,7 @@
 
 ## How a `trace` argument is understood
 
-The argument is described as "a run name from perf_runs whose trace_kept or tables_kept is true, or the path of a .trace" (`registry.py::TRACE`).
+The argument is described as "a run name from perf_runs whose trace_kept or tables_kept is true, or the path of a .trace" (`tool_schemas.py::TRACE`).
 `paths.trace_path` (`paths.py::trace_path`) decides which:
 
 | The text is... | It becomes | If it fails |

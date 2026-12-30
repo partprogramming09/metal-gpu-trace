@@ -24,7 +24,7 @@
 ## Paging
 
 `paths.page(items, offset, limit)` (`paths.py::page`) clamps `offset` to 0 or more and `limit` to 1..500 (`config.MAX_LIMIT`,
-`config.py::MAX_LIMIT`; schema "default 50, at most 500", `registry.py::PAGE`) and returns:
+`config.py::MAX_LIMIT`; schema "default 50, at most 500", `tool_schemas.py::PAGE`) and returns:
 
 ```text
 {"total": <all rows>, "offset": <n>, "rows": [...], "next_offset": <n + len(rows), or null at the end>}

@@ -642,7 +642,7 @@ def test_gpu_counters(tmp_path):
     """counter_stats reads the line-per-row GPU counter table whose cells are refs to earlier ids (the first row shares a
     line with the schema, and a counter id may be a ref to an id first written as a sample index), summarizes each counter
     and names the top limiter; summarize asks for the counter tables only when told; perf_record passes counters on."""
-    from metal_gpu_trace import recording, registry
+    from metal_gpu_trace import recording, tool_schemas
 
     info = tmp_path / "info.xml"
     info.write_text("<trace-query-result><node xpath='x'><schema name=\"gpu-counter-info\"><col><mnemonic>counter-id</mnemonic></col>"
@@ -701,7 +701,7 @@ def test_gpu_counters(tmp_path):
         recording.tool_perf_record("m", str(program), wine="native", counters=True)
     finally:
         recording.record = saved_record
-    assert seen == [False, True] and registry.RECORD_PROPS["counters"]["type"] == "boolean", seen
+    assert seen == [False, True] and tool_schemas.RECORD_PROPS["counters"]["type"] == "boolean", seen
     assert recording.deadline(10, True) > recording.deadline(10) and recording.deadline(10) == 330
 
 def test_power_state_reads_low_power_mode_and_thermal_warning():

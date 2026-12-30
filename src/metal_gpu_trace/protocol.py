@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 
-from metal_gpu_trace import analysis, logs, paths, project, registry, skills, worker
+from metal_gpu_trace import analysis, logs, paths, project, prompts, registry, skills, tool_schemas, worker
 
 
 _instructions = None  # set by configure(): the text clients read about how to use the server
@@ -161,25 +161,25 @@ def handle(message):
             result["skill"] = found
     elif method == "tools/list":
         result = {"tools": [{"name": n, "title": hints["title"], "description": inspect.cleandoc(f.__doc__),
-                             "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": registry.FIELDS}}
+                             "inputSchema": {**s, "properties": {**s.get("properties", {}), "fields": tool_schemas.FIELDS}}
                                         | ({} if s.get("properties") else {"additionalProperties": False}),
                              "outputSchema": registry.output_schema(n),
                              "annotations": hints}
                             | ({"_meta": registry.META[n]} if n in registry.META else {}) for n, (f, s, hints) in registry.TOOLS.items()]}
     elif method == "prompts/list":
         result = {"prompts": [{"name": name, **{k: v for k, v in p.items() if k != "render"}}
-                               for name, p in registry.PROMPTS.items()]}
+                               for name, p in prompts.PROMPTS.items()]}
     elif method == "prompts/get":
-        if not isinstance(params.get("name"), str) or params["name"] not in registry.PROMPTS:
+        if not isinstance(params.get("name"), str) or params["name"] not in prompts.PROMPTS:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown prompt"}}
         if not isinstance(params.get("arguments") or {}, dict):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "arguments must be an object"}}
         arguments = {k: v for k, v in (params.get("arguments") or {}).items() if v and paths.name_ok(str(v))}
         try:
-            text = registry.PROMPTS[params["name"]]["render"](**arguments)
+            text = prompts.PROMPTS[params["name"]]["render"](**arguments)
         except TypeError:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown prompt argument"}}
-        result = {"description": registry.PROMPTS[params["name"]]["description"],
+        result = {"description": prompts.PROMPTS[params["name"]]["description"],
                   "messages": [{"role": "user", "content": {"type": "text", "text": text}}]}
     elif method == "tools/call":
         name = params.get("name")

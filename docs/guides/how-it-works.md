@@ -29,7 +29,9 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 6 | `cli` | The commands of a shell (`doctor`, `runs`, `compare`, `gate`, `watch-window`), through the same functions as the tools |
 | 5 | `protocol` | One JSON-RPC request in, one reply out; picks the era, checks `_meta`, decorates results |
 | 4 | `worker` | One tool call at a time, cancel, progress |
-| 3 | `registry` | Tool list and schemas, resources, prompts (`compare-layer`, `diagnose-stutter`, `bisect-regression`: text for the agent; the server runs no command) |
+| 3 | `registry` | Tool list, the names that route to each function, resources |
+| 2 | `tool_schemas` | The words and shapes of the tools' arguments and answers |
+| 2 | `prompts` | `compare-layer`, `diagnose-stutter`, `bisect-regression` and others: text for the agent; the server runs no command |
 | 2 | `recording` | Records a run (`perf_record`, `perf_attach`) and writes its `context` |
 | 2 | `frame_capture` | Launches a program, captures two of its frames into a `.gputrace` with Apple's `gpucapture` and stops it (`perf_record action=capture`, macOS 27) |
 | 2 | `bench_import` | `metal-gpu-trace import-bench`: turns a `bench.ps1` result into a summary the readers list and compare (only the jitter is shared; the other numbers keep their own names) |

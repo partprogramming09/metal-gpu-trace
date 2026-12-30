@@ -61,13 +61,13 @@ def test_readme_agent_example_uses_real_keys():
     """The folded agent example in the README quotes perf_compare and perf_diagnose with keys those tools return, and
     keeps the blank lines GitHub needs to render Markdown inside <details>."""
     import re
-    from metal_gpu_trace import registry
+    from metal_gpu_trace import tool_schemas
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     block = text[text.index("<details>"):text.index("</details>") + len("</details>")]
     assert re.search(r"</summary>\n\n", block) and block.endswith("\n\n</details>"), "blank lines inside <details>"
     compare, diagnose = (json.loads(b) for b in re.findall(r"```json\n(.*?)```", block, re.S))
     for tool, quoted in (("perf_compare", compare), ("perf_diagnose", diagnose)):
-        unknown = set(quoted) - set(registry.OUTPUTS[tool]["properties"])
+        unknown = set(quoted) - set(tool_schemas.OUTPUTS[tool]["properties"])
         assert not unknown, f"{tool} returns no {unknown}"
     source = (PKG / "analysis_compare.py").read_text(encoding="utf-8")
     nested = [*compare["metrics"], *compare["encoders"]]
@@ -1196,9 +1196,9 @@ def test_http_unreadable_body_is_a_parse_error(tmp_path):
 def test_prompt_dispatch():
     """prompts/get renders the prompt it is asked for, not always compare-layer, and prompts/list does not show the
     render function."""
-    from metal_gpu_trace import protocol, registry
+    from metal_gpu_trace import prompts, protocol
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
-    registry.PROMPTS["t"] = {"description": "t", "arguments": [], "render": lambda: "T"}
+    prompts.PROMPTS["t"] = {"description": "t", "arguments": [], "render": lambda: "T"}
     try:
         got = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {"name": "t"}})["result"]
         assert got["description"] == "t" and got["messages"][0]["content"]["text"] == "T", got
@@ -1209,7 +1209,7 @@ def test_prompt_dispatch():
             {"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "compare-layer"}}
         )["result"]["messages"][0]["content"]["text"]
     finally:
-        del registry.PROMPTS["t"]
+        del prompts.PROMPTS["t"]
 
 
 def test_http_reply_broken_pipe():
@@ -1461,7 +1461,7 @@ def test_fields_is_checked_before_the_tool(tmp_path):
 def test_fields_in_tools_list_and_output_schema(tmp_path):
     """Every tool declares `fields` in tools/list (none closes its schema without it), and the outputSchema holds
     with and without `fields`."""
-    from metal_gpu_trace import metal_trace_mcp, protocol, registry  # noqa: F401
+    from metal_gpu_trace import metal_trace_mcp, protocol, registry, tool_schemas  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert len(tools) == len(registry.TOOLS)
     for tool in tools:
@@ -1471,7 +1471,7 @@ def test_fields_in_tools_list_and_output_schema(tmp_path):
     (tmp_path / "run0_x.json").write_text(json.dumps({"gpu": {"frames": 1}}))
     for arguments in ({}, {"fields": ["run"]}, {"fields": ["nope"]}):
         page = _call_fields(tmp_path, "perf_runs", arguments)["structuredContent"]
-        assert set(registry.PAGED["required"]) <= set(page), page
+        assert set(tool_schemas.PAGED["required"]) <= set(page), page
 
 
 def test_tools_list_stays_short():

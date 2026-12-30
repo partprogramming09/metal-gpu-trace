@@ -1662,7 +1662,7 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
     """perf_compare, perf_diagnose, perf_check and perf_gate return only keys their outputSchema lists, with the declared
     types, in the plain case and with the optional keys present (unpresented run, markdown, skip_s); none is required,
     since `fields` can cut any key away."""
-    from metal_gpu_trace import analysis, protocol, registry
+    from metal_gpu_trace import analysis, protocol, registry, tool_schemas
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     advertised = {t["name"]: t["outputSchema"] for t in protocol.handle(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
@@ -1680,16 +1680,16 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
         config.OUT, config.BASELINES = saved
     for name, results in answers.items():
         pub = registry.DEPRECATED[name][0] if name in registry.DEPRECATED else name
-        schema = registry.OUTPUTS[name]
+        schema = tool_schemas.OUTPUTS[name]
         assert schema in advertised[pub].get("anyOf", [advertised[pub]]), (name, pub)
-        assert schema != registry.OBJECT and "required" not in schema and schema["properties"], name
+        assert schema != tool_schemas.OBJECT and "required" not in schema and schema["properties"], name
         for result in results:
             assert set(result) <= set(schema["properties"]), (name, set(result) - set(schema["properties"]))
             assert conforms(result, schema) is None, (name, conforms(result, schema))
     assert any("unpresented" in r for r in answers["perf_gate"] + answers["perf_diagnose"]), "an optional key was exercised"
     assert any("markdown" in r for r in answers["perf_compare"])
-    assert conforms({"pass": "yes"}, registry.OUTPUTS["perf_gate"]) is not None, "the checker does fail on a wrong type"
-    assert conforms({"verdict": "meh"}, registry.OUTPUTS["perf_check"]) is not None
+    assert conforms({"pass": "yes"}, tool_schemas.OUTPUTS["perf_gate"]) is not None, "the checker does fail on a wrong type"
+    assert conforms({"verdict": "meh"}, tool_schemas.OUTPUTS["perf_check"]) is not None
 
 
 def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):
