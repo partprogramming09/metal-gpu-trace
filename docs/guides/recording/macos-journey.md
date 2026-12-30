@@ -69,7 +69,7 @@ and `test_preflight_failure_starts_no_process` (`tests/test_preflight.py::test_p
 | `PERF_FOLLOW` | a 32-bit program under a Wine built for arm64 | record every process, and summarize the program's ([below](#a-32-bit-program-under-an-arm64-wine)) |
 
 `KEEP_RUNS` and `PERF_MIN_FREE_GB` are read by the script from the environment the server passed on (`dict(os.environ, ...)`, `recording.py::run_recording`).
-Then `layer_of` runs (`recording.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `recording.py::layer_of`) and
+Then `layer_of` runs (`run_identity.py::layer_of`): it asks Wine for its version (`wine --version`, timeout 30 s, `run_identity.py::layer_of`) and
 fingerprints the layer ([What identifies a run](#what-identifies-a-run)).
 
 ## Which layers a program draws through
@@ -112,7 +112,7 @@ A real game (Direct3D 11) gave `d3d11 > dxmt > metal` and `d3d11 > mullion > met
 
 An arm64 process cannot become a 32-bit x86 program, so a Wine built for Apple silicon opens it through `start.exe` as
 another process. Instruments gives the memory, encoder and CPU tables of a launched program for the launched process only,
-which here just waits. For that pair (`recording.py::is_32bit` and `recording.py::runs_on_arm64`) `perf_record.sh`:
+which here just waits. For that pair (`run_identity.py::is_32bit` and `run_identity.py::runs_on_arm64`) `perf_record.sh`:
 
 1. records every process, and starts the program once Instruments says the recording has begun, so its first frames are in it;
 2. keeps the pids of the program's process group, and ends the recording when the launched process ends;
@@ -217,15 +217,15 @@ The block:
 
 Computed in the server, not the script, because it must read the machine and the repository. Example: two runs of the
 same game, one on CrossOver and one on a newer Wine, get different fingerprints, so `perf_compare` says "different
-layers" before it says one is faster (`recording.py::layer_change`).
+layers" before it says one is faster (`run_identity.py::layer_change`).
 
 | Piece | What it records | Line |
 |---|---|---|
-| **`layer_of`** | The translation layer the recording ran on. `native` gives `{"none": "native Metal, no translation layer"}`, `attach` gives `{"unknown": ...}` | `recording.py::layer_of` |
-| (with Wine) version | `wine_version`, which joins CrossOver's "Product Name" and "Public Version" lines | `recording.py::wine_version` |
-| (with Wine) overrides | The `WINEDLLOVERRIDES` the script will pass, and the prefix's DLL overrides read from `user.reg` (`registry_overrides`) | `recording.py::registry_overrides` |
-| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`; and `d3d8` and `d3d9` when `WINEDLLPATH` brings them) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `recording.py::LAYER_DLLS` |
-| **`run_context`** | The short commit and whether tracked files changed, of the repository holding the project file, and `xctrace`'s version. It drops every `GIT_*` variable so none can point git elsewhere, and leaves out branch, path and user name: summaries are shared | `recording.py::run_context` |
+| **`layer_of`** | The translation layer the recording ran on. `native` gives `{"none": "native Metal, no translation layer"}`, `attach` gives `{"unknown": ...}` | `run_identity.py::layer_of` |
+| (with Wine) version | `wine_version`, which joins CrossOver's "Product Name" and "Public Version" lines | `run_identity.py::wine_version` |
+| (with Wine) overrides | The `WINEDLLOVERRIDES` the script will pass, and the prefix's DLL overrides read from `user.reg` (`registry_overrides`) | `run_identity.py::registry_overrides` |
+| (with Wine) DLLs | Size and SHA-256 of five DLLs (`d3d12`, `d3d12core`, `d3d11`, `d3d10core`, `dxgi`, `LAYER_DLLS`; and `d3d8` and `d3d9` when `WINEDLLPATH` brings them) in Wine and in the prefix, plus a 12-character fingerprint of all of it. For a 32-bit program they are the 32-bit files (`i386-windows`, `syswow64`) and `bits` is 32; a .NET program counts as 64-bit | `run_identity.py::LAYER_DLLS` |
+| **`run_context`** | The short commit and whether tracked files changed, of the repository holding the project file, and `xctrace`'s version. It drops every `GIT_*` variable so none can point git elsewhere, and leaves out branch, path and user name: summaries are shared | `run_identity.py::run_context` |
 
-- The fingerprint is read before the program runs, so it is where Wine is **expected** to look: the prefix's copy when it exists and is not a stand-in for Wine's own (`prefix_is_builtin`), else that of `WINEDLLPATH` (`dll_path`, in each DLL and with the folders' names), else Wine's (`builtin`) (`recording.py::effective_dlls`). What was loaded is in [`graphics_api.files`](#which-layers-a-program-draws-through).
+- The fingerprint is read before the program runs, so it is where Wine is **expected** to look: the prefix's copy when it exists and is not a stand-in for Wine's own (`prefix_is_builtin`), else that of `WINEDLLPATH` (`dll_path`, in each DLL and with the folders' names), else Wine's (`builtin`) (`run_identity.py::effective_dlls`). What was loaded is in [`graphics_api.files`](#which-layers-a-program-draws-through).
 - A workload through MoltenVK or Rosetta passes its own `layer` (`workloads.workload_layer`, `workloads.py::workload_layer`), so a comparison against native says "different layers".

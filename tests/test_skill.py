@@ -6,7 +6,7 @@ from unittest import mock
 from support import ROOT
 
 from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
-from metal_gpu_trace import protocol, registry, skills
+from metal_gpu_trace import prompts, protocol, registry, skills
 
 SKILL = ROOT / "skills" / "metal-gpu-trace" / "SKILL.md"
 TOOL_PREFIXES = ("perf_", "trace_", "capture_", "screenshots_", "wine_")
@@ -60,9 +60,9 @@ def test_every_public_tool_and_prompt_is_covered():
     named = {tool for tool, _ in calls(text)}
     assert set(registry.PUBLIC_ORDER) <= named, f"missing tools: {set(registry.PUBLIC_ORDER) - named}"
     section = text.split("## Prompts for longer jobs", 1)[1].split("\n## ", 1)[0]
-    prompts = set(re.findall(r"`([a-z]+(?:-[a-z]+)+)`", section))
-    assert set(registry.PROMPTS) <= prompts, f"missing prompts: {set(registry.PROMPTS) - prompts}"
-    assert prompts <= set(registry.PROMPTS), f"unknown prompts: {prompts - set(registry.PROMPTS)}"
+    named = set(re.findall(r"`([a-z]+(?:-[a-z]+)+)`", section))
+    assert set(prompts.PROMPTS) <= named, f"missing prompts: {set(prompts.PROMPTS) - named}"
+    assert named <= set(prompts.PROMPTS), f"unknown prompts: {named - set(prompts.PROMPTS)}"
 
 
 def ask(method, meta=None, **params):

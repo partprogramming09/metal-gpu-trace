@@ -8,7 +8,7 @@ import shutil
 import types
 
 import support
-from metal_gpu_trace import cli, config, paths, perf_report_host, screenshots, window_watch
+from metal_gpu_trace import call_context, cli, config, paths, perf_report_host, screenshots, window_watch
 from test_screenshots import png
 
 SIDE = 96
@@ -299,7 +299,7 @@ def test_watch_ends_with_the_window_or_the_call(monkeypatch, tmp_path):
     Screen(monkeypatch, tmp_path, [STILL, None, None, STILL, scene(2)])
     assert window_watch.watch("game", 2.5)["ended"] == "time", "a picture lost now and then does not end it"
     Screen(monkeypatch, tmp_path, [STILL] * 9)
-    monkeypatch.setattr(window_watch.recording, "cancelled", lambda: True)
+    monkeypatch.setattr(call_context, "cancelled", lambda: True)
     assert window_watch.watch("game", 3)["ended"] == "cancelled"
 
 

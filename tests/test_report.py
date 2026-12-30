@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 from unittest import mock
 
 from support import PKG, golden, unique_program, slow  # also puts src/ on sys.path
-from metal_gpu_trace import config, metrics, perf_report, traces  # noqa: E402
+from metal_gpu_trace import config, metrics, perf_report, perf_report_frames, perf_report_host, perf_report_tables, traces  # noqa: E402
 from test_tabledb import use, xml_table  # noqa: E402
 
 
@@ -162,12 +162,12 @@ def test_report(tmp_path):
                        '<row><process ref="1"/><duration>7</duration></row></node></trace-query-result>')
         got = perf_report.rows(str(xml))
         first = next(got)
-        assert perf_report.pid_of(first["process"]) == 42
+        assert perf_report_tables.pid_of(first["process"]) == 42
         rest = [] if early else list(got)
         got.close()
-        assert early or perf_report.pid_of(rest[0]["process"]) == 42, rest
+        assert early or perf_report_tables.pid_of(rest[0]["process"]) == 42, rest
         assert not xml.exists(), "the exported XML must be deleted once read"
-    assert perf_report.public_arguments("/opt/games/x/game.exe -w 1") == "game.exe -w 1"
+    assert metrics.public_arguments("/opt/games/x/game.exe -w 1") == "game.exe -w 1"
     try:
         perf_report.export(tmp_path / "gone.trace", toc=True)
         raise AssertionError("a missing .trace must fail before xctrace runs")
@@ -251,29 +251,29 @@ def test_encoders(tmp_path):
              (2, 2_000_000, 5000, "d", "y"), (2, 2_005_000, 1_000_000, "e", "z")]
     labels = {"a": "[0] Blit Command 0", "b": "[1] Blit Command 1", "c": "[2] Render Command 2",
               "d": "[0] Blit Command 0", "e": "[1] Render Command 1"}
-    got = perf_report.encoder_stats(spans, labels)
+    got = metrics.encoder_stats(spans, labels)
     assert got["per_frame"]["p50"] == 3 and got["command_buffers_per_frame"]["p50"] == 2, got
     assert got["short_share"] == {"10": 0.6, "25": 0.6, "50": 0.6, "100": 0.6, "250": 0.8, "500": 0.8, "1000": 0.8}
     assert [(g["label"], g["per_frame"], g["total_ms"]) for g in got["by_label"]] == [
         ("Render Command", 1.0, 1.1), ("Blit Command", 1.5, 0.015)], got["by_label"]
-    idle = perf_report.idle_gaps(spans)
+    idle = metrics.idle_gaps(spans)
     assert idle["idle_ms_per_frame"]["max"] == 1.88 and idle["gaps_over_1ms"] == 1, idle
     assert idle["idle_share"] == round(1.89 / 3.005, 3), idle
 
 def test_pacing_and_hitches():
     """Pacing numbers come out exact for hand-made frames, and each slow frame gets the cause the trace shows."""
     gaps = [10.0] * 98 + [30.0, 10.0]
-    got = perf_report.frame_pacing(gaps, [5.0] * 100)
+    got = perf_report_frames.frame_pacing(gaps, [5.0] * 100)
     assert got["fps_1pct_low"] == 33.3 and got["fps_01pct_low"] is None, got
     # jitter is the population standard deviation of the intervals (statistics.pstdev), not the sample one (2.0)
     assert got["stutter_rate_pct"] == 1.0 and got["frame_jitter_ms"] == 1.99, got
     assert got["throttling_analysis"]["thermal_throttling_detected"] is False, got
-    assert perf_report.frame_pacing([], []) == {}
+    assert perf_report_frames.frame_pacing([], []) == {}
     uncapped = [1.8] * 90 + [3.0] * 9 + [24.0]
-    quiet = perf_report.frame_pacing(uncapped, [1.0] * 100)
+    quiet = perf_report_frames.frame_pacing(uncapped, [1.0] * 100)
     assert quiet["stutter_rate_pct"] == 1.0, quiet
     starts = [sum(uncapped[:i]) for i in range(101)]
-    noise = perf_report.attribute_hitches(list(range(101)), starts, [1.0] * 101, [], [], [])
+    noise = perf_report_frames.attribute_hitches(list(range(101)), starts, [1.0] * 101, [], [], [])
     assert noise["count"] == 1 and noise["threshold_ms"] == 8.0 and noise["worst"][0]["interval_ms"] == 24.0, noise
     # five long intervals, one cause each: 20-50 compiler, 60-100 thermal, 110-150 nothing (cpu_or_wait),
     # 160-200 GPU busy for 39 of 40 ms (gpu_heavy), 200-250 Metal memory +20 MiB (memory_growth)
@@ -282,18 +282,18 @@ def test_pacing_and_hitches():
     totals = [5] * len(starts)
     totals[8] = 39
     memory = [(0, 0), (200, 0), (250, 20 * 2**20)]
-    got = perf_report.attribute_hitches(frames, starts, totals, [(25, 30)], [(70, 80)], memory)
+    got = perf_report_frames.attribute_hitches(frames, starts, totals, [(25, 30)], [(70, 80)], memory)
     assert got["count"] == 5 and got["threshold_ms"] == 15.0, got
     assert [h["cause"] for h in sorted(got["worst"], key=lambda h: h["frame"])] == [
         "shader_compile", "thermal", "cpu_or_wait", "gpu_heavy", "memory_growth"], got
-    assert perf_report.attribute_hitches([1], [0], [1], [], [], []) == {"count": 0, "per_minute": None, "causes": {},
+    assert perf_report_frames.attribute_hitches([1], [0], [1], [], [], []) == {"count": 0, "per_minute": None, "causes": {},
                                                                         "worst": []}
     assert "cpu_pct" not in got["worst"][0], "no CPU samples, no cpu_pct"
     cpu = [(t, 300.0) for t in range(0, 160, 10)] + [(t, 100.0) for t in range(160, 211, 10)]
-    busy = perf_report.attribute_hitches(frames, starts, totals, [(25, 30)], [(70, 80)], memory, cpu=cpu)
+    busy = perf_report_frames.attribute_hitches(frames, starts, totals, [(25, 30)], [(70, 80)], memory, cpu=cpu)
     by_frame = {h["frame"]: h["cpu_pct"] for h in busy["worst"]}
     assert by_frame[3] == 300.0 and by_frame[10] == 100.0, by_frame  # the interval before a hitch is where the mean is taken
-    assert perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(500, 1.0)])["worst"][0]["cpu_pct"] is None
+    assert perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(500, 1.0)])["worst"][0]["cpu_pct"] is None
 
 def test_trace_count(tmp_path):
     """trace_count counts a table's rows in all and per process, names tables the trace lacks, and refuses odd names."""
@@ -345,17 +345,17 @@ def test_counter_windows(tmp_path):
     got = perf_report.counter_stats(info, values)
     series = got.pop("_series")
     assert series["bins"][10]["ALU Limiter"] == [10.0, 1] and "GPU Read Bandwidth" not in series["bins"][10], series
-    assert perf_report.limiter_in(series, 90, 110) == {"name": "Cache Limiter", "mean": 50.0}
-    assert perf_report.limiter_in(series, 190, 210) == {"name": "ALU Limiter", "mean": 80.0}
-    assert perf_report.limiter_in(series, 90, 210) == {"name": "ALU Limiter", "mean": 45.0}, "mean of 10 and 80 against 35 of 50 and 20"
-    assert perf_report.limiter_in(series, 500, 600) is None
+    assert perf_report_frames.limiter_in(series, 90, 110) == {"name": "Cache Limiter", "mean": 50.0}
+    assert perf_report_frames.limiter_in(series, 190, 210) == {"name": "ALU Limiter", "mean": 80.0}
+    assert perf_report_frames.limiter_in(series, 90, 210) == {"name": "ALU Limiter", "mean": 45.0}, "mean of 10 and 80 against 35 of 50 and 20"
+    assert perf_report_frames.limiter_in(series, 500, 600) is None
     edge = {"bin_ms": 10, "bins": {9: {"A": [100.0, 10]}, 10: {"B": [900.0, 10]}}}
-    assert perf_report.limiter_in(edge, 0, 100.0) == {"name": "A", "mean": 10.0}, "a window ending on a bin edge leaves that bin out"
-    assert perf_report.limiter_in(edge, 0, 99.999) == {"name": "A", "mean": 10.0}
-    assert perf_report.limiter_in(edge, 0, 100.001) == {"name": "B", "mean": 90.0}, "a hair past the edge reads the next bin"
-    assert perf_report.limiter_in(edge, 95, 95) == {"name": "A", "mean": 10.0}, "a window of zero width reads the bin that holds it"
+    assert perf_report_frames.limiter_in(edge, 0, 100.0) == {"name": "A", "mean": 10.0}, "a window ending on a bin edge leaves that bin out"
+    assert perf_report_frames.limiter_in(edge, 0, 99.999) == {"name": "A", "mean": 10.0}
+    assert perf_report_frames.limiter_in(edge, 0, 100.001) == {"name": "B", "mean": 90.0}, "a hair past the edge reads the next bin"
+    assert perf_report_frames.limiter_in(edge, 95, 95) == {"name": "A", "mean": 10.0}, "a window of zero width reads the bin that holds it"
     worst = [{"window_ms": [90, 110]}, {"window_ms": [500, 600]}]
-    perf_report.attach_limiters(worst, series)
+    perf_report_frames.attach_limiters(worst, series)
     assert worst[0]["top_limiter"] == {"name": "Cache Limiter", "mean": 50.0} and worst[1]["top_limiter"] is None, worst
     odd = tmp_path / "odd.xml"
     info.write_text(info.read_text() if info.exists() else "")
@@ -371,7 +371,7 @@ def test_counter_windows(tmp_path):
     got = perf_report.counter_stats(info, odd)
     assert got["samples"] == 2 and got["_series"]["bins"] == {}, "a time cell with no value keeps the counters and leaves the series empty"
     starts = [0.0, 16.0, 32.0, 100.0, 116.0]
-    found = perf_report.attribute_hitches([1, 2, 3, 4, 5], starts, [4.0] * 5, [], [], [])
+    found = perf_report_frames.attribute_hitches([1, 2, 3, 4, 5], starts, [4.0] * 5, [], [], [])
     assert found["worst"][0]["window_ms"] == [32.0, 100.0] and found["worst"][0]["interval_ms"] == 68.0, found
 
 def test_resource_summary(tmp_path):
@@ -392,12 +392,12 @@ def test_resource_summary(tmp_path):
                 "resource-type": cell(kind), "event-type": cell(event)}
     rows = [row(7, 100, 1 << 20), row(7, 900, 1 << 20), row(7, 1500, 2 << 20, "Texture"), row(7, 3200, 1 << 20),
             row(7, 3300, 512 << 10, event="Deallocation"), row(8, 200, 1 << 30), row(7, 5900, 1 << 20)]
-    got = perf_report.resource_summary(rows, 7, frames=50)
+    got = perf_report_tables.resource_summary(rows, 7, frames=50)
     assert got["events"] == 5 and got["mib"] == 6.0 and got["per_frame"] == 0.1, got
     assert got["by_type"] == {"Buffer": {"count": 4, "mib": 4.0}, "Texture": {"count": 1, "mib": 2.0}}, got
     assert got["after_3s"] == {"count": 2, "mib": 2.0} and got["per_second"] == [2, 1, 0, 1, 0, 1], got
-    assert perf_report.resource_summary(rows, 99, frames=50) == {"events": 0}
-    assert perf_report.resource_summary(rows, 7, frames=0)["per_frame"] is None
+    assert perf_report_tables.resource_summary(rows, 99, frames=50) == {"events": 0}
+    assert perf_report_tables.resource_summary(rows, 7, frames=0)["per_frame"] is None
 
 def test_resource_summary_live_and_freed():
     """resource_allocations says what is still allocated at the end, by mode and type, what was freed and how many
@@ -420,17 +420,17 @@ def test_resource_summary_live_and_freed():
             row(7, 50, mib, "99", event="Deallocation"), row(7, 60, mib, "4", label="Shared"),
             row(7, 70, 2 * mib, "4", label="Managed"), row(7, 80, mib, ""), row(8, 90, 1 << 30, "5", label="Shared"),
             row(8, 95, mib, "1", event="Deallocation"), row(7, 99, mib, "", event="Deallocation")]
-    got = perf_report.resource_summary(rows, 7, frames=10)
+    got = perf_report_tables.resource_summary(rows, 7, frames=10)
     assert got["live"] == {"count": 3, "mib": 5.0,
                            "by_mode": {"Managed": {"count": 1, "mib": 2.0}, "Shared": {"count": 1, "mib": 1.0},
                                        "unknown": {"count": 1, "mib": 2.0}},
                            "by_type": {"Buffer": {"count": 2, "mib": 3.0}, "Texture": {"count": 1, "mib": 2.0}}}, got["live"]
     assert got["freed"] == {"count": 1, "mib": 1.0} and got["freed_before_recording"] == 1, got
-    assert perf_report.resource_summary([r for r in rows if r["event-type"].text == "Deallocation"], 7, 10) == {"events": 0}
-    assert perf_report.resource_summary([], 7, 10) == {"events": 0}
+    assert perf_report_tables.resource_summary([r for r in rows if r["event-type"].text == "Deallocation"], 7, 10) == {"events": 0}
+    assert perf_report_tables.resource_summary([], 7, 10) == {"events": 0}
     pairs = [row(7, t, mib, str(t), event=e) for t in range(2000) for e in ("Allocation", "Deallocation")]
     pairs.append(row(7, 5000, mib, "m", label="Memoryless"))
-    got = perf_report.resource_summary(pairs, 7, 10)
+    got = perf_report_tables.resource_summary(pairs, 7, 10)
     assert got["live"]["count"] == 1 and got["live"]["by_mode"] == {"Memoryless": {"count": 1, "mib": 1.0}}, got["live"]
     assert got["freed"]["count"] == 2000, got["freed"]
 
@@ -447,22 +447,22 @@ def test_command_buffer_errors_count_the_program_by_error_code():
     errors = [{"cmdbuffer-id": cell(b), "error-code": cell(c)} for b, c in
               (("1", "Timeout"), ("1", "Timeout"), ("2", "Hang"), ("9", "Timeout"), ("3", "Hang"))]
     mine = {"1", "2"}
-    assert perf_report.command_buffer_errors(errors, mine) == {"count": 3, "by_code": {"Timeout": 2, "Hang": 1}}
-    assert perf_report.command_buffer_errors(errors, set()) == {"count": 0, "by_code": {}}
-    assert perf_report.command_buffer_errors([], mine) == {"count": 0, "by_code": {}}
-    assert perf_report.command_buffer_errors([{"cmdbuffer-id": cell("1")}], mine) == {"count": 1, "by_code": {"unknown": 1}}
-    assert perf_report.command_buffer_errors(errors, None) is None  # no encoders table: cannot tell whose they are
+    assert perf_report_tables.command_buffer_errors(errors, mine) == {"count": 3, "by_code": {"Timeout": 2, "Hang": 1}}
+    assert perf_report_tables.command_buffer_errors(errors, set()) == {"count": 0, "by_code": {}}
+    assert perf_report_tables.command_buffer_errors([], mine) == {"count": 0, "by_code": {}}
+    assert perf_report_tables.command_buffer_errors([{"cmdbuffer-id": cell("1")}], mine) == {"count": 1, "by_code": {"unknown": 1}}
+    assert perf_report_tables.command_buffer_errors(errors, None) is None  # no encoders table: cannot tell whose they are
 
 
 def test_compiler_summary_has_percentiles():
     """graphics_compiler keeps intervals and busy_ms and adds the spread of one compile: p50, p95 and max in ms."""
-    assert perf_report.compiler_summary([]) == {"intervals": 0, "busy_ms": 0.0}
-    one = perf_report.compiler_summary([(0.0, 4.0)])
+    assert perf_report_tables.compiler_summary([]) == {"intervals": 0, "busy_ms": 0.0}
+    one = perf_report_tables.compiler_summary([(0.0, 4.0)])
     assert one == {"intervals": 1, "busy_ms": 4.0, "duration_ms": {"count": 1, "mean": 4.0, "p50": 4.0, "p95": 4.0, "max": 4.0}}, one
-    split = perf_report.compiler_summary([(1.0, 2.0), (5.0, 6.0), (50.0, 53.0)], startup_until_ms=10.0)
+    split = perf_report_tables.compiler_summary([(1.0, 2.0), (5.0, 6.0), (50.0, 53.0)], startup_until_ms=10.0)
     assert split["startup"] == {"intervals": 2, "busy_ms": 2.0} and split["in_flight"] == {"intervals": 1, "busy_ms": 3.0}, split
-    assert "startup" not in perf_report.compiler_summary([(1.0, 2.0)])  # no cut-off known: no split
-    many = perf_report.compiler_summary([(i, i + d) for i, d in enumerate([1, 2, 3, 4, 100])])
+    assert "startup" not in perf_report_tables.compiler_summary([(1.0, 2.0)])  # no cut-off known: no split
+    many = perf_report_tables.compiler_summary([(i, i + d) for i, d in enumerate([1, 2, 3, 4, 100])])
     assert many["intervals"] == 5 and many["busy_ms"] == 110.0 and many["duration_ms"]["max"] == 100.0, many
 
 
@@ -479,9 +479,9 @@ def test_spill_summary():
         ET.SubElement(process, "pid", {"fmt": str(pid)})
         return {"process": process, "encoder-id": cell(encoder), "spilled-bytes": cell(str(size))}
     rows = [row(7, "a", 4096), row(7, "a", 1024), row(7, "b", 512), row(8, "c", 1 << 20), row(7, "", "x")]
-    assert perf_report.spill_summary(rows, 7) == {"events": 4, "bytes": 5632, "encoders": 2}
-    assert perf_report.spill_summary(rows, 9) == {"events": 0}
-    assert perf_report.spill_summary([], 7) == {"events": 0}
+    assert perf_report_tables.spill_summary(rows, 7) == {"events": 4, "bytes": 5632, "encoders": 2}
+    assert perf_report_tables.spill_summary(rows, 9) == {"events": 0}
+    assert perf_report_tables.spill_summary([], 7) == {"events": 0}
 
 
 def test_gpu_activity(tmp_path):
@@ -506,35 +506,34 @@ def test_gpu_activity(tmp_path):
 
 def test_memory_trend(tmp_path):
     """memory_trend is the MiB-per-minute slope of the second half of the samples, and None with too few or too close."""
-    from metal_gpu_trace import perf_report
     mib = 2**20
     flat_then_growing = [(t * 1000.0, (100 if t < 10 else 100 + (t - 10) * 2) * mib) for t in range(21)]
-    assert perf_report.memory_trend(flat_then_growing) == 120.0, perf_report.memory_trend(flat_then_growing)
-    assert perf_report.memory_trend([(t * 1000.0, 50 * mib) for t in range(21)]) == 0.0
-    assert perf_report.memory_trend([(t * 1000.0, 50 * mib) for t in range(6)]) is None
-    assert perf_report.memory_trend([(t * 100.0, 50 * mib) for t in range(40)]) is None
-    assert perf_report.memory_trend([]) is None
+    assert perf_report_frames.memory_trend(flat_then_growing) == 120.0, perf_report_frames.memory_trend(flat_then_growing)
+    assert perf_report_frames.memory_trend([(t * 1000.0, 50 * mib) for t in range(21)]) == 0.0
+    assert perf_report_frames.memory_trend([(t * 1000.0, 50 * mib) for t in range(6)]) is None
+    assert perf_report_frames.memory_trend([(t * 100.0, 50 * mib) for t in range(40)]) is None
+    assert perf_report_frames.memory_trend([]) is None
     burst = [(i * 5.0, (100 + i) * mib) for i in range(1000)] + [(5000.0 + t * 1000.0, 1100 * mib) for t in range(1, 36)]
-    assert perf_report.memory_trend(burst) == 0.0, perf_report.memory_trend(burst)
+    assert perf_report_frames.memory_trend(burst) == 0.0, perf_report_frames.memory_trend(burst)
 
 def test_validation(tmp_path):
     """validation_summary counts the shader and API validation messages of a program's output by kind, whatever the offset."""
-    from metal_gpu_trace import perf_report
+    from metal_gpu_trace import perf_report_tables
     lines = ["Metal GPU Validation Enabled", "",
              "Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 4000000, executing compute function: \"k\" ",
              "Invalid Metal usage: Invalid store in 'device' or 'constant' address space at offset 8, executing compute function: \"k\"",
              "Invalid Metal usage: Invalid load in 'constant' address space at offset 12, executing fragment function: \"f\"",
              "-[MTLDebugComputeCommandEncoder dispatch]:1: failed assertion `Dispatch Threads Validation'"]
-    found = perf_report.validation_summary(lines)
+    found = perf_report_tables.validation_summary(lines)
     assert found["messages"] == 4 and found["by_kind"]["Invalid store in 'device' or 'constant' address space"] == 2, found
     assert "Dispatch Threads Validation'" in " ".join(found["by_kind"]), found
     assert len(found["examples"]) == 3, found
-    assert perf_report.validation_summary(["Metal API Validation Enabled"]) is None
-    assert perf_report.validation_summary(["my failed assertion: foo", "/Users/bob/a.c:12: failed assertion `x'"]) is None
-    leak = perf_report.validation_summary(["Invalid Metal usage: bad store at 0x10 in /Users/bob/x/y.metal"])
+    assert perf_report_tables.validation_summary(["Metal API Validation Enabled"]) is None
+    assert perf_report_tables.validation_summary(["my failed assertion: foo", "/Users/bob/a.c:12: failed assertion `x'"]) is None
+    leak = perf_report_tables.validation_summary(["Invalid Metal usage: bad store at 0x10 in /Users/bob/x/y.metal"])
     assert "/Users" not in json.dumps(leak) and "<path>" in json.dumps(leak), leak
-    many = perf_report.validation_summary(f"Invalid Metal usage: kind {i}" for i in range(100))
-    assert len(many["by_kind"]) == perf_report.VALIDATION_KINDS + 1 and many["by_kind"]["other"] == 80, many
+    many = perf_report_tables.validation_summary(f"Invalid Metal usage: kind {i}" for i in range(100))
+    assert len(many["by_kind"]) == perf_report_tables.VALIDATION_KINDS + 1 and many["by_kind"]["other"] == 80, many
     assert len(many["examples"]) == 5
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
@@ -642,7 +641,7 @@ def test_gpu_counters(tmp_path):
     """counter_stats reads the line-per-row GPU counter table whose cells are refs to earlier ids (the first row shares a
     line with the schema, and a counter id may be a ref to an id first written as a sample index), summarizes each counter
     and names the top limiter; summarize asks for the counter tables only when told; perf_record passes counters on."""
-    from metal_gpu_trace import recording, registry
+    from metal_gpu_trace import recording, tool_schemas
 
     info = tmp_path / "info.xml"
     info.write_text("<trace-query-result><node xpath='x'><schema name=\"gpu-counter-info\"><col><mnemonic>counter-id</mnemonic></col>"
@@ -701,7 +700,7 @@ def test_gpu_counters(tmp_path):
         recording.tool_perf_record("m", str(program), wine="native", counters=True)
     finally:
         recording.record = saved_record
-    assert seen == [False, True] and registry.RECORD_PROPS["counters"]["type"] == "boolean", seen
+    assert seen == [False, True] and tool_schemas.RECORD_PROPS["counters"]["type"] == "boolean", seen
     assert recording.deadline(10, True) > recording.deadline(10) and recording.deadline(10) == 330
 
 def test_power_state_reads_low_power_mode_and_thermal_warning():
@@ -709,7 +708,7 @@ def test_power_state_reads_low_power_mode_and_thermal_warning():
     read is None, never a guess (no pmset, empty output, text it does not know, a Mac with no battery)."""
     def state(power, therm):
         facts = {("pmset", "-g"): power, ("pmset", "-g", "therm"): therm}
-        return perf_report.power_state(facts.__getitem__)
+        return perf_report_host.power_state(facts.__getitem__)
     calm = "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\n"
     assert state(" sleep 0\n lowpowermode         0\n", calm) == {"low_power_mode": False, "thermal_warning": False}
     assert state(" lowpowermode 1\n", "CPU_Speed_Limit \t= 80\n") == {"low_power_mode": True, "thermal_warning": True}
@@ -717,19 +716,19 @@ def test_power_state_reads_low_power_mode_and_thermal_warning():
     assert state(" lowpowermode 0\n", "Note: Thermal warning level has been recorded (2)\n")["thermal_warning"] is True
     assert state(" sleep 0\n", "") == {"low_power_mode": None, "thermal_warning": None}  # a desktop Mac: no key, no text
     assert state("modo raro\n", "algo que no conozco\n") == {"low_power_mode": None, "thermal_warning": None}
-    assert perf_report.power_state({}.__getitem__) == {"low_power_mode": None, "thermal_warning": None}  # no pmset
+    assert perf_report_host.power_state({}.__getitem__) == {"low_power_mode": None, "thermal_warning": None}  # no pmset
     def broken(argv):
         raise subprocess.TimeoutExpired(argv, 10)
-    assert perf_report.power_state(broken) == {"low_power_mode": None, "thermal_warning": None}
+    assert perf_report_host.power_state(broken) == {"low_power_mode": None, "thermal_warning": None}
 
 
 def test_power_block_marks_what_changed_during_the_recording():
     """power_block(start, end) keeps both readings and says `changed` only when a fact known at both ends differs."""
     off, on = {"low_power_mode": False, "thermal_warning": False}, {"low_power_mode": True, "thermal_warning": False}
-    assert perf_report.power_block(off, off) == {"start": off, "end": off, "changed": False}
-    assert perf_report.power_block(off, on)["changed"] is True
+    assert perf_report_host.power_block(off, off) == {"start": off, "end": off, "changed": False}
+    assert perf_report_host.power_block(off, on)["changed"] is True
     unknown = {"low_power_mode": None, "thermal_warning": None}
-    assert perf_report.power_block(off, unknown)["changed"] is False  # nothing known at the end: nothing to say changed
+    assert perf_report_host.power_block(off, unknown)["changed"] is False  # nothing known at the end: nothing to say changed
 
 
 def test_machine(tmp_path):
@@ -745,26 +744,26 @@ def test_machine(tmp_path):
         ("ioreg", "-n", "Root", "-d1", "-a"): "<key>CGSSessionScreenIsLocked</key><true/>",
     }
     device = {"memory-size": "17179869184", "os-version": "27.0.1 (26A434)"}
-    got = perf_report.machine_info(device, facts.__getitem__)
+    got = perf_report_host.machine_info(device, facts.__getitem__)
     assert got == {"chip": "Apple M1 Pro", "cpu_cores_p": 8, "cpu_cores_e": 2, "gpu_cores": 16,
                    "gpu_class": "AGXAcceleratorG13X", "ram_gib": 16, "macos": "27.0.1", "screen_locked": True}, got
     facts[("ioreg", "-n", "Root", "-d1", "-a")] = "<key>IOConsoleUsers</key>"
-    assert perf_report.machine_info(device, facts.__getitem__)["screen_locked"] is False
+    assert perf_report_host.machine_info(device, facts.__getitem__)["screen_locked"] is False
     del facts[("ioreg", "-n", "Root", "-d1", "-a")]
-    assert perf_report.machine_info(device, facts.__getitem__)["screen_locked"] is None
-    assert perf_report.machine_info(dict(device, **{"memory-size": "8589934592"}), facts.__getitem__) is None
-    assert perf_report.machine_info(dict(device, **{"os-version": "26.4 (25E1)"}), facts.__getitem__) is None
-    assert perf_report.machine_info({}, facts.__getitem__) is None
-    assert perf_report.machine_info(device, {}.__getitem__) is None
+    assert perf_report_host.machine_info(device, facts.__getitem__)["screen_locked"] is None
+    assert perf_report_host.machine_info(dict(device, **{"memory-size": "8589934592"}), facts.__getitem__) is None
+    assert perf_report_host.machine_info(dict(device, **{"os-version": "26.4 (25E1)"}), facts.__getitem__) is None
+    assert perf_report_host.machine_info({}, facts.__getitem__) is None
+    assert perf_report_host.machine_info(device, {}.__getitem__) is None
 
 def test_golden_metrics(tmp_path):
-    """The numbers perf_report and perf_record_windows compute from fixed inputs stay as recorded in
+    """The numbers macOS (metrics) and perf_record_windows compute from fixed inputs stay as recorded in
     tests/golden/metrics.json: proof that a refactor leaves the measurements alone."""
     from metal_gpu_trace import perf_record_windows
     spans = [(0, 0, 10_000, 1, 1), (0, 12_000, 8_000, 2, 1), (1, 40_000, 1_000, 3, 2)]
     labels = {1: "[0] Shadow 1", 2: "[1] Main", 3: "[2] Shadow 2"}
     shared = {}
-    for side, module in (("mac", perf_report), ("windows", perf_record_windows)):
+    for side, module in (("mac", metrics), ("windows", perf_record_windows)):
         shared[side] = {
             "stats": module.stats([1.0, 2.0, 3.0, 10.0]),
             "encoder_stats_empty": module.encoder_stats([], {}),
@@ -780,8 +779,8 @@ def test_golden_metrics(tmp_path):
     totals = [5] * len(starts)
     totals[8] = 39
     shared["mac_only"] = {
-        "frame_pacing": perf_report.frame_pacing(gaps, [5.0] * 100),
-        "attribute_hitches": perf_report.attribute_hitches(list(range(len(starts))), starts, totals, [(25, 30)],
+        "frame_pacing": perf_report_frames.frame_pacing(gaps, [5.0] * 100),
+        "attribute_hitches": perf_report_frames.attribute_hitches(list(range(len(starts))), starts, totals, [(25, 30)],
                                                            [(70, 80)], [(0, 0), (200, 0), (250, 20 * 2**20)]),
     }
     golden("metrics", shared)
@@ -792,7 +791,7 @@ def test_metrics_schema_is_shared():
     and public_arguments cuts Windows paths (a Wine program's C:\\ arguments) on every platform."""
     from metal_gpu_trace import metrics, perf_record_windows
     for name in ("SHORT_US", "stats", "encoder_stats", "idle_gaps", "label_name", "public_arguments"):
-        assert getattr(perf_report, name) is getattr(metrics, name), name
+        assert not hasattr(perf_report, name), f"perf_report has a copy of its own of {name}"
         assert getattr(perf_record_windows, name) is getattr(metrics, name), name
     assert metrics.public_arguments(r"C:\Games\x\game.exe -w D:/saves/s1.dat /opt/a/b") == "game.exe -w s1.dat b"
 
@@ -859,12 +858,12 @@ def stalled_spans(presented=200, stalled_cbs=1000):
 def test_unpresented_tail():
     """A frame number that holds thousands of command buffers over seconds is work that never reached the display: it
     is reported with when it began and how much it held, and not counted as a frame."""
-    got = perf_report.unpresented(stalled_spans())
+    got = perf_report_frames.unpresented(stalled_spans())
     assert got["frames"] == [200], got
     assert got["from_s"] == round(199 * 0.0045, 3) and got["command_buffers"] == 1001, got
     assert got["span_s"] == round(1000 * 0.0045 + 0.002, 3), got
     assert got["gpu_ms"] == round(1001 * 2.0, 3) and got["share_of_gpu_time"] == round(1001 / 1200, 3), got
-    assert perf_report.unpresented(stalled_spans(stalled_cbs=0)) is None, "a run that presents throughout has none"
+    assert perf_report_frames.unpresented(stalled_spans(stalled_cbs=0)) is None, "a run that presents throughout has none"
 
 
 def test_unpresented_spares_heavy_frames():
@@ -872,13 +871,13 @@ def test_unpresented_spares_heavy_frames():
     display: only a frame far above the run's own command buffers per frame and lasting a second counts, so a load of
     a second or more that presents nothing is reported too."""
     many = [(f, f * 16_000_000 + k * 1_000_000, 500_000, f"e{f}.{k}", f"c{f}.{k}") for f in range(1, 300) for k in range(12)]
-    assert perf_report.unpresented(many) is None
+    assert perf_report_frames.unpresented(many) is None
     loading = [(1, k * 1_000_000, 900_000, f"l{k}", f"l{k}") for k in range(40)]  # 40 command buffers in 40 ms
     loading += [(f, 40_000_000 + f * 16_000_000, 4_000_000, f"e{f}", f"c{f}") for f in range(2, 300)]
-    assert perf_report.unpresented(loading) is None, "a short burst is a heavy frame, not a stall"
+    assert perf_report_frames.unpresented(loading) is None, "a short burst is a heavy frame, not a stall"
     long_load = [(1, k * 40_000_000, 30_000_000, f"l{k}", f"l{k}") for k in range(40)]  # 40 command buffers over 1.6 s
     long_load += [(f, 1_600_000_000 + f * 16_000_000, 4_000_000, f"e{f}", f"c{f}") for f in range(2, 300)]
-    assert perf_report.unpresented(long_load)["frames"] == [1], "work of a second or more that presents nothing counts"
+    assert perf_report_frames.unpresented(long_load)["frames"] == [1], "work of a second or more that presents nothing counts"
 
 
 def test_summary_leaves_out_unpresented(tmp_path):
@@ -938,11 +937,11 @@ def test_unpresented_mid_run():
     t = before[-1][1] + 4_500_000
     after = [(201 + i, t + i * 4_500_000, 2_000_000, f"a{i}", f"b{i}") for i in range(200)]
     spans = before + after
-    stall = perf_report.unpresented(spans)
+    stall = perf_report_frames.unpresented(spans)
     assert stall["frames"] == [200], stall
-    kept = perf_report.presented(spans, stall)
+    kept = perf_report_frames.presented(spans, stall)
     assert {s[0] for s in kept["spans"]} == set(range(1, 200)) | set(range(201, 401)), "only the stalled frame goes"
-    assert kept["idle"]["idle_share"] == perf_report.idle_gaps(spans)["idle_share"], kept["idle"]
+    assert kept["idle"]["idle_share"] == metrics.idle_gaps(spans)["idle_share"], kept["idle"]
     assert kept["idle"]["idle_ms_per_frame"]["count"] == 399, "the unpresented frame is not a frame of idle time"
     assert max(kept["gaps"]) < 5.0, "the stall is not a frame interval"
 
@@ -990,7 +989,7 @@ def test_rows_constant_memory(tmp_path):
 def test_rows_resolve_refs_after_freeing(tmp_path):
     """A ref still gets the cell it names after the row that defined it was freed."""
     write_table(tmp_path / "t.xml", 3, ids_on_every_cell=True)
-    got = [perf_report.pid_of(row["process"]) for row in perf_report.rows(tmp_path / "t.xml")]
+    got = [perf_report_tables.pid_of(row["process"]) for row in perf_report.rows(tmp_path / "t.xml")]
     assert got == [42, 42, 42, 42], got
 
 
@@ -1047,7 +1046,7 @@ def test_rows_truncated_table_keeps_rows_that_use_refs(tmp_path):
     write_table(path, 3, ids_on_every_cell=True)
     text = path.read_text()
     path.write_text(text[:text.rindex("</row>") + len("</row>")])  # no closing </node></trace-query-result>
-    got = [perf_report.pid_of(row["process"]) for row in perf_report.rows(path)]
+    got = [perf_report_tables.pid_of(row["process"]) for row in perf_report.rows(path)]
     assert got == [42, 42, 42, 42], got
 
 
@@ -1060,31 +1059,31 @@ def test_rows_without_a_node_still_reads_every_row(tmp_path):
 
 def test_noisy_flag_above_threshold():
     """The GPU's total use minus the program's own share of its busy window, in points: 20 or more is noisy."""
-    noisy = perf_report.noisy_environment({"samples": 5, "device_pct": {"mean": 80.0}}, {"idle_share": 0.5})
+    noisy = perf_report_host.noisy_environment({"samples": 5, "device_pct": {"mean": 80.0}}, {"idle_share": 0.5})
     assert noisy == {"flag": True, "gpu_device_pct_mean": 80.0, "process_busy_pct": 50.0, "external_pct": 30.0}, noisy
-    assert perf_report.NOISY_EXTERNAL_PCT == 20.0
+    assert perf_report_host.NOISY_EXTERNAL_PCT == 20.0
 
 
 def test_noisy_flag_below():
-    quiet = perf_report.noisy_environment({"device_pct": {"mean": 55.0}}, {"idle_share": 0.5})
+    quiet = perf_report_host.noisy_environment({"device_pct": {"mean": 55.0}}, {"idle_share": 0.5})
     assert quiet["flag"] is False and quiet["external_pct"] == 5.0, quiet
-    below_zero = perf_report.noisy_environment({"device_pct": {"mean": 30.0}}, {"idle_share": 0.1})
+    below_zero = perf_report_host.noisy_environment({"device_pct": {"mean": 30.0}}, {"idle_share": 0.1})
     assert below_zero["flag"] is False and below_zero["external_pct"] == -60.0, below_zero
 
 
 def test_noisy_boundary_is_inclusive():
-    assert perf_report.noisy_environment({"device_pct": {"mean": 70.0}}, {"idle_share": 0.5})["flag"] is True  # exactly 20.0
-    assert perf_report.noisy_environment({"device_pct": {"mean": 69.9}}, {"idle_share": 0.5})["flag"] is False
+    assert perf_report_host.noisy_environment({"device_pct": {"mean": 70.0}}, {"idle_share": 0.5})["flag"] is True  # exactly 20.0
+    assert perf_report_host.noisy_environment({"device_pct": {"mean": 69.9}}, {"idle_share": 0.5})["flag"] is False
 
 
 def test_noisy_missing_inputs_return_none():
     good_activity, good_idle = {"device_pct": {"mean": 80.0}}, {"idle_share": 0.5}
     for activity in (None, {"samples": 0}, {"device_pct": None}, {"device_pct": {}}, {"device_pct": {"mean": "x"}},
                      {"device_pct": {"mean": float("nan")}}, {"device_pct": "x"}, "x", [], {"device_pct": {"mean": True}}):
-        assert perf_report.noisy_environment(activity, good_idle) is None, activity
+        assert perf_report_host.noisy_environment(activity, good_idle) is None, activity
     for idle in (None, {}, {"idle_share": None}, {"idle_share": "x"}, {"idle_ms_per_frame": {"count": 0}}, "x",
                  {"idle_share": float("inf")}, {"idle_share": True}):
-        assert perf_report.noisy_environment(good_activity, idle) is None, idle
+        assert perf_report_host.noisy_environment(good_activity, idle) is None, idle
 
 
 def test_summary_has_flag_and_basis_only_when_true(tmp_path):
@@ -1597,11 +1596,11 @@ def test_attribute_hitches_disk_read_and_rates():
     starts = [0.0, 10.0, 20.0, 30.0, 100.0, 110.0]  # frame 4 has a 70 ms hitch in [30, 100]
     frames = list(range(len(starts)))
     totals = [4.0] * len(starts)
-    high = perf_report.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 200.0)])
+    high = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 200.0)])
     assert high["causes"] == {"disk_read": 1} and high["worst"][0]["disk_read_mib_s"] == 200.0, high
-    low = perf_report.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 1.0)])
+    low = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], disk=[(500.0, 1.0)])
     assert low["causes"] == {"cpu_or_wait": 1} and low["worst"][0]["disk_read_mib_s"] == 1.0, low
-    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    none = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [])
     assert none["causes"] == {"cpu_or_wait": 1} and "disk_read_mib_s" not in none["worst"][0], none
 
 
@@ -1637,13 +1636,13 @@ def test_disk_samples_reach_hitches_on_the_trace_clock(tmp_path):
             return ET.fromstring(toc), copied
 
         with (mock.patch.object(perf_report, "toc_and_tables", fake),
-              mock.patch.object(perf_report, "attribute_hitches", wraps=perf_report.attribute_hitches) as attribute):
+              mock.patch.object(perf_report_frames, "attribute_hitches", wraps=perf_report_frames.attribute_hitches) as attribute):
             summary = perf_report.summarize(folder / "drawstress.trace", "drawstress", folder, tables_db=False)
         disk = attribute.call_args.kwargs["disk"]
         assert [t for t, rate in disk if rate] == ([] if at_ms is None else [at_ms]), (name, disk)
         assert summary["process_disk_read_mib_s"]["max"] == 1000, (name, summary["process_disk_read_mib_s"])
         if at_ms == 9000 - early:
-            found = perf_report.attribute_hitches(list(range(len(starts))), starts, [4.0] * len(starts), [], [], [], disk=disk)
+            found = perf_report_frames.attribute_hitches(list(range(len(starts))), starts, [4.0] * len(starts), [], [], [], disk=disk)
             causes = {round(h["window_ms"][0]): h["cause"] for h in found["worst"] if h["interval_ms"] < 1000}
             assert causes == {5200: "disk_read", 8700: "cpu_or_wait"}, (name, causes)
 
@@ -1662,9 +1661,9 @@ def test_attribute_hitches_system_pressure_and_reading(tmp_path):
         ([(0.0, 1)], "normal"),
         ([(5000.0, 4)], None),  # past hi + 1000
     ):
-        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], pressure=samples)
+        found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], pressure=samples)
         assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["system_pressure"] == label, (samples, found)
-    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    none = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [])
     assert "system_pressure" not in none["worst"][0], none
     csv_path = tmp_path / "run.pressure.csv"
     csv_path.write_text("unix_ms,level\n5000,1\n6000,\n7000,4\n8000,3\nx,1\n9000,1\n")
@@ -1691,9 +1690,9 @@ def test_attribute_hitches_memory_wait():
         ([(30.0, 60.0), (35.0, 50.0), (55.0, 70.0)], "memory_wait", 40.0),  # overlapping spans merge into 30..70
         ([], "cpu_or_wait", 0.0),
     ):
-        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], waits=waits)
+        found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], waits=waits)
         assert found["causes"] == {cause: 1} and found["worst"][0]["memory_wait_ms"] == wait_ms, (waits, found)
-    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [])
+    none = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [])
     assert "memory_wait_ms" not in none["worst"][0], none
 
 
@@ -1713,7 +1712,7 @@ def test_memory_fault_summary(tmp_path):
         ["<start>9</start>", "<operation>Zero Fill</operation>", "<duration/>", '<process><pid>7</pid></process>'],
         ["<start>9</start>", "<operation/>", "<duration>5</duration>", '<process><pid>7</pid></process>'],  # no operation
     ])
-    summary, waits = perf_report.memory_fault_summary(perf_report.rows(path), 7)
+    summary, waits = perf_report_tables.memory_fault_summary(perf_report.rows(path), 7)
     assert summary == {"faults": 4, "memory_wait_ms": 3.0, "by_operation": {
         "Decompress Memory": {"count": 1, "ms": 2.0}, "Decompress Memory from Swap": {"count": 1, "ms": 1.0},
         "File Backed Page In": {"count": 1, "ms": 0.5}, "Zero Fill": {"count": 1, "ms": 0.25}}}, summary
@@ -1780,23 +1779,23 @@ def test_attribute_hitches_gpu_signals_and_idle_wait():
     spans = [span(f, starts[f], 4.0, f"e{f}") for f in frames]
     spans += [span(3, 35.0, 0.01, "short1"), span(3, 34.0, 10.0, "long1"), span(3, 36.0, 2.0, "long2")]
     for cpu, cause in (([(50.0, 5.0)], "idle_wait"), ([(50.0, 150.0)], "cpu_or_wait"), ([], "cpu_or_wait")):
-        found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=cpu, spans=spans)
+        found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=cpu, spans=spans)
         worst = found["worst"][0]
         assert found["causes"] == {cause: 1}, (cpu, found)
         # busy in (30, 100]: 30-34 (frame 3's own span) and 34-44 merged with the others: 14 ms, idle 56 ms
         assert worst["gpu_idle_ms"] == 56.0 and worst["gpu_ms"] == 4.0, worst
         assert worst["encoders"] == 4 and worst["short_encoder_share"] == 0.25, worst
     heavy = [span(f, starts[f], 4.0, f"e{f}") for f in frames] + [span(3, 30.0, 60.0, "big")]
-    found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=heavy)
+    found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=heavy)
     assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["gpu_idle_ms"] == 10.0, found  # GPU busy 60 of 70
     # work of a frame never presented (number 99, not in frames) still kept the GPU busy: not idle, not idle_wait
     stalled = [span(f, starts[f], 4.0, f"e{f}") for f in frames] + [span(99, 32.0, 66.0, "stalled")]
-    found = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=stalled)
+    found = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=stalled)
     assert found["causes"] == {"cpu_or_wait": 1} and found["worst"][0]["gpu_idle_ms"] == 2.0, found
-    none = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)])
+    none = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)])
     assert none["causes"] == {"cpu_or_wait": 1}, none
     assert not {"gpu_idle_ms", "encoders", "short_encoder_share"} & set(none["worst"][0]), none
-    empty = perf_report.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=[])
+    empty = perf_report_frames.attribute_hitches(frames, starts, totals, [], [], [], cpu=[(50.0, 5.0)], spans=[])
     assert empty["worst"][0]["gpu_idle_ms"] == 70.0 and empty["worst"][0]["encoders"] == 0, empty
     assert empty["worst"][0]["short_encoder_share"] is None and empty["causes"] == {"idle_wait": 1}, empty
 
@@ -1941,3 +1940,23 @@ def test_a_trace_of_every_process_is_read_for_the_program_that_draws(tmp_path):
         assert idle["gpu"]["intervals"] == 0 and idle["process"]["pid"] == str(start), "no work: nobody else's is taken"
     finally:
         perf_report.toc_and_tables = saved
+
+
+def test_the_script_reads_the_pids_of_a_wine_recording(tmp_path):
+    """perf_record.sh passes --pids=1,2 for a trace of every process: they reach summarize as numbers, and an empty list, a
+    program that never started, ends with a message instead of a summary."""
+    from metal_gpu_trace import perf_report
+    calls, saved = [], (perf_report.summarize, sys.argv)
+    perf_report.summarize = lambda trace, label, out, **options: calls.append(options["pids"]) or {}
+    try:
+        sys.argv = ["perf_report.py", str(tmp_path / "x.trace"), "--pids=12,34"]
+        perf_report.main()
+        sys.argv[-1] = "--pids="
+        try:
+            perf_report.main()
+            raise AssertionError("a program that never started was summarized")
+        except SystemExit as stop:
+            assert "never started" in str(stop)
+    finally:
+        perf_report.summarize, sys.argv = saved
+    assert calls == [[12, 34]], calls

@@ -14,7 +14,7 @@ import sys
 import time
 import urllib.request
 
-from metal_gpu_trace import config, metrics, paths, perf_report
+from metal_gpu_trace import config, metrics, paths, perf_report_host
 
 WINE_MISSING = "no Wine at bin/wine inside that Wine directory (pass native for a macOS program)"
 # the Command Line Tools give xcrun but not xctrace: `xcode-select --install` alone does not fix a missing xctrace
@@ -153,7 +153,7 @@ def elevated():
         return None
 
 
-def environment_report(*, wine=None, seconds=None, environ=None, read=perf_report.read_command, alive=None,
+def environment_report(*, wine=None, seconds=None, environ=None, read=perf_report_host.read_command, alive=None,
                        platform=None, which=None, sleep=time.sleep, python=None, quick=False):
     """Returns what a recording needs, one entry per check: {"ok": bool, "checks": [{"name", "status", "fatal",
     "solution"?}]}, where status is "ok", "missing", "busy" (the `gpu` check: another program is loading the GPU; never
@@ -207,9 +207,9 @@ def environment_report(*, wine=None, seconds=None, environ=None, read=perf_repor
                 None if free >= need else f"not enough free disk on {where}: {free} GB free, {need} GB needed "
                                            "(PERF_MIN_FREE_GB overrides)")
         if not windows:
-            locked = environ.get("METAL_TRACE_ALLOW_LOCKED") != "1" and perf_report.screen_locked(read) is True
+            locked = environ.get("METAL_TRACE_ALLOW_LOCKED") != "1" and perf_report_host.screen_locked(read) is True
             add("screen", "missing" if locked else "ok", True, SCREEN_LOCKED if locked else None)
-            load = perf_report.gpu_load(read, sleep)
+            load = perf_report_host.gpu_load(read, sleep)
             if load is not None:
                 busy = load["device_pct"] >= metrics.NOISY_EXTERNAL_PCT
                 add("gpu", "busy" if busy else "ok", False, GPU_BUSY.format(pct=load["device_pct"]) if busy else None)
@@ -296,7 +296,7 @@ def update_notice(current, *, environ=None, fetch=None):
     return {**notice, "status": "ok"}
 
 
-def check(*, wine, command, seconds, environ=None, read=perf_report.read_command, alive=None, quick=False):
+def check(*, wine, command, seconds, environ=None, read=perf_report_host.read_command, alive=None, quick=False):
     """Raises ToolError, with what to do, at the first thing that would make a recording fail: the Wine directory or the
     native program, `xctrace`, free disk (here and in the temporary folder), a locked screen (METAL_TRACE_ALLOW_LOCKED=1
     allows it) and a recording already running. Windows checks the program, the disk of the runs folder and the lock

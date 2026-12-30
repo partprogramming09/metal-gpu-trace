@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-from metal_gpu_trace import config, logs, paths, project, recording, registry
+from metal_gpu_trace import call_context, config, logs, paths, project, registry
 
 
 def _not_configured(message):
@@ -250,13 +250,13 @@ def call(name, arguments, request_id=None, token=None):
     started = time.monotonic()
     own = getattr(CURRENT, "event", None)
     with WAKE:
-        recording.RUN.cancel = own or (CALLS.setdefault(request_id, threading.Event()) if request_id is not None else None)
-    recording.RUN.last_run = None
-    recording.RUN.progress = None if token is None else lambda done, total, message: request_id in CANCELLED or _send(
+        call_context.RUN.cancel = own or (CALLS.setdefault(request_id, threading.Event()) if request_id is not None else None)
+    call_context.RUN.last_run = None
+    call_context.RUN.progress = None if token is None else lambda done, total, message: request_id in CANCELLED or _send(
         {"jsonrpc": "2.0", "method": "notifications/progress",
          "params": {"progressToken": token, "progress": done, "total": total, "message": message}})
     try:
-        if recording.cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("the call was cancelled before it started")
         project.check()
         # `fields` belongs to every tool and is not one of its arguments: it leaves before the check
@@ -294,7 +294,7 @@ def call(name, arguments, request_id=None, token=None):
     except Exception as error:  # an unexpected failure is reported to the client, not fatal to the server
         result = {"content": [{"type": "text", "text": f"internal error: {type(error).__name__}"}], "isError": True}
     with WAKE:
-        if CALLS.get(request_id) is recording.RUN.cancel:  # another client's call with this id keeps its entry
+        if CALLS.get(request_id) is call_context.RUN.cancel:  # another client's call with this id keeps its entry
             CALLS.pop(request_id, None)
     logs.log(f"{name} {'error' if result.get('isError') else 'ok'} in {time.monotonic() - started:.1f} s")
     return result

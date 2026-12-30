@@ -29,7 +29,9 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 6 | `cli` | The commands of a shell (`doctor`, `runs`, `compare`, `gate`, `watch-window`), through the same functions as the tools |
 | 5 | `protocol` | One JSON-RPC request in, one reply out; picks the era, checks `_meta`, decorates results |
 | 4 | `worker` | One tool call at a time, cancel, progress |
-| 3 | `registry` | Tool list and schemas, resources, prompts (`compare-layer`, `diagnose-stutter`, `bisect-regression`: text for the agent; the server runs no command) |
+| 3 | `registry` | Tool list, the names that route to each function, resources |
+| 2 | `tool_schemas` | The words and shapes of the tools' arguments and answers |
+| 2 | `prompts` | `compare-layer`, `diagnose-stutter`, `bisect-regression` and others: text for the agent; the server runs no command |
 | 2 | `recording` | Records a run (`perf_record`, `perf_attach`) and writes its `context` |
 | 2 | `frame_capture` | Launches a program, captures two of its frames into a `.gputrace` with Apple's `gpucapture` and stops it (`perf_record action=capture`, macOS 27) |
 | 2 | `bench_import` | `metal-gpu-trace import-bench`: turns a `bench.ps1` result into a summary the readers list and compare (only the jitter is shared; the other numbers keep their own names) |
@@ -46,6 +48,7 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 2 | `screenshots` | PNG screenshots of a run: black, flat, frozen, flickering, local grid hints (`grid_cells`), and reference comparison (`screenshots_check`) |
 | 2 | `window_watch` | The same checks on the window of a running program, picture by picture (macOS): `screenshots_check` with `process`, and `metal-gpu-trace watch-window` |
 | 2 | `capture_passes` | The picture each render pass and draw of a `.gputrace` leaves, through Apple's `gpudebug`, to name where a fault appears (`capture_read action=passes`) |
+| 1 | `run_identity` | What a run ran on (the translation layer) and came from (the commit), and whether two runs share them; the recorder writes it and the analysis compares it |
 | 1 | `retention` | Keeps the runs folder under `METAL_TRACE_MAX_DISK_MB`: removes the oldest heavy files, never a summary or a link's target |
 | 1 | `paths` | Names and paths a caller may use, paging, reading a file of the runs folder |
 | 1 | `project` | The `metal-gpu-trace.json` project file: finds it, checks it, points the recordings folder at it |
@@ -55,7 +58,7 @@ From the top (the entry point) to the bottom (what everything else rests on):
 | 0 | `tables` | Reads and writes the per-frame and Metal memory tables, `.csv.gz` or the plain `.csv` of older recordings |
 | 0 | `tabledb` | The `<run>.tables.sqlite` file: writes the tables a summary reads, reads them back through declarative filters ([ADR-0007](../adr/0007-sqlite-tables-beside-the-compressed-tables.md)) |
 | 0 | `metrics` | Numbers that Mac and Windows summaries share |
-| 0 | `perf_report`, `perf_report_frames`, `perf_report_host` | Summarizes a `.trace` (also a script); frame pacing and the facts of the Mac have a file each |
+| 0 | `perf_report`, `perf_report_tables`, `perf_report_frames`, `perf_report_host` | Summarizes a `.trace` (also a script); what each table says, frame pacing and the facts of the Mac have a file each |
 | 0 | `quick_report` | Summarizes a `tier` quick recording from the numbers macOS 27 keeps, with its `metalperftrace` (also a script) |
 | 0 | `sampler` | The one process that watches a macOS recording once a second: memory, disk reads, window, GPU counters, memory pressure and the graphics files loaded (a script) |
 | 0 | `mac_probes` | What `sampler` asks macOS, through its libraries and without starting `ps` or `ioreg` |
@@ -111,7 +114,7 @@ Think of the runs folder as one drawer per project: everything about a project (
 - **The program's own numbers.** `record_run` points the program at a private CSV file through `METAL_TRACE_APP_METRICS`;
   `recording.finish` reads it with `app_metrics.safe_read` into the summary's `app_metrics` (top level, never comparable)
   and the folder is removed whatever happened. Details: [Program telemetry](./recording/macos-journey.md#program-telemetry).
-- **Where a run came from.** `recording.run_context` adds `context` to each new summary: the 12-character commit and the
+- **Where a run came from.** `run_identity.run_context` adds `context` to each new summary: the 12-character commit and the
   dirty flag of the repository that holds the project file (`null` without a project file or a git repository) and
   Instruments' version. It drops the `GIT_*` variables before running git, so they cannot point at another repository,
   and leaves out the branch. `perf_compare` returns `context` (`same`, different, unknown, or missing for a run from

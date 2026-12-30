@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 import support  # noqa: F401  (puts src/ on sys.path)
-from metal_gpu_trace import config  # noqa: E402
+from metal_gpu_trace import config, perf_report_frames  # noqa: E402
 from test_tabledb import GPU, sample, store, use  # noqa: E402
 
 
@@ -388,12 +388,11 @@ def test_perf_ab(tmp_path):
 def test_cold_warm(tmp_path):
     """perf_report counts hitches per minute, and cold_warm_report counts the shader_compile hitches only the first run has."""
     from metal_gpu_trace import config, experiments, paths, recording
-    from metal_gpu_trace import perf_report
     starts = [i * 10.0 for i in range(100)]
     starts[50:] = [t + 100 for t in starts[50:]]
-    found = perf_report.attribute_hitches(list(range(100)), starts, [1.0] * 100, [(500, 560)], [], [])
+    found = perf_report_frames.attribute_hitches(list(range(100)), starts, [1.0] * 100, [(500, 560)], [], [])
     assert found["count"] == 1 and found["per_minute"] == round(1 / ((starts[-1] - starts[0]) / 60000), 2), found
-    assert perf_report.attribute_hitches([0], [0.0], [1.0], [], [], [])["count"] == 0
+    assert perf_report_frames.attribute_hitches([0], [0.0], [1.0], [], [], [])["count"] == 0
 
     def summary(compiles, busy):
         return {"gpu": {"frames": 900}, "hitches": {"count": compiles + 1, "per_minute": 3.0,
@@ -403,8 +402,8 @@ def test_cold_warm(tmp_path):
     assert report["first_seen_hitches"] == 4 and report["first"]["compiler_busy_ms"] == 120.0, report
     assert report["extra_hitches_in_first"] == 4, report
     assert experiments.cold_warm_report("g", ("a", summary(0, 0.0)), ("b", summary(2, 3.0)))["first_seen_hitches"] == 0
-    single = perf_report.attribute_hitches([0, 1], [0.0, 10.0], [1.0, 1.0], [], [], [])
-    assert single["per_minute"] == 0.0 and perf_report.attribute_hitches([0], [0.0], [1.0], [], [], [])["per_minute"] is None
+    single = perf_report_frames.attribute_hitches([0, 1], [0.0, 10.0], [1.0, 1.0], [], [], [])
+    assert single["per_minute"] == 0.0 and perf_report_frames.attribute_hitches([0], [0.0], [1.0], [], [], [])["per_minute"] is None
     original_out, original_record = config.OUT, recording.tool_perf_record
     config.OUT = tmp_path
     made = []
@@ -1662,7 +1661,7 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
     """perf_compare, perf_diagnose, perf_check and perf_gate return only keys their outputSchema lists, with the declared
     types, in the plain case and with the optional keys present (unpresented run, markdown, skip_s); none is required,
     since `fields` can cut any key away."""
-    from metal_gpu_trace import analysis, protocol, registry
+    from metal_gpu_trace import analysis, protocol, registry, tool_schemas
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     advertised = {t["name"]: t["outputSchema"] for t in protocol.handle(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]}
@@ -1680,16 +1679,16 @@ def test_output_schemas_describe_what_the_tools_return(tmp_path):
         config.OUT, config.BASELINES = saved
     for name, results in answers.items():
         pub = registry.DEPRECATED[name][0] if name in registry.DEPRECATED else name
-        schema = registry.OUTPUTS[name]
+        schema = tool_schemas.OUTPUTS[name]
         assert schema in advertised[pub].get("anyOf", [advertised[pub]]), (name, pub)
-        assert schema != registry.OBJECT and "required" not in schema and schema["properties"], name
+        assert schema != tool_schemas.OBJECT and "required" not in schema and schema["properties"], name
         for result in results:
             assert set(result) <= set(schema["properties"]), (name, set(result) - set(schema["properties"]))
             assert conforms(result, schema) is None, (name, conforms(result, schema))
     assert any("unpresented" in r for r in answers["perf_gate"] + answers["perf_diagnose"]), "an optional key was exercised"
     assert any("markdown" in r for r in answers["perf_compare"])
-    assert conforms({"pass": "yes"}, registry.OUTPUTS["perf_gate"]) is not None, "the checker does fail on a wrong type"
-    assert conforms({"verdict": "meh"}, registry.OUTPUTS["perf_check"]) is not None
+    assert conforms({"pass": "yes"}, tool_schemas.OUTPUTS["perf_gate"]) is not None, "the checker does fail on a wrong type"
+    assert conforms({"verdict": "meh"}, tool_schemas.OUTPUTS["perf_check"]) is not None
 
 
 def test_latest_and_prev_reach_memory_breakdown_and_export_trace(tmp_path):

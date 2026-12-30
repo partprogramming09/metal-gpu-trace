@@ -31,7 +31,7 @@ one runs at a time. If none is, remove the lock folder (METAL_TRACE_LOCK names i
 ## Why 30 seconds or more under Wine
 
 The instruction: "Under Wine record 30 s or more: Wine's start-up takes part of the recording" (`metal_trace_mcp.py::INSTRUCTIONS`;
-also `registry.py::RECORD_PROPS` and `README.md`, "Recording"): **confirmed as the project's stated reason**. Behind it:
+also `tool_schemas.py::RECORD_PROPS` and `README.md`, "Recording"): **confirmed as the project's stated reason**. Behind it:
 
 | Part | What the code says | Label |
 |---|---|---|

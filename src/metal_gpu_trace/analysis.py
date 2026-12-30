@@ -7,7 +7,7 @@ import math
 import statistics
 import time
 
-from metal_gpu_trace import analysis_advice, analysis_compare, config, metrics, paths, perf_report, recording, tabledb, tables
+from metal_gpu_trace import analysis_advice, analysis_compare, config, metrics, paths, perf_report_frames, tabledb, tables
 
 # comparing summaries lives in analysis_compare and the advice in analysis_advice; these names keep the interface
 UNPRESENTED_NOTE, NOISY_NOTE = analysis_compare.UNPRESENTED_NOTE, analysis_compare.NOISY_NOTE
@@ -84,8 +84,8 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
     each ran on; project names the project they belong to. The filters join by AND."""
     if prefix is not None and not paths.name_ok(prefix):
         raise paths.ToolError("a prefix holds only letters, digits, '.', '_' and '-'")
-    if tier is not None and tier not in recording.TIERS:
-        raise paths.ToolError(f"tier is one of {', '.join(recording.TIERS)}")
+    if tier is not None and tier not in config.TIERS:
+        raise paths.ToolError(f"tier is one of {', '.join(config.TIERS)}")
     if layer is not None and not (isinstance(layer, str) and layer):
         raise paths.ToolError("layer is a word of the layer label, such as dxmt or native")
     if min_frames is not None and (isinstance(min_frames, bool) or not isinstance(min_frames, int) or min_frames < 0):
@@ -97,7 +97,7 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
         try:
             s = paths.read_object(path, path.name)
             gpu = s.get("gpu") or {}
-            label = recording.layer_label(s.get("layer"))
+            label = metrics.layer_label(s.get("layer"))
             if tier is not None and s.get("tier") != tier:
                 continue
             if layer is not None and layer.lower() not in str(label).lower():
@@ -325,7 +325,7 @@ def tool_perf_history(prefix, limit=50, skip_s=0):
     for path in _recordings(f"{prefix}*.json"):
         try:
             s = steady_summary(path.stem, skip_s)
-            rows.append({"run": path.stem, "layer": recording.layer_label(s.get("layer")), "source": measurement(s),
+            rows.append({"run": path.stem, "layer": metrics.layer_label(s.get("layer")), "source": measurement(s),
                          **{k: dig(s, where) for k, where in HISTORY.items()}})
         except (paths.ToolError, *paths.MALFORMED):  # a summary still being written, or in the wrong form
             continue
@@ -490,7 +490,7 @@ def steady_summary(run, skip_s=0):
     gpu.update(frames=len(kept), frame_gpu_ms=metrics.stats(totals), frame_interval_ms=metrics.stats(gaps),
                fps_estimate=round(1000 / statistics.median(gaps), 1) if gaps else None,
                **{k: None for k in ("fps_1pct_low", "fps_01pct_low", "stutter_rate_pct", "frame_jitter_ms")})
-    gpu.update(perf_report.frame_pacing(gaps, totals))
+    gpu.update(perf_report_frames.frame_pacing(gaps, totals))
     old = s.get("hitches") or {}
     limit = old.get("threshold_ms")
     first = kept[0][0]

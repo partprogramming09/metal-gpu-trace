@@ -28,7 +28,7 @@ Labels (confirmed, probable, speculation) are in the [index](./index.md#how-to-r
 | HTTP | `http_transport.py` (`http_handler` `http_transport.py::http_handler`, `check_headers` `http_transport.py::check_headers`, `serve_http` `http_transport.py::serve_http`) | `POST /mcp` on 127.0.0.1 with a token |
 | Protocol | `protocol.py` (`handle` `protocol.py::handle`, `answer` `protocol.py::answer`, `era` `protocol.py::era`) | One JSON-RPC request in, one reply out ([Eras](./eras.md)) |
 | Worker | `worker.py` (`submit` `worker.py::submit`, `work` `worker.py::work`, `call` `worker.py::call`, `cancel_call` `worker.py::cancel_call`, `cancel_item` `worker.py::cancel_item`) | Queue, thread, cancel flags, checks before a tool runs |
-| Registry | `registry.py` (`TOOLS` `registry.py::TOOLS`, `RESOURCES` `registry.py::RESOURCES`, `PROMPTS` `registry.py::PROMPTS`) | Tools with schemas, resources, prompts |
+| Registry | `registry.py` (`TOOLS` `registry.py::TOOLS`, `RESOURCES` `registry.py::RESOURCES`, `PROMPTS` `prompts.py::PROMPTS`) | Tools with schemas, resources, prompts |
 | Logs, settings | `logs.py` (9 lines); `config.py` (`MAX_QUEUE` `config.py::MAX_QUEUE`, `MIN_TOKEN` `config.py::MIN_TOKEN`, `MAX_BODY` `config.py::MAX_BODY`, `HTTP_TIMEOUT` `config.py::HTTP_TIMEOUT`, `MAX_TEXT` `config.py::MAX_TEXT`) | The one stderr writer; the limits, with numbers in [E3](./evidence.md#e3-the-limits-the-server-applies) |
 
 Layers: 7 entry point, 6 transports, 5 protocol, 4 worker, 3 registry, 0 logs ([How it works](../how-it-works.md#layers); `LAYERS`, `tests/test_architecture.py::LAYERS`).

@@ -55,7 +55,7 @@ def number_or_text(text):
 
 
 def pid_of(process):
-    """Returns the pid of a <process> cell, or None (the same reading as perf_report.pid_of, which cannot be imported here)."""
+    """Returns the pid of a <process> cell, or None (the same reading as perf_report_tables.pid_of, which cannot be imported here)."""
     pid = process.find("pid")
     try:
         return int(pid.attrib.get("fmt") or pid.text) if pid is not None and (pid.text or pid.attrib.get("fmt")) else None

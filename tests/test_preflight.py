@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 import support  # noqa: F401  (puts src/ on sys.path)
-from metal_gpu_trace import config, paths, perf_record_windows, preflight, recording
+from metal_gpu_trace import call_context, config, paths, perf_record_windows, perf_report_host, preflight, recording
 
 Usage = collections.namedtuple("Usage", "total used free")
 GB = 2**30
@@ -251,7 +251,7 @@ def test_unreadable_screen_state_passes(tmp_path):
             raise OSError("no ioreg")
         kw["read"] = broken
         preflight.check(**kw)
-        assert preflight.perf_report.screen_locked(broken) is None
+        assert perf_report_host.screen_locked(broken) is None
 
 
 def make_lock(tmp_path, pid):
@@ -429,9 +429,9 @@ def test_preflight_failure_starts_no_process(tmp_path):
 
 
 def test_first_progress_says_the_worst_case(tmp_path):
-    saved = recording.progress, config.PACKAGE_DIR, config.OUT
+    saved = call_context.progress, config.PACKAGE_DIR, config.OUT
     seen = []
-    recording.progress = lambda done, total, message: seen.append((done, total, message))
+    call_context.progress = lambda done, total, message: seen.append((done, total, message))
     config.OUT = tmp_path
     config.PACKAGE_DIR = tmp_path  # no perf_record.sh here: the run fails right after its first progress line
     try:
@@ -440,7 +440,7 @@ def test_first_progress_says_the_worst_case(tmp_path):
         except (paths.ToolError, OSError, FileNotFoundError):
             pass
     finally:
-        recording.progress, config.PACKAGE_DIR, config.OUT = saved
+        call_context.progress, config.PACKAGE_DIR, config.OUT = saved
     limit = recording.deadline(20)
     assert seen[0] == (0, limit, f"recording: up to {limit} s including read-back"), seen
 
@@ -574,27 +574,27 @@ def never_sleeps(seconds):
 
 def test_a_quiet_gpu_is_read_once_without_waiting():
     read = sequence_reader(ioreg_with(3))
-    assert preflight.perf_report.gpu_load(read, never_sleeps) == {"device_pct": 3.0, "samples": 1}
+    assert perf_report_host.gpu_load(read, never_sleeps) == {"device_pct": 3.0, "samples": 1}
     assert len(read.calls) == 1 and read.calls[0][0] == "ioreg", read.calls
 
 
 def test_a_loaded_gpu_is_read_three_times_and_averaged():
     slept = []
     read = sequence_reader(ioreg_with(60), ioreg_with(40), ioreg_with(20))
-    got = preflight.perf_report.gpu_load(read, slept.append)
+    got = perf_report_host.gpu_load(read, slept.append)
     assert got == {"device_pct": 40.0, "samples": 3} and slept == [0.25, 0.25], (got, slept)
 
 
 def test_with_several_accelerators_the_busiest_counts_and_nonsense_is_ignored():
-    assert preflight.perf_report.gpu_load(sequence_reader(ioreg_with(2, 7)), never_sleeps)["device_pct"] == 7.0
-    assert preflight.perf_report.gpu_load(sequence_reader(ioreg_with(250, 1000, 4)), never_sleeps)["device_pct"] == 4.0
+    assert perf_report_host.gpu_load(sequence_reader(ioreg_with(2, 7)), never_sleeps)["device_pct"] == 7.0
+    assert perf_report_host.gpu_load(sequence_reader(ioreg_with(250, 1000, 4)), never_sleeps)["device_pct"] == 4.0
 
 
 def test_an_unreadable_gpu_load_is_none_never_zero():
     for answer in ("", "no gpu here", OSError("no ioreg"), ioreg_with(250)):
-        assert preflight.perf_report.gpu_load(sequence_reader(answer), never_sleeps) is None, answer
+        assert perf_report_host.gpu_load(sequence_reader(answer), never_sleeps) is None, answer
     # a failed second look keeps the first reading
-    got = preflight.perf_report.gpu_load(sequence_reader(ioreg_with(50), OSError("gone"), OSError("gone")), lambda s: None)
+    got = perf_report_host.gpu_load(sequence_reader(ioreg_with(50), OSError("gone"), OSError("gone")), lambda s: None)
     assert got == {"device_pct": 50.0, "samples": 1}, got
 
 
@@ -633,7 +633,7 @@ def test_check_records_on_a_busy_gpu(tmp_path):
 
 
 def test_the_real_gpu_load_of_this_mac_is_a_percentage_or_unknown():
-    load = preflight.perf_report.gpu_load()
+    load = perf_report_host.gpu_load()
     assert load is None or (0 <= load["device_pct"] <= 100 and 1 <= load["samples"] <= 3), load
 
 
@@ -643,10 +643,10 @@ def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
     import io
     from metal_gpu_trace import cli, registry, worker
     assert registry.TOOLS["perf_setup"][2]["readOnlyHint"] is True
-    saved = os.environ.get("PERF_MIN_FREE_GB"), config.OUT, preflight.perf_report.gpu_load
+    saved = os.environ.get("PERF_MIN_FREE_GB"), config.OUT, perf_report_host.gpu_load
     os.environ["PERF_MIN_FREE_GB"], config.OUT = "999999999", tmp_path / "runs"
     # both answers sample the real GPU a moment apart; a fixed load keeps a busy Mac from making them differ
-    preflight.perf_report.gpu_load = lambda *_: {"device_pct": 0.0, "samples": 1}
+    perf_report_host.gpu_load = lambda *_: {"device_pct": 0.0, "samples": 1}
     try:
         result = worker.call("perf_doctor", {})
         printed = io.StringIO()
@@ -657,7 +657,7 @@ def test_perf_doctor_tool_says_what_the_doctor_command_says(tmp_path):
             os.environ.pop("PERF_MIN_FREE_GB")
         else:
             os.environ["PERF_MIN_FREE_GB"] = saved[0]
-        config.OUT, preflight.perf_report.gpu_load = saved[1], saved[2]
+        config.OUT, perf_report_host.gpu_load = saved[1], saved[2]
     report = result["structuredContent"]
     assert not result.get("isError") and report["ok"] is False and code == 2, (result, code)
     lines = printed.getvalue().splitlines()

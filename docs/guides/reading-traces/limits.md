@@ -17,7 +17,7 @@
 | 5 | A table is read from the **first run** of the trace only (`run[@number="1"]`) | `traces.py::windows_of`, `perf_report.py::table_xpath` | Confirmed |
 | 6 | A `.trace` is readable only while it exists: after a normal recording it is deleted, and `trace_query` says so | `perf_report.py::export` | Confirmed |
 | 7 | `perf_export_trace` has one slice per frame on one track, and leaves out frames the summary left out | `traces.py::tool_perf_export_trace` | Confirmed |
-| 8 | Two page-size defaults: `registry.py::PAGE` says "default 50" for every paged tool, but `capture_records` has `limit=100` | `traces.py::tool_trace_query`, `registry.py::PAGE`, `registry.py::TOOLS` | Confirmed |
+| 8 | Two page-size defaults: `tool_schemas.py::PAGE` says "default 50" for every paged tool, but `capture_records` has `limit=100` | `traces.py::tool_trace_query`, `tool_schemas.py::PAGE`, `registry.py::TOOLS` | Confirmed |
 | 9 | A summary of a capture with many debug groups has no `limit`, so it can exceed the 40 000-character cap with no way to ask for less | `traces.py::tool_trace_query`, `worker.py::_merge` | Probable (F2) |
 | 10 | The unit of a time cell in `trace_query` pages (Instruments' text) can differ from the nanoseconds the windows use | `traces.py::tables_file`, `traces.py::tool_trace_query` | Probable |
 | 11 | The size of a real `capture` file and the duration of one export of a real table were not measured | | Not reproduced |

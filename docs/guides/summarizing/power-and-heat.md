@@ -49,7 +49,7 @@ The rules in the code (`power_state`, `perf_report_host.py::power_state`):
 
 The block exists only when the summary has a `machine` block. `machine` is `null` in the JSON when this Mac is not the one
 that recorded the trace (its RAM or macOS version differs from the trace's device) or when a fact about the machine cannot
-be read (`machine_info`, `perf_report.py::machine_info`). Then there is no `power` either.
+be read (`machine_info`, `perf_report_host.py::machine_info`). Then there is no `power` either.
 
 ## What `changed` means
 

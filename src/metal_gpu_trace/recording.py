@@ -1,5 +1,4 @@
-"""Recording a run: perf_record and perf_attach, the layer overrides, memory pressure and cancellation."""
-import hashlib
+"""Recording a run: perf_record and perf_attach, memory pressure and cancellation."""
 import json
 import math
 import os
@@ -11,14 +10,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
-from metal_gpu_trace import app_events, app_metrics, config, crash_reports, disk_io, fingerprint, graphics_stack, metrics, paths, perf_report, preflight, quick_report, retention, workloads
+from metal_gpu_trace import app_events, app_metrics, call_context, config, crash_reports, disk_io, fingerprint, metrics, paths, perf_report, perf_report_host, preflight, quick_report, retention, run_identity, workloads
 from metal_gpu_trace import background_load as loadgen  # `background_load` is also perf_record's argument
 
 
-TIERS = ("quick", "light", "standard", "deep")
 # a watched recording's window: Windows keeps its 30 s of frames; xctrace kept about 5 s of Metal frames with 30 s or 60 s
 # windows in a probe (0.5 s with 5 s)
 WATCH_S = 30
@@ -29,8 +26,8 @@ def resolve_tier(tier, memory, counters):
     """Returns (memory, counters, keep_trace) for a capture tier: quick and light record neither Metal memory nor counters,
     standard the Metal memory, deep also the GPU counters and keeps the .trace (subject to METAL_TRACE_MAX_DISK_MB).
     A `memory` or `counters` that is not None replaces that part of the tier."""
-    if tier not in TIERS:
-        raise paths.ToolError(f"tier is one of {', '.join(TIERS)}")
+    if tier not in config.TIERS:
+        raise paths.ToolError(f"tier is one of {', '.join(config.TIERS)}")
     if not all(value is None or isinstance(value, bool) for value in (memory, counters)):
         raise paths.ToolError("memory and counters are true or false")
     base_memory, base_counters, keep_trace = {"quick": (False, False, False), "light": (False, False, False), "standard": (True, False, False),
@@ -180,12 +177,12 @@ def wait_for_process(process, wait_s):
     end = time.monotonic() + wait_s
     while not process_running(process):
         left = end - time.monotonic()
-        if cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("cancelled while waiting for the program")
         if left <= 0:
             raise paths.ToolError(f"no running process matched {process} within {wait_s:g} s; start the program, or "
                                   "raise wait_s (at most 120)")
-        progress(wait_s - left, wait_s, f"waiting for {process}: {int(left) + 1} s left")
+        call_context.progress(wait_s - left, wait_s, f"waiting for {process}: {int(left) + 1} s left")
         time.sleep(min(1.0, left))
 
 
@@ -204,301 +201,16 @@ def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
     return record(label, seconds, "attach", "-", "-", [str(process)], memory_faults=memory_faults)
 
 
-# the Direct3D DLLs a translation layer replaces (Mullion's README lists the same five for its overrides)
-LAYER_DLLS = ("d3d12", "d3d12core", "d3d11", "d3d10core", "dxgi")
-
-
-def registry_overrides(prefix):
-    """Returns the prefix's [Software\\Wine\\DllOverrides] entries for LAYER_DLLS from its user.reg."""
-    reg, found, inside = prefix / "user.reg", {}, False
-    if not reg.is_file():
-        return found
-    for line in reg.read_text(errors="replace").splitlines():
-        if line.startswith("["):
-            inside = line.lower().startswith("[software\\\\wine\\\\dlloverrides]")
-        elif inside and line.startswith('"') and "=" in line:
-            name, value = (part.strip().strip('"') for part in line.split("=", 1))
-            if name.lstrip("*").lower() in LAYER_DLLS:
-                found[name] = value
-    return found
-
-
-def wine_version(printed):
-    """Returns the one-line version `wine --version` printed: CrossOver's "Product Name" and "Public Version" lines
-    joined, a plain Wine's line as is, or None when it printed nothing."""
-    lines = [line.strip() for line in printed.splitlines() if line.strip()]
-    fields = dict(line.split(": ", 1) for line in lines if ": " in line)
-    if "Product Name" in fields and "Public Version" in fields:
-        return f"{fields['Product Name']} {fields['Public Version']}"
-    return lines[0] if lines else None
-
-
-def is_32bit(program):
-    """Returns whether a Windows program is a 32-bit one, from its PE header. A .NET program says 32 bits also when it
-    runs as 64 (AnyCPU), so it counts as 64, and so does a file that is missing or is no PE."""
-    try:
-        with open(program, "rb") as f:
-            head = f.read(64)
-            if len(head) < 64 or head[:2] != b"MZ":
-                return False
-            f.seek(int.from_bytes(head[60:64], "little"))
-            pe = f.read(24 + 224)  # signature, file header and the optional header of a 32-bit program
-    except OSError:
-        return False
-    if len(pe) < 24 + 96 or pe[:4] != b"PE\0\0" or pe[4:6] != b"\x4c\x01":
-        return False
-    directories = int.from_bytes(pe[24 + 92:24 + 96], "little")
-    return directories <= 14 or not any(pe[24 + 208:24 + 216])  # data directory 14: the .NET header
-
-
-def runs_on_arm64(wine):
-    """Returns whether a Wine's own program is built for arm64, from its Mach-O header; False for a script."""
-    try:
-        with open(pathlib.Path(wine, "bin", "wine"), "rb") as f:
-            head = f.read(4096)
-    except OSError:
-        return False
-    arm64 = 0x0100000C
-    if head[:4] == b"\xcf\xfa\xed\xfe":
-        return int.from_bytes(head[4:8], "little") == arm64
-    if head[:4] != b"\xca\xfe\xba\xbe":
-        return False
-    count = min(int.from_bytes(head[4:8], "big"), 16)  # a universal program: 20 bytes per architecture
-    return any(int.from_bytes(head[8 + 20 * i:12 + 20 * i], "big") == arm64 for i in range(count))
-
-
-def layer_of(wine, prefix, program_env="", program=None):
-    """Returns what identifies the translation layer a recording runs on: the Wine version, the overrides in force
-    and the size and SHA-256 of LAYER_DLLS in Wine and in the prefix, with a short fingerprint of all of it. A 32-bit
-    `program` loads other files than a 64-bit one: its own are read, and `bits` says so. It is read before the
-    program runs, so it is where Wine is expected to look: `graphics_api.files` has what was loaded."""
-    # NAME=/an/absolute/path keeps only the file name, so summaries can be shared
-    pairs = [pair.partition("=") for pair in program_env.split()]
-    env = " ".join(f"{k}={pathlib.Path(v).name}" if s and v.startswith("/") else k + s + v for k, s, v in pairs)
-    if wine == "native":
-        return {"none": "native Metal, no translation layer", "program_env": env}
-    if wine == "attach":
-        return {"unknown": "an attached process's Wine and prefix are not known", "program_env": env}
-    wine, prefix = pathlib.Path(wine), pathlib.Path(prefix)
-    try:
-        version = wine_version(subprocess.run([str(wine / "bin" / "wine"), "--version"], capture_output=True, text=True,
-                                              timeout=30).stdout)
-    except (OSError, subprocess.TimeoutExpired):
-        version = None
-    caller = os.environ.get("WINEDLLOVERRIDES")
-    windows, bits32 = prefix / "drive_c" / "windows", program is not None and is_32bit(program)
-    dll_path = graphics_stack.variable("WINEDLLPATH", program_env, os.environ) or ""
-    folders = graphics_stack.dll_folders(wine, bits32, dll_path)
-    # Direct3D 8 and 9 count where WINEDLLPATH brings them (DXVK, mtld3d): on every run they would change old fingerprints
-    names = [*LAYER_DLLS, *(name for name in ("d3d8", "d3d9") if any((folder / f"{name}.dll").is_file() for folder in folders[:-1]))]
-    # a prefix made for 32 bits only has no syswow64
-    system = windows / ("syswow64" if bits32 and (windows / "syswow64").is_dir() else "system32")
-    identity = {
-        "wine": wine.name, "wine_version": version, **({"bits": 32} if bits32 else {}),
-        # what perf_record.sh passes, then the prefix's registry entries
-        "overrides": {"environment": f"{caller};mscoree=;mshtml=" if caller else "mscoree=;mshtml=",
-                      "registry": registry_overrides(prefix)},
-        "dlls": {name: {"builtin": workloads.file_id(folders[-1] / f"{name}.dll"),
-                        **({"dll_path": given} if (given := next(filter(None, (workloads.file_id(folder / f"{name}.dll") for folder in folders[:-1])), None)) else {}),
-                        "prefix": workloads.file_id(system / f"{name}.dll"),
-                        **({"prefix_is_builtin": True} if graphics_stack.stands_for_builtin(system / f"{name}.dll") else {})}
-                 for name in names},
-    }
-    # a prefix copy identical to Wine's (Wine's first boot makes one) is the same DLL, so it changes nothing
-    layer_hash = hashlib.sha256(json.dumps({**identity, "dlls": effective_dlls(identity)},
-                                            sort_keys=True).encode()).hexdigest()[:12]
-    return {"fingerprint": layer_hash, **identity, "dll_path": [pathlib.Path(folder).name for folder in dll_path.split(":") if folder],
-            "program_env": env}
-
-
-def effective_dlls(layer):
-    """Returns, per DLL, the copy Wine most likely loads: the prefix's when it exists and is not a stand-in for Wine's own,
-    else that of WINEDLLPATH, else Wine's."""
-    def pick(copies):
-        own = copies.get("dll_path") or copies.get("builtin")
-        return own if own and copies.get("prefix_is_builtin") else copies.get("prefix") or own
-    return {name: pick(copies) for name, copies in (layer.get("dlls") or {}).items()}
-
-
-layer_label = metrics.layer_label  # one copy, shared with the engines (metrics cannot import this module)
-
-
-def run_context(read=perf_report.read_command):
-    """Returns where a run came from: `git` (the 12-character commit and whether any tracked file of the whole
-    repository had changes; new untracked files do not count) of the repository that holds the project file, null when
-    there is no project file or its folder is not a git repository, `instruments` (xctrace's version), null where
-    xctrace is missing, and, when the project declares `sources`, a `sources` map of `{name: {commit, dirty} | null}`.
-    The GIT_* variables of the environment are dropped so they cannot point at another repository. No branch, path,
-    user or machine name: summaries are shared."""
-    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-
-    def ask(*argv):
-        try:
-            return read(argv, env=clean_env).strip()
-        except (OSError, subprocess.SubprocessError):
-            return None
-
-    def git_state(folder):
-        git = ("git", "--no-optional-locks", "-C", str(folder))
-        commit = ask(*git, "rev-parse", "--short=12", "HEAD")
-        changes = ask(*git, "status", "--porcelain", "--untracked-files=no") if commit else None
-        return {"commit": commit, "dirty": bool(changes)} if commit and changes is not None else None
-
-    project = config.PROJECT or {}
-    root = project.get("root")
-    xctrace = ask("xcrun", "xctrace", "version") or ""
-    version = re.search(r"version (\S+(?: \(\w+\))?)", xctrace)
-    out = {"git": git_state(root) if root else None,
-           "instruments": version.group(1) if version else None}
-    sources = project.get("sources")
-    if sources:
-        out["sources"] = {name: git_state(folder) for name, folder in sources.items()}
-    return out
-
-
-def context_change(sa, sb, a, b):
-    """Returns whether two runs share a context (commit, dirty flag, Instruments version); a run recorded before
-    0.26.0 is named in missing_in, and a run whose commit is unknown (no project file or no git repository) in
-    unknown_in: `same` is then null, because nothing says the code is the same. `same` keeps that meaning; when both
-    runs name their declared files (`fingerprint`) or variable names (`env_keys`), or when either run records extra
-    `sources`, the answer adds a `fingerprint`, `env_keys` or `sources` block of its own."""
-    ca, cb = sa.get("context"), sb.get("context")
-    missing = [r for r, context in ((a, ca), (b, cb)) if not context]
-    if missing:
-        return {"missing_in": missing}
-    unknown = [r for r, context in ((a, ca), (b, cb)) if not context.get("git")]
-    code = lambda c: {k: c.get(k) for k in ("git", "instruments")}
-    if unknown and code(ca) == code(cb):
-        out = {"same": None, "unknown_in": unknown}
-    elif code(ca) == code(cb):
-        out = {"same": True}
-    else:
-        out = {"same": False, "a": ca, "b": cb, **({"unknown_in": unknown} if unknown else {})}
-    files = fingerprint.compare(ca.get("fingerprint"), cb.get("fingerprint"))
-    if files:
-        out["fingerprint"] = files
-    if "env_keys" in ca and "env_keys" in cb:
-        ka, kb = set(ca["env_keys"]), set(cb["env_keys"])
-        out["env_keys"] = {"same": ka == kb, "only_a": sorted(ka - kb), "only_b": sorted(kb - ka)}
-    if "sources" in ca or "sources" in cb:
-        sa_src, sb_src = ca.get("sources") or {}, cb.get("sources") or {}
-        ka, kb = set(sa_src), set(sb_src)
-        # A source with no commit on either side (folder missing, not a repository) is unknown, not the same.
-        unknown = sorted(name for name in ka & kb if sa_src[name] is None or sb_src[name] is None)
-        changed = sorted(name for name in ka & kb if name not in unknown and sa_src[name] != sb_src[name])
-        only_a, only_b = sorted(ka - kb), sorted(kb - ka)
-        differs = bool(changed or only_a or only_b)
-        out["sources"] = {"same": False if differs else (None if unknown else True),
-                          "changed": changed, "only_a": only_a, "only_b": only_b, "unknown": unknown}
-    return out
-
-
-def layer_untold(summary):
-    """Whether the `layer` of a recording made before `dll_path` was kept may be another one: no DLL of a Wine built for
-    arm64 was found, and WINEDLLPATH was not read, so its fingerprint is the same for several layers."""
-    layer = summary.get("layer") or {}
-    copies = [found for found in (layer.get("dlls") or {}).values() if found]
-    blind = any(found.get("prefix") for found in copies) and not any(found.get("builtin") for found in copies)
-    return "dll_path" not in layer and bool(copies) and (blind or "WINEDLLPATH=" in (layer.get("program_env") or ""))
-
-
-def unknown_layers(runs):
-    """Returns the names of the `runs` ({name: summary} of two with equal Wine, overrides and bits) whose layer cannot be
-    compared: a version before `dll_path` took a prefix's stand-in for the DLL loaded, and did not say so."""
-    old = {run: s for run, s in runs.items() if "dll_path" not in s["layer"] and s["layer"].get("dlls")}
-    untold = [run for run, s in runs.items() if layer_untold(s)]
-    one, two = (s["layer"] for s in runs.values())
-    ea, eb = effective_dlls(one), effective_dlls(two)
-    differs = {name for name in {*ea, *eb} if ea.get(name) != eb.get(name)}
-
-    def wines(layer, name):
-        """Wine's own copy of a DLL, where the prefix has another that may be a stand-in for it."""
-        copies = (layer.get("dlls") or {}).get(name) or {}
-        return copies.get("builtin") if copies.get("prefix") else None
-    if len(old) == 2:
-        hidden = any(wines(one, name) != wines(two, name) for name in {*ea, *eb})
-        return [] if differs else untold or (list(old) if hidden else [])
-    if len(old) == 1 and not untold:
-        (run, summary), new = next(iter(old.items())), eb if next(iter(old)) == next(iter(runs)) else ea
-        return [run] if differs and all(new.get(name) and wines(summary["layer"], name) == new[name] for name in differs) else []
-    return untold
-
-
-def same_files(ga, gb, la, lb):
-    """Returns whether two runs that say which files they loaded used one layer, and the names of the files that are not the
-    same. A DLL that only one of them loaded is no other layer: a program may take another Direct3D, or end before it."""
-    fa, fb = ga["files"], gb["files"]
-    other = {name for name in {*fa, *fb} if fa.get(name) != fb.get(name)}
-    ea, eb = effective_dlls(la), effective_dlls(lb)
-    same = all((name in fa) != (name in fb) and ea.get(name.removesuffix(".dll")) == eb.get(name.removesuffix(".dll")) for name in other)
-    for key in ("translation_layer", "driver"):
-        same = same and ga.get(key) == gb.get(key)
-    return same, [] if same else sorted(other)
-
-
-def layer_change(sa, sb, a, b):
-    """Returns whether two runs share a translation layer, which DLLs differ and whether the program's variables
-    differ; a run recorded before 0.6.0, or with perf_record.sh by hand, is named in missing_in, and one whose layer was not
-    well told (layer_untold) in unknown_in: `same` is then null, unless something else already tells the two apart."""
-    la, lb = sa.get("layer"), sb.get("layer")
-    missing = [r for r, layer in ((a, la), (b, lb)) if not layer]
-    if missing:
-        return {"missing_in": missing, "hint": "runs recorded before version 0.6.0, or with perf_record.sh by hand, "
-                                               "do not name their layer"}
-    def identity(layer):
-        return (layer_label(layer).split(" ", 1)[-1], layer.get("overrides"), effective_dlls(layer), layer.get("bits"))
-    same = layer_label(la) == layer_label(lb) if "fingerprint" not in la or "fingerprint" not in lb \
-        else identity(la) == identity(lb)
-    # the files each program had loaded, when both runs say: they also tell a Vulkan driver, and a DLL outside LAYER_DLLS
-    ga, gb = (s.get("graphics_api") or {} for s in (sa, sb))
-    other_files, alike = [], all(la.get(key) == lb.get(key) for key in ("wine_version", "overrides", "bits"))
-    env = {"program_env": {"a": la.get("program_env"), "b": lb.get("program_env")}} if la.get("program_env") != lb.get("program_env") else {}
-    if ga.get("files") and gb.get("files"):
-        # what was loaded settles it: the DLLs of `layer` are where Wine was expected to look before the program ran
-        same, other_files = same_files(ga, gb, la, lb)
-        same, unknown = same and alike, []
-    else:
-        unknown = unknown_layers({"a": sa, "b": sb}) if alike else []
-    if unknown:
-        return {"same": None, "unknown_in": [{"a": a, "b": b}[run] for run in unknown], "a": layer_label(la), "b": layer_label(lb),
-                "note": "not known: those runs are from a version that could not tell the layers of this Wine apart; record again to compare", **env}
-    out = {"same": same, "a": layer_label(la), "b": layer_label(lb),
-           "differs": [d for d in (*LAYER_DLLS, "d3d8", "d3d9") if effective_dlls(la).get(d) != effective_dlls(lb).get(d)],
-           "note": "same layer: the change comes from the program, its settings or run-to-run noise" if same else
-                   "different layers: this compares two layers, not one change"}
-    if same and out["differs"]:
-        out["note"] += "; the DLLs in `differs` are not among the files either program loaded"
-    if other_files:
-        out["loaded_differs"] = other_files
-    if not same and la.get("bits") != lb.get("bits"):
-        out["note"] += "; one runs a 32-bit program and the other does not"
-    return {**out, **env}
-RUN = threading.local()  # the cancel event and progress sender of the tool call this thread is serving
-
-
-def cancelled():
-    """Returns whether the client cancelled the tool call this thread is serving."""
-    event = getattr(RUN, "cancel", None)
-    return bool(event and event.is_set())
-
-
-def progress(done, total, message):
-    """Tells the client how far the running tool call is, when it asked for progress; a no-op otherwise."""
-    send = getattr(RUN, "progress", None)
-    if send:
-        send(done, total, message)
-
-
 def cooldown(seconds):
     """Rests for `seconds` between two recordings, a laptop cooling off, in slices of at most 1 s: each sends a progress
     line, and a cancelled call ends it with a ToolError, so no further recording starts."""
     total = left = float(seconds)
     while True:
-        if cancelled():
+        if call_context.cancelled():
             raise paths.ToolError("cancelled while cooling down")
         if left <= 0:
             return
-        progress(total - left, total, f"cooling down: {math.ceil(left)} s left")
+        call_context.progress(total - left, total, f"cooling down: {math.ceil(left)} s left")
         step = min(1.0, left)
         time.sleep(step)
         left -= step
@@ -685,7 +397,7 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
     """Adds `layer`, the run's `context` and `tier` to the summary, applies METAL_TRACE_MAX_DISK_MB (the run just recorded
     is `json_path`'s; not while another recording runs, whose .trace is being written into the same folder): when files
     had to go, notes it in the summary's `retention`; writes the JSON and returns the summary. Both engines end here."""
-    summary["layer"], summary["context"] = layer, run_context()
+    summary["layer"], summary["context"] = layer, run_identity.run_context()
     if load:  # stopped here so the stats are in the summary; the recording is over by now
         summary["background_load"] = {"kinds": list(load[1]), "children": loadgen.stop(load[0])}
     # fingerprint is left out when empty; env_keys is kept even then, so a run with no variables still compares to one with some
@@ -721,7 +433,7 @@ def finish(summary, json_path, layer, tier, app_file=None, context_extra=None, s
         if removed["removed"]:
             summary["retention"] = removed
     paths.write_file(json_path, json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
-    RUN.last_run = json_path.stem  # perf_record's reply links to it
+    call_context.RUN.last_run = json_path.stem  # perf_record's reply links to it
     return summary
 
 
@@ -789,23 +501,23 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     env.pop("PERF_QUICK", None)
     if tier == "quick":
         env["PERF_QUICK"] = "1"
-    if wine not in ("native", "attach") and is_32bit(pathlib.Path(workdir, command[0])) and runs_on_arm64(wine):
+    if wine not in ("native", "attach") and run_identity.is_32bit(pathlib.Path(workdir, command[0])) and run_identity.runs_on_arm64(wine):
         env["PERF_FOLLOW"] = "1"  # this Wine opens a 32-bit program as another process than the launched one
     if watch:
         env["PERF_WATCH"], env["PERF_WATCH_S"] = str(events_file), str(WATCH_S)
     added = [name for name, on in (("Metal GPU Counters", counters), (perf_report.VM_INSTRUMENT, memory_faults)) if on]
     if added:
         env["PERF_INSTRUMENTS"] = ";".join(filter(None, [os.environ.get("PERF_INSTRUMENTS", ""), *added]))
-    layer = layer or layer_of(wine, prefix, env["PERF_ENV"], pathlib.Path(workdir, command[0]))
+    layer = layer or run_identity.layer_of(wine, prefix, env["PERF_ENV"], pathlib.Path(workdir, command[0]))
     # Virtual Memory Trace adds a long export like the counters' (about 1 000 rows per recorded second)
     limit = deadline(seconds, True) if (counters or memory_faults) and sys.platform != "win32" else deadline(seconds)
-    progress(0, limit, worst_case_message(limit, sys.platform == "win32"))
+    call_context.progress(0, limit, worst_case_message(limit, sys.platform == "win32"))
     if sys.platform == "win32":
         from metal_gpu_trace import perf_record_windows  # here, not at import: the module may have been imported elsewhere
         try:
             summary, json_path = perf_record_windows.record_windows(
                 label, int(seconds), wine, prefix, workdir, command, env["PERF_ENV"],
-                out_dir=config.OUT, timeout=deadline(seconds), cancelled=cancelled, progress=progress,
+                out_dir=config.OUT, timeout=deadline(seconds), cancelled=call_context.cancelled, progress=call_context.progress,
                 lock_path=config.LOCK, **({"watch": events_file, "watch_s": WATCH_S} if watch else {})
             )
         except (RuntimeError, ValueError) as error:
@@ -814,7 +526,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             raise paths.ToolError(f"recording failed: {error}") from error
         return finish(summary, json_path, layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir,
                       events_file=events_file, load=load, watch=watch, shot_lag=shot_lag)
-    power_start = perf_report.power_state()
+    power_start = perf_report_host.power_state()
     before = set(config.OUT.glob(f"{label}_*"))
     tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp"))
     ktraces = set(tmp.glob("instruments*.ktrace"))
@@ -825,7 +537,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
     started, ticks = time.monotonic(), 0
     while True:
         left = limit - (time.monotonic() - started)
-        if left <= 0 or cancelled():
+        if left <= 0 or call_context.cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
             group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
             leads = (tier == "quick" and group and leader_name(group)) or (pathlib.Path(command[0]).name if command else "")
@@ -860,7 +572,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             ticks += 1
             if ticks % config.PROGRESS_TICKS == 0:
                 done = time.monotonic() - started
-                progress(done, limit, f"recording and reading back: {int(done)} s of up to {limit} s")
+                call_context.progress(done, limit, f"recording and reading back: {int(done)} s of up to {limit} s")
     new = sorted(set(config.OUT.glob(f"{label}_*.json")) - before)
     if proc.returncode or not new:
         reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
@@ -887,7 +599,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                               f"of recording, and its summary was not saved{kept}; check that it starts (under Wine: "
                               f"the Wine build, the prefix and the program's own log){hint_text}")
     if isinstance(summary.get("machine"), dict):  # the machine is known: say its power state at both ends
-        summary["machine"]["power"] = perf_report.power_block(power_start, perf_report.power_state())
+        summary["machine"]["power"] = perf_report_host.power_block(power_start, perf_report_host.power_state())
     return finish(summary, new[-1], layer, tier, app_file, context_extra, shots=shots, shot_dir=shot_dir, events_file=events_file, load=load,
                   watch=watch, shot_lag=shot_lag)
 
@@ -907,7 +619,7 @@ def crash_block(summary):
     # only the launched process's own crash is waited for; summarizing usually takes longer than macOS's ~5 s anyway
     wait = CRASH_WAIT_S if crash_reports.crashed(process.get("termination-reason")) else 0
     return crash_reports.find(config.CRASH_REPORTS, int(pid), start, start + int(duration * 1000), wait_s=wait,
-                              sleep=lambda s: None if cancelled() else time.sleep(s))
+                              sleep=lambda s: None if call_context.cancelled() else time.sleep(s))
 
 
 def crash_text(crash):

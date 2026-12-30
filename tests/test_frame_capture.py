@@ -9,7 +9,7 @@ import time
 import types
 
 import support
-from metal_gpu_trace import config, frame_capture, paths, recording, registry, retention, run_delete, traces
+from metal_gpu_trace import call_context, config, frame_capture, paths, registry, retention, run_delete, traces
 
 # answers as gpucapture 1.0 does: a foreign process, one macOS lets nobody capture, and the program, whose first window
 # (a launcher's) drew many frames and stopped while the second goes on
@@ -256,7 +256,7 @@ def test_a_capture_that_fills_the_disk_is_stopped(patches, tmp_path):
 def test_a_cancelled_capture_stops_the_program(patches, tmp_path):
     out, program = stage(patches, tmp_path)
     event = threading.Event()
-    recording.RUN.cancel = event
+    call_context.RUN.cancel = event
 
     def cancel_once_it_runs():
         while not (program.parent / "pid").exists():
@@ -267,7 +267,7 @@ def test_a_cancelled_capture_stops_the_program(patches, tmp_path):
         threading.Thread(target=cancel_once_it_runs, daemon=True).start()
         assert "cancelled" in raises(shoot, program, seconds=60)
     finally:
-        recording.RUN.cancel = None
+        call_context.RUN.cancel = None
     nothing_left(out, program)
 
 

@@ -2,7 +2,7 @@
 import json
 
 import support  # noqa: F401  (puts src/ on sys.path)
-from metal_gpu_trace import analysis, config, experiments, fingerprint, paths, recording
+from metal_gpu_trace import analysis, config, experiments, fingerprint, paths, recording, run_identity
 
 
 class Readable:
@@ -106,11 +106,11 @@ def summary_with(context):
 def test_context_change_keeps_same_for_code_and_reports_files_and_variables_apart():
     one = summary_with({"env_keys": ["A"], "fingerprint": [{"name": "g", "sha256": "a" * 16, "size": 1}]})
     two = summary_with({"env_keys": ["A", "B"], "fingerprint": [{"name": "g", "sha256": "b" * 16, "size": 1}]})
-    got = recording.context_change(one, two, "a", "b")
+    got = run_identity.context_change(one, two, "a", "b")
     assert got["same"] is True, "the commit is the same: `same` keeps its meaning"
     assert got["fingerprint"] == {"same": False, "changed": ["g"]}, got
     assert got["env_keys"] == {"same": False, "only_a": [], "only_b": ["B"]}, got
-    plain = recording.context_change(summary_with({}), summary_with({}), "a", "b")
+    plain = run_identity.context_change(summary_with({}), summary_with({}), "a", "b")
     assert plain == {"same": True}, "runs recorded before 0.32 gain no keys"
 
 
@@ -175,26 +175,26 @@ def test_perf_ab_without_declared_files_asks_nothing_of_them(tmp_path):
 
 def test_the_summary_gets_the_variable_names_and_the_files(tmp_path):
     summary = {"gpu": {"intervals": 1}}
-    saved = recording.run_context, config.MAX_DISK_MB
-    recording.run_context, config.MAX_DISK_MB = (lambda: {"git": None, "instruments": None}), 0
+    saved = run_identity.run_context, config.MAX_DISK_MB
+    run_identity.run_context, config.MAX_DISK_MB = (lambda: {"git": None, "instruments": None}), 0
     try:
         got = recording.finish(summary, tmp_path / "r.json", None, None,
                                context_extra={"env_keys": ["A"], "fingerprint": []})
         again = recording.finish({"gpu": {}}, tmp_path / "s.json", None, None)
     finally:
-        recording.run_context, config.MAX_DISK_MB = saved
+        run_identity.run_context, config.MAX_DISK_MB = saved
     assert got["context"] == {"git": None, "instruments": None, "env_keys": ["A"]}, "an empty fingerprint is left out"
     assert again["context"] == {"git": None, "instruments": None}, again
 
 
 def test_a_run_without_variables_still_compares_its_variable_names(tmp_path):
     """The A side of an A/B has no variables: its empty list must be kept, or no env_keys block is ever reported."""
-    saved = recording.run_context, config.MAX_DISK_MB
-    recording.run_context, config.MAX_DISK_MB = (lambda: {"git": None, "instruments": None}), 0
+    saved = run_identity.run_context, config.MAX_DISK_MB
+    run_identity.run_context, config.MAX_DISK_MB = (lambda: {"git": None, "instruments": None}), 0
     try:
         a = recording.finish({"gpu": {}}, tmp_path / "a.json", None, None, context_extra={"env_keys": []})
         b = recording.finish({"gpu": {}}, tmp_path / "b.json", None, None, context_extra={"env_keys": ["PROOF_VAR"]})
     finally:
-        recording.run_context, config.MAX_DISK_MB = saved
-    got = recording.context_change({"context": a["context"]}, {"context": b["context"]}, "a", "b")
+        run_identity.run_context, config.MAX_DISK_MB = saved
+    got = run_identity.context_change({"context": a["context"]}, {"context": b["context"]}, "a", "b")
     assert got["env_keys"] == {"same": False, "only_a": [], "only_b": ["PROOF_VAR"]}, got

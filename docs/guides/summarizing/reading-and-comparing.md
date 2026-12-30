@@ -18,7 +18,7 @@ Example: a program that compiles shaders in its first 3 seconds looks slow if th
 
 | Recomputed or not | How |
 |---|---|
-| `frames`, `frame_gpu_ms`, `frame_interval_ms`, `fps_estimate`, the lows, stutter, jitter | recomputed through the same `perf_report.frame_pacing` (`analysis.py::steady_summary`) |
+| `frames`, `frame_gpu_ms`, `frame_interval_ms`, `fps_estimate`, the lows, stutter, jitter | recomputed through the same `perf_report_frames.frame_pacing` (`analysis.py::steady_summary`) |
 | the hitch count | gaps over the stored `threshold_ms`, with a tolerance of 0.002 ms because `frames.csv` rounds starts to 0.001 ms (`analysis.py::CSV_TOL_MS`, `analysis.py::steady_summary`) |
 | Metal memory `peak` | recomputed from the kept frames |
 | `gpu.start_latency_ms`, `thermal_state_share`, `process_rss_mib`, `process_footprint_mib`, `encoders`, `gpu_idle`, `gpu_counters` | stay whole-run; `steady.whole_run` lists them (`analysis.py::steady_summary`) |

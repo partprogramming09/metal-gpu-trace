@@ -14,10 +14,12 @@ Antes de tocar documentación, lee `.claude/ROUTING.md`. Mapa de piezas y flujo:
 
 ## Where things live
 
-- Server and tools: `metal_trace_mcp.py` (`INSTRUCTIONS`, the text clients read), `registry.py` (tools, resources,
-  prompts), `protocol.py`, `stdio.py`, `http_transport.py`, `worker.py` (JSON-RPC).
-- Recording: `recording.py`, `perf_record.sh` (macOS), `perf_record_windows.py` (Windows engine).
-- Summaries: `perf_report.py` (macOS `.trace`), `gputrace_read.py` (`.gputrace`), `metrics.py` (the numbers both
+- Server and tools: `metal_trace_mcp.py` (`INSTRUCTIONS`, the text clients read), `registry.py` (tools, resources),
+  `tool_schemas.py`, `prompts.py`, `protocol.py`, `stdio.py`, `http_transport.py`, `worker.py` (JSON-RPC),
+  `call_context.py` (cancel and progress of the running call).
+- Recording: `recording.py`, `perf_record.sh` (macOS), `perf_record_windows.py` (Windows engine),
+  `run_identity.py` (the layer and commit of a run, also read by the analysis).
+- Summaries: `perf_report.py` (macOS `.trace`; `perf_report_tables.py` reads each table), `gputrace_read.py` (`.gputrace`), `metrics.py` (the numbers both
   engines share, and `SCHEMA_VERSION`).
 - Analysis: `experiments.py`, `analysis.py`. Project and paths: `project.py`, `paths.py`. Facts: `data/`.
 - Tests: `tests/test_*.py` per area, `tests/run.py` without pytest, `tests/conformance/` (official MCP SDK as a

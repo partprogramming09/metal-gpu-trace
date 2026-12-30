@@ -66,7 +66,7 @@ The reply is the same summary every other tool reads. A cancel, or running past 
 
 | Piece | File | What it does |
 |---|---|---|
-| Tools, server-side wrapper, what identifies a run | `recording.py` (`tool_perf_record` `recording.py::tool_perf_record`, `tool_perf_attach` `recording.py::tool_perf_attach`, `record` `recording.py::record`, `record_run` `recording.py::record_run`, `finish` `recording.py::finish`, `layer_of` `recording.py::layer_of`, `run_context` `recording.py::run_context`) | Check the request, build the command; preflight, memory pressure, start and watch the script, clean up, finish the summary; the translation layer's fingerprint and where the code came from |
+| Tools, server-side wrapper, what identifies a run | `recording.py` (`tool_perf_record` `recording.py::tool_perf_record`, `tool_perf_attach` `recording.py::tool_perf_attach`, `record` `recording.py::record`, `record_run` `recording.py::record_run`, `finish` `recording.py::finish`, `layer_of` `run_identity.py::layer_of`, `run_context` `run_identity.py::run_context`) | Check the request, build the command; preflight, memory pressure, start and watch the script, clean up, finish the summary; the translation layer's fingerprint and where the code came from |
 | The checks | `preflight.py` | What a recording needs, refused in milliseconds |
 | The macOS recorder | `perf_record.sh` | Lock, sampler, `xctrace` or the program alone (`record_quick`), report, cleanup |
 | The sampler | `sampler.py`, `mac_probes.py` | Memory, disk reads, window, GPU counters and memory pressure once a second, and the graphics files the program loaded |

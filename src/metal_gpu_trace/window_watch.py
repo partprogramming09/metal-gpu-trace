@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from metal_gpu_trace import config, disk_io, mac_probes, paths, perf_report_host, preflight, recording, screenshots, window_state
+from metal_gpu_trace import call_context, config, disk_io, mac_probes, paths, perf_report_host, preflight, screenshots, window_state
 
 EVERY_S = 0.5
 MIN_EVERY_S, MAX_EVERY_S = 0.25, 10  # taking, shrinking and reading one picture costs about 0.2 s
@@ -290,7 +290,7 @@ def watch(program, seconds=SECONDS, every_s=EVERY_S, ignore_rects=None, tell=lam
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="mtm-live-") as temporary:
         while (now := time.monotonic() - start) < seconds:
-            if recording.cancelled():
+            if call_context.cancelled():
                 ended = "cancelled"
                 break
             shot = pathlib.Path(temporary) / f"{taken}.png"
@@ -329,7 +329,7 @@ def watch(program, seconds=SECONDS, every_s=EVERY_S, ignore_rects=None, tell=lam
                 if picture:
                     _keep(finding, shot, folder, kept)
                 tell(finding)
-            recording.progress(min(now, seconds), seconds, f"{len(judge.findings)} findings")
+            call_context.progress(min(now, seconds), seconds, f"{len(judge.findings)} findings")
             time.sleep(max(0.0, start + now + every_s - time.monotonic()))
         if seen_at != sampled_at:  # the last picture, whatever ended the watch
             samples.append(_sample(shots[-1], seen_at, folder))

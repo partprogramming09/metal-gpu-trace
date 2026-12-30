@@ -4,7 +4,7 @@ from unittest import mock
 
 from support import PKG  # noqa: F401  puts src/ on sys.path
 
-from metal_gpu_trace import analysis_compare, graphics_stack, mac_probes, metrics, recording, sampler
+from metal_gpu_trace import analysis_compare, graphics_stack, mac_probes, metrics, run_identity, sampler
 
 OWN = {"d3d12.dll": b"wined3d", "d3d11.dll": b"wined3d", "d3d9.dll": b"wined3d", "dxgi.dll": b"wined3d", "opengl32.dll": b"-", "winevulkan.dll": b"-"}
 MVK, KK, WINEMETAL = ("lib/libMoltenVK.dylib", b"-"), ("lib/kk/libvulkan_kosmickrisp.dylib", b"-"), "lib/wine/aarch64-unix/winemetal.so"
@@ -172,13 +172,13 @@ def test_the_stack_decides_the_layer_and_whether_two_runs_share_it():
     kinds = [metrics.layer_kind(run(layer, "a"))["value"] for layer in ("mullion", "vkd3d-proton", "wined3d")]
     assert kinds == ["mullion", "vkd3d", "wined3d"], kinds
     assert metrics.layer_kind({"layer": {"none": "x"}, "graphics_api": {"runtime": "vulkan", "translation_layer": None, "driver": "moltenvk"}})["value"] == "moltenvk"
-    same, other = recording.layer_change(run("dxmt", "a"), run("dxmt", "a"), "a", "b"), recording.layer_change(run("dxmt", "a"), run("mullion", "b"), "a", "b")
+    same, other = run_identity.layer_change(run("dxmt", "a"), run("dxmt", "a"), "a", "b"), run_identity.layer_change(run("dxmt", "a"), run("mullion", "b"), "a", "b")
     assert same["same"] and "loaded_differs" not in same and not other["same"] and other["loaded_differs"] == ["d3d12.dll"], (same, other)
     dxgi_a, dxgi_b, idle = run("dxmt", "a"), run("dxmt", "a"), run("dxmt", "a")
     dxgi_a["graphics_api"]["files"]["dxgi.dll"], dxgi_b["graphics_api"]["files"]["dxgi.dll"] = {"sha256": "1"}, {"sha256": "2"}
-    assert not recording.layer_change(dxgi_a, dxgi_b, "a", "b")["same"]
+    assert not run_identity.layer_change(dxgi_a, dxgi_b, "a", "b")["same"]
     idle["layer"]["dlls"] = {"d3d11": {"builtin": {"sha256": "z"}}}
-    answer = recording.layer_change(run("dxmt", "a"), idle, "a", "b")
+    answer = run_identity.layer_change(run("dxmt", "a"), idle, "a", "b")
     assert answer["same"] and answer["differs"] == ["d3d11"] and "not among the files" in answer["note"], answer
     old = {"layer": {"none": "x"}}
     new = {**old, "graphics_api": {"runtime": "vulkan", "translation_layer": None, "driver": "moltenvk"}}
@@ -195,12 +195,12 @@ def test_an_old_run_of_an_arm64_wine_is_not_judged():
                 "common": {"api": {"runtime": "metal", "translation_layer": builtin or "old"}}, **more}
     new, other = run("a", "WINEDLLPATH=dxmt"), run("b", "WINEDLLPATH=dxvk")  # nobody could look at what they loaded
     new["layer"]["dll_path"], other["layer"]["dll_path"] = ["dxmt"], ["dxvk"]
-    assert recording.layer_change(new, other, "a", "b")["same"] is False
+    assert run_identity.layer_change(new, other, "a", "b")["same"] is False
     for old, unknown in ((run(None), True), (run("b", "WINEDLLPATH=dxmt"), True), (run("b"), False), (run(None, version="2"), False)):
-        answer, fields = recording.layer_change(old, new, "a", "b"), analysis_compare.setup_mismatch(old, new)
+        answer, fields = run_identity.layer_change(old, new, "a", "b"), analysis_compare.setup_mismatch(old, new)
         assert (answer["same"], answer.get("unknown_in")) == ((None, ["a"]) if unknown else (False, None)), answer
         assert ("api.translation_layer" in [f["field"] for f in fields]) != unknown, fields
-    assert recording.layer_change(run(None), run(None), "a", "b")["unknown_in"] == ["a", "b"]
+    assert run_identity.layer_change(run(None), run(None), "a", "b")["unknown_in"] == ["a", "b"]
 
 
 def test_a_direct3d_that_only_one_run_loaded_is_no_other_layer():
@@ -213,7 +213,7 @@ def test_a_direct3d_that_only_one_run_loaded_is_no_other_layer():
              (run(eleven, "moltenvk"), run(eleven, "kosmickrisp"), False), (run({"d3d9.dll": "a"}), run(eleven, layer="dxvk"), False),
              (run(eleven), run(eleven, d3d12="y", fingerprint="g"), True))
     for one, two, same in cases:
-        answer = recording.layer_change(one, two, "a", "b")
+        answer = run_identity.layer_change(one, two, "a", "b")
         assert answer["same"] is same and ("loaded_differs" not in answer or not same), (one, two, answer)
         assert not same or analysis_compare.setup_mismatch(one, two) == [], "the two answers agree"
 
@@ -227,14 +227,14 @@ def test_an_old_stand_in_is_not_taken_for_a_layer():
     for one, two, same in ((run("dxmt", "stub"), run("dxmt", "stub", True), None), (run("dxmt", "stub"), run("other", "stub"), None),
                            (run("dxmt", "stub"), run("dxmt", "stub"), True), (run("dxmt", "stub"), run("third", "stub", True), False),
                            (run(None, "one"), run(None, "two"), False)):
-        assert recording.layer_change(one, two, "a", "b")["same"] is same, (one, two)
+        assert run_identity.layer_change(one, two, "a", "b")["same"] is same, (one, two)
     seen_a, seen_b = run("dxmt", "stub"), run("dxmt", "stub", True)
     for summary in (seen_a, seen_b):
         summary["graphics_api"] = {"translation_layer": "dxmt", "driver": None, "files": {"d3d11.dll": {"sha256": "dxmt"}}}
-    assert recording.layer_change(seen_a, seen_b, "a", "b")["same"] is True, "what was loaded settles it"
+    assert run_identity.layer_change(seen_a, seen_b, "a", "b")["same"] is True, "what was loaded settles it"
     native = {"layer": {"none": "x", "program_env": "WINEDLLPATH=dxmt"}}
-    assert recording.layer_change(native, native, "a", "b")["same"] is True
-    answer = recording.layer_change(run("dxmt", "stub", True), run("dxmt", "stub"), "a", "b")
+    assert run_identity.layer_change(native, native, "a", "b")["same"] is True
+    answer = run_identity.layer_change(run("dxmt", "stub", True), run("dxmt", "stub"), "a", "b")
     assert answer["unknown_in"] == ["b"] and answer["program_env"], answer
 
 
@@ -245,16 +245,16 @@ def test_an_arm64_wine_and_its_dll_path_have_a_fingerprint_of_their_own(tmp_path
     system = tmp_path / "prefix/drive_c/windows/system32"
     system.mkdir(parents=True)
     (system / "d3d11.dll").write_bytes(b"\0" * 64 + b"Wine builtin DLL" + b"\0" * 32)
-    plain, dxmt = (recording.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
+    plain, dxmt = (run_identity.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
     assert plain["fingerprint"] != dxmt["fingerprint"] and plain["dlls"]["d3d11"]["builtin"] == dxmt["dlls"]["d3d11"]["builtin"] != dxmt["dlls"]["d3d11"]["dll_path"], (plain, dxmt)
     for layer in ("dxvk", "mtld3d"):
         folder = wine / "lib" / layer / "aarch64-windows"
         folder.mkdir(parents=True)
         (folder / "d3d9.dll").write_bytes(layer.encode())
-    dxvk, mtld3d = (recording.layer_of(wine, tmp_path / "prefix", f"WINEDLLPATH={wine}/lib/{layer}") for layer in ("dxvk", "mtld3d"))
+    dxvk, mtld3d = (run_identity.layer_of(wine, tmp_path / "prefix", f"WINEDLLPATH={wine}/lib/{layer}") for layer in ("dxvk", "mtld3d"))
     assert len({plain["fingerprint"], dxvk["fingerprint"], mtld3d["fingerprint"]}) == 3 and "d3d9" not in plain["dlls"], (dxvk, mtld3d)
-    assert recording.layer_change({"layer": dxvk}, {"layer": mtld3d}, "a", "b")["differs"] == ["d3d9"]
+    assert run_identity.layer_change({"layer": dxvk}, {"layer": mtld3d}, "a", "b")["differs"] == ["d3d9"]
     assert dxvk["dll_path"] == ["dxvk"] and metrics.layer_kind({"layer": dxvk})["basis"] == [], "a stand-in is no layer"
     (system / "d3d11.dll").write_bytes(b"\0" * 64 + b"a native DLL")  # one the user put there wins over both
-    one, two = (recording.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
-    assert recording.effective_dlls(one)["d3d11"] == recording.effective_dlls(two)["d3d11"] == one["dlls"]["d3d11"]["prefix"]
+    one, two = (run_identity.layer_of(wine, tmp_path / "prefix", env) for env in ("", f"WINEDLLPATH={wine}/lib/x"))
+    assert run_identity.effective_dlls(one)["d3d11"] == run_identity.effective_dlls(two)["d3d11"] == one["dlls"]["d3d11"]["prefix"]

@@ -61,13 +61,13 @@ def test_readme_agent_example_uses_real_keys():
     """The folded agent example in the README quotes perf_compare and perf_diagnose with keys those tools return, and
     keeps the blank lines GitHub needs to render Markdown inside <details>."""
     import re
-    from metal_gpu_trace import registry
+    from metal_gpu_trace import tool_schemas
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     block = text[text.index("<details>"):text.index("</details>") + len("</details>")]
     assert re.search(r"</summary>\n\n", block) and block.endswith("\n\n</details>"), "blank lines inside <details>"
     compare, diagnose = (json.loads(b) for b in re.findall(r"```json\n(.*?)```", block, re.S))
     for tool, quoted in (("perf_compare", compare), ("perf_diagnose", diagnose)):
-        unknown = set(quoted) - set(registry.OUTPUTS[tool]["properties"])
+        unknown = set(quoted) - set(tool_schemas.OUTPUTS[tool]["properties"])
         assert not unknown, f"{tool} returns no {unknown}"
     source = (PKG / "analysis_compare.py").read_text(encoding="utf-8")
     nested = [*compare["metrics"], *compare["encoders"]]
@@ -199,7 +199,7 @@ def test_progress_and_cancel(tmp_path):
     """A recording reports progress to a client that sent a progressToken and stops, leaving no files, when the client
     cancels it; ping is answered while it runs."""
     import threading
-    from metal_gpu_trace import config, paths, recording, registry, worker
+    from metal_gpu_trace import call_context, config, paths, recording, registry, worker
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     import secrets
     from support import pids_named, stubborn_program
@@ -213,8 +213,8 @@ def test_progress_and_cancel(tmp_path):
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
     # cancelled from the second progress line on, once the script has found the program it launched (or 10 s on,
     # should it never find it: the assertions below then fail instead of the test waiting for the deadline)
-    recording.RUN.cancel = cancel
-    recording.RUN.progress = lambda *a: seen.append(a) or (
+    call_context.RUN.cancel = cancel
+    call_context.RUN.progress = lambda *a: seen.append(a) or (
         len(seen) >= 2 and ((config.LOCK / "program").is_file() or len(seen) > 10) and cancel.set())
     try:
         recording.tool_perf_record("hang", str(stubborn), seconds=1, wine="native")
@@ -225,14 +225,14 @@ def test_progress_and_cancel(tmp_path):
         assert pids_named(stubborn.name) == [bystander.pid], "the launched program must be killed"
     finally:
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved
-        recording.RUN.cancel = recording.RUN.progress = None
+        call_context.RUN.cancel = call_context.RUN.progress = None
         subprocess.run(["pkill", "-KILL", "-x", stubborn.name], capture_output=True)
         bystander.wait()
     assert len(seen) >= 2 and seen[1][0] > seen[0][0] and seen[0][1] == recording.deadline(1), seen
     assert not list(out.iterdir()), list(out.iterdir())
     import io
     real, sys.stdout = sys.stdout, io.StringIO()
-    registry.TOOLS["t"] = (lambda: recording.progress(1, 2, "half") or {}, {"type": "object"}, None)
+    registry.TOOLS["t"] = (lambda: call_context.progress(1, 2, "half") or {}, {"type": "object"}, None)
     try:
         worker.call("t", {}, 7, "tok")
         line = sys.stdout.getvalue()
@@ -696,7 +696,7 @@ def test_live_resources_and_resource_links(tmp_path):
     """runs/latest, project and workloads read like the other resources (not cached: they change), runs/latest is the
     newest summary, and perf_runs and perf_record add resource_link blocks after their text."""
     import json as _json
-    from metal_gpu_trace import config, protocol, recording, registry, worker
+    from metal_gpu_trace import call_context, config, protocol, registry, worker
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
     saved, config.OUT = config.OUT, tmp_path
     try:
@@ -730,18 +730,18 @@ def test_live_resources_and_resource_links(tmp_path):
         assert len(worker.call("perf_runs", {"limit": 1})["content"]) == 2
         # perf_record: the run it saved; a failed record adds nothing
         original = registry.BRANCHES["perf_record"]
-        registry.BRANCHES["perf_record"] = (lambda label: (setattr(recording.RUN, "last_run", "rec_3"), {"label": label})[1],
+        registry.BRANCHES["perf_record"] = (lambda label: (setattr(call_context.RUN, "last_run", "rec_3"), {"label": label})[1],
                                             original[1], original[2])
         try:
             done = worker.call("perf_record", {"label": "rec"})
             assert [c["type"] for c in done["content"]] == ["text", "resource_link"]
             assert done["content"][1]["uri"] == "metal-trace://runs/rec_3", done
-            recording.RUN.last_run = "stale"
+            call_context.RUN.last_run = "stale"
             failed = worker.call("perf_record", {})  # missing label: refused before it runs
             assert failed["isError"] and len(failed["content"]) == 1, failed
         finally:
             registry.BRANCHES["perf_record"] = original
-            recording.RUN.last_run = None
+            call_context.RUN.last_run = None
     finally:
         config.OUT = saved
 
@@ -1063,7 +1063,7 @@ def test_http_cancel_hits_its_own_call():
     queued call with that id alone: cancellation follows the call, not its id."""
     import threading
     import time
-    from metal_gpu_trace import metal_trace_mcp, recording, registry, worker  # noqa: F401  (configures worker)
+    from metal_gpu_trace import call_context, metal_trace_mcp, recording, registry, worker  # noqa: F401  (configures worker)
     from support import wait_until
     runs = []
 
@@ -1071,9 +1071,9 @@ def test_http_cancel_hits_its_own_call():
         runs.append(1)
         if len(runs) == 1:  # A: runs until cancelled
             deadline = time.monotonic() + 5
-            while not recording.cancelled() and time.monotonic() < deadline:
+            while not call_context.cancelled() and time.monotonic() < deadline:
                 time.sleep(0.01)
-        return {"cancelled": recording.cancelled()}
+        return {"cancelled": call_context.cancelled()}
 
     registry.TOOLS["same_id"] = (tool, {"type": "object"}, {})
     replies = {}
@@ -1196,9 +1196,9 @@ def test_http_unreadable_body_is_a_parse_error(tmp_path):
 def test_prompt_dispatch():
     """prompts/get renders the prompt it is asked for, not always compare-layer, and prompts/list does not show the
     render function."""
-    from metal_gpu_trace import protocol, registry
+    from metal_gpu_trace import prompts, protocol
     from metal_gpu_trace import metal_trace_mcp  # noqa: F401  (configures protocol and worker)
-    registry.PROMPTS["t"] = {"description": "t", "arguments": [], "render": lambda: "T"}
+    prompts.PROMPTS["t"] = {"description": "t", "arguments": [], "render": lambda: "T"}
     try:
         got = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "prompts/get", "params": {"name": "t"}})["result"]
         assert got["description"] == "t" and got["messages"][0]["content"]["text"] == "T", got
@@ -1209,7 +1209,7 @@ def test_prompt_dispatch():
             {"jsonrpc": "2.0", "id": 3, "method": "prompts/get", "params": {"name": "compare-layer"}}
         )["result"]["messages"][0]["content"]["text"]
     finally:
-        del registry.PROMPTS["t"]
+        del prompts.PROMPTS["t"]
 
 
 def test_http_reply_broken_pipe():
@@ -1461,7 +1461,7 @@ def test_fields_is_checked_before_the_tool(tmp_path):
 def test_fields_in_tools_list_and_output_schema(tmp_path):
     """Every tool declares `fields` in tools/list (none closes its schema without it), and the outputSchema holds
     with and without `fields`."""
-    from metal_gpu_trace import metal_trace_mcp, protocol, registry  # noqa: F401
+    from metal_gpu_trace import metal_trace_mcp, protocol, registry, tool_schemas  # noqa: F401
     tools = protocol.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     assert len(tools) == len(registry.TOOLS)
     for tool in tools:
@@ -1471,7 +1471,7 @@ def test_fields_in_tools_list_and_output_schema(tmp_path):
     (tmp_path / "run0_x.json").write_text(json.dumps({"gpu": {"frames": 1}}))
     for arguments in ({}, {"fields": ["run"]}, {"fields": ["nope"]}):
         page = _call_fields(tmp_path, "perf_runs", arguments)["structuredContent"]
-        assert set(registry.PAGED["required"]) <= set(page), page
+        assert set(tool_schemas.PAGED["required"]) <= set(page), page
 
 
 def test_tools_list_stays_short():
