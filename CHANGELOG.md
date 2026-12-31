@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+### Fixed
+
+- 🐛 On macOS a native program recorded with Instruments (`tier` light, standard or deep) has up to 3 s to save as it closes when the recording ends, as with `tier=quick`. Apple's `xctrace` starts a program with `SIGTERM` ignored and kills it at the time limit, so what it was saving was lost; now the recorder undoes the first and asks it to close before the second. What the program does after it was asked is in no number and not in the tables file: `duration_s` ends there, and `process.termination-reason` says `stopped at the time limit` where it said `SIGKILL`. A program that does not close takes about 3 s more to record. Not covered: Wine, `watch`, a `#!` script, and a program started with a `DYLD_` variable that does nothing about `SIGTERM` itself.
+
 ## 0.43.15 — 2026-12-30
 
 (A program recorded without Instruments has time to save as it closes. Proof: [docs/evidence/v0.43.15.md](docs/evidence/v0.43.15.md).)

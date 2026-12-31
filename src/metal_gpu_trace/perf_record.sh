@@ -102,7 +102,7 @@ cleanup() {
   local rc=${1:-$?}
   [[ -z $cleaned ]] || return 0
   cleaned=1
-  kill ${watchdog:-} ${sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} 2>/dev/null || true
+  kill ${watchdog:-} ${sampler:-} ${finder:-} ${wine_lines:-} ${notifier:-} ${closer:-} 2>/dev/null || true
   # stopped while it recorded every process: nothing else ends the recording and the program, each in the background.
   # KILL, as the server does: on INT xctrace would go on for a minute saving a trace that is thrown away
   if (( rc )) && [[ -n ${recorder:-} ]] && (( $#program )); then
@@ -266,6 +266,21 @@ xctrace_record() {
   recorder=  # its pid may be another program's from now on
   return $rc
 }
+# asks a native program to close once `seconds` have been recorded, and notes when: perf_report.py leaves out what came
+# after. zselect waits without a `sleep` that would outlive this job
+close_at_limit() {
+  local group
+  zmodload zsh/zselect
+  while [[ ! -s $lock/recording ]]; do zselect -t 5 || true; done
+  zselect -t $(( seconds * 100 )) || true
+  # it ended by itself, and xctrace is saving. A program the finder does not know by its name (a #! script is its shell)
+  # has no group here: it goes on until xctrace's own limit, and what it does from now on is left out all the same
+  group=$(cat $lock/program 2>/dev/null) || group=
+  [[ -z $group ]] || kill -0 -- -$group 2>/dev/null || return 0
+  print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.closing.tmp && mv -f $out/$name.closing.tmp $out/$name.closing
+  kill $sampler 2>/dev/null || true
+  stop_program
+}
 # the filter ends when the last Wine process closes the pipe; one that outlived wineserver -k gets 5 s
 end_wine_lines() {
   [[ -n ${wine_lines:-} ]] || return 0
@@ -332,9 +347,24 @@ if [[ -n $quick ]]; then
 elif [[ $wine == attach ]]; then
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $instruments --attach $pid || true
-elif [[ $wine == native ]]; then
+elif [[ $wine == native && -n ${PERF_WATCH:-} ]]; then
   xctrace_record --template "Metal System Trace" --time-limit ${seconds}s --output $out/$name.trace \
     $extra $instruments --launch -- $launcher "$@" || true
+  stop_program
+elif [[ $wine == native ]]; then
+  # at its time limit xctrace kills the program it launched without asking it to close, and what it was saving is lost:
+  # the program is asked here, and xctrace ends the recording when it exits. Its own limit is for one that would not stop
+  # xctrace starts it with SIGTERM ignored, which exec hands on; zsh can undo that and /bin/sh cannot
+  (( dyld )) || launcher=(/bin/zsh -fc 'trap - TERM; exec "$@"' zsh $launcher)
+  notifyutil -1 metal-gpu-trace.$$ > $lock/recording &
+  notifier=$!
+  close_at_limit &
+  closer=$!
+  xctrace_record --template "Metal System Trace" --time-limit $(( seconds + 5 ))s --output $out/$name.trace \
+    --notify-tracing-started metal-gpu-trace.$$ $extra $instruments --launch -- $launcher "$@" || true
+  # once it has asked, it is stopping the program's children too
+  if [[ -e $out/$name.closing ]]; then wait $closer || true; else kill $closer 2>/dev/null || true; fi
+  kill $notifier 2>/dev/null || true
   stop_program
 elif [[ -n ${PERF_FOLLOW:-} ]]; then
   # a Wine built for arm64 hands a 32-bit program to a process of its own (start.exe), and xctrace gives a launched
@@ -378,7 +408,7 @@ report=(--label $name --out $out)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
 (( $#program )) && report+=(--pids=${(j:,:)${(u)members}} "--arguments=$*")
 PERF_WINE_DIR=$wine PERF_WINE_PREFIX=$prefix "$py" -I $here/perf_report.py $out/$name.trace $report
-rm -f $out/$name.validation.log $out/$name.wine.log $out/$name.modules.txt
+rm -f $out/$name.validation.log $out/$name.wine.log $out/$name.modules.txt $out/$name.closing
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);
 # KEEP_TRACE=1 keeps it for Instruments and for trace_tables, trace_count and trace_query on the raw export
 [[ ${KEEP_TRACE:-0} == 1 ]] || rm -rf $out/$name.trace

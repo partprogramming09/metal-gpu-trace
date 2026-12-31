@@ -2804,7 +2804,8 @@ def test_hold_memory_pressure_reads_what_memory_pressure_says(tmp_path):
 def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
     """xctrace has LaunchServices start what it launches, and LaunchServices can start another app of the same name
     instead (a Wine wrapper bundle named after an .exe did, and the run had no GPU work): perf_record.sh launches
-    /bin/sh, which execs the program. A DYLD_ variable, which /bin/sh drops, keeps the direct launch."""
+    /bin/sh, which execs the program. A DYLD_ variable, which /bin/sh drops, keeps the direct launch. zsh goes first: it
+    undoes the SIGTERM that xctrace leaves ignored."""
     from metal_gpu_trace import config, paths, recording
     stubs, out = tmp_path / "stubs", tmp_path / "runs"
     stubs.mkdir()
@@ -2832,8 +2833,67 @@ def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
             os.environ["PERF_MIN_FREE_GB"] = saved[3]
     records = calls.read_text().split("xctrace\nrecord\n")[1:]
     launched = [r.splitlines()[r.splitlines().index("--launch") + 2:] for r in records]
-    assert launched == [["/bin/sh", "-c", 'exec "$@"', "sh", str(program.resolve()), "-w", "1"],
+    assert launched == [["/bin/zsh", "-fc", 'trap - TERM; exec "$@"', "zsh", "/bin/sh", "-c", 'exec "$@"', "sh", str(program.resolve()), "-w", "1"],
                         [str(program.resolve()), "-w", "1"]], launched
+
+
+@slow
+@darwin_only
+def test_a_program_is_asked_to_close_before_xctrace_kills_it(tmp_path):
+    """xctrace starts a program with SIGTERM ignored and kills it at its time limit, so what it was saving was lost: the
+    script asks it to close after `seconds`. One that saves for 1.5 s ends by itself, and one that does nothing about
+    SIGTERM ends at once. The moment it was asked is noted for perf_report.py, also for a #! script, whose process has its
+    shell's name and is left to xctrace; a program that had ended by then has none."""
+    stubs, out, calls, saved = tmp_path / "stubs", tmp_path / "runs", tmp_path / "calls", tmp_path / "saved"
+    stubs.mkdir()
+    out.mkdir()
+    # an xctrace that does as Apple's: it says when it records, ends when the program does and kills it at the limit
+    (stubs / "xcrun").write_text(f"""#!{sys.executable}
+import glob, os, signal, subprocess, sys, time
+args = sys.argv[1:]
+if args[0] == "--find":
+    print(sys.argv[0]); sys.exit(0)
+if args[1] == "export":
+    sys.exit("Document Missing Template Error")
+def as_apple_does():
+    os.setpgrp(); signal.signal(signal.SIGTERM, signal.SIG_IGN)
+time.sleep(1)
+started = time.monotonic()
+child = subprocess.Popen(args[args.index("--launch") + 2:], preexec_fn=as_apple_does)
+subprocess.run(["notifyutil", "-p", args[args.index("--notify-tracing-started") + 1]], check=True)
+try:
+    child.wait(timeout=int(args[args.index("--time-limit") + 1].rstrip("s")))
+except subprocess.TimeoutExpired:
+    child.kill(); child.wait()
+noted = len(glob.glob({str(out)!r} + "/*.closing"))
+open({str(calls)!r}, "a").write(f"{{child.returncode}} {{time.monotonic() - started:.1f}} {{noted}}\\n")
+""")
+    (stubs / "xcrun").chmod(0o755)
+    source = tmp_path / "closing.c"
+    source.write_text("#include <fcntl.h>\n#include <signal.h>\n#include <unistd.h>\nstatic volatile sig_atomic_t asked;\n"
+                      "static void ask(int s) { (void)s; asked = 1; }\nint main(int argc, char **argv) {\n"
+                      "  if (argv[1][0] == 'e') return 0;\n  if (argv[1][0] == 's') signal(SIGTERM, ask);\n"
+                      "  for (int i = 0; i < 600 && !asked; i++) usleep(100000);\n  usleep(1500000);\n"
+                      "  close(open(argv[argc - 1], O_CREAT | O_WRONLY, 0600));\n  return 0;\n}\n")
+    program = tmp_path / f"cl-{secrets.token_hex(4)}"
+    subprocess.run(["cc", "-o", str(program), str(source)], check=True)
+    script = tmp_path / "script.sh"
+    script.write_text(f"#!/bin/sh\nexec {program} nothing {saved}\n")
+    script.chmod(0o755)
+    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(tmp_path / "lock"), PERF_MIN_FREE_GB="0", PATH=f"{stubs}:{os.environ['PATH']}")
+    try:
+        for how in ("saves", "nothing", "ends", "script"):
+            run = script if how == "script" else program
+            done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "close", "2", "native", "-", str(tmp_path), str(run), how,
+                                   str(saved)], env=env, capture_output=True, text=True, timeout=60)
+            assert saved.exists() == (how == "saves"), (how, done)
+            saved.unlink(missing_ok=True)
+    finally:
+        stop_all(program)
+    ended = [line.split() for line in calls.read_text().splitlines()]
+    assert [(code, noted) for code, _, noted in ended] == [("0", "1"), (str(-signal.SIGTERM), "1"), ("0", "0"),
+                                                         (str(-signal.SIGKILL), "1")], ended
+    assert 3 <= float(ended[0][1]) < 6.5 and 2 <= float(ended[1][1]) < 5 and float(ended[2][1]) < 2, ended
 
 
 @slow

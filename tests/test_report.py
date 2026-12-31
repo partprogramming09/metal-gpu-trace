@@ -4,6 +4,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -663,12 +664,17 @@ def test_gpu_counters(tmp_path):
                       "<row><event-time id=\"9\" fmt=\"x\">910038000</event-time><uint32 ref=\"2\"/><fixed-decimal ref=\"6\"/><uint64 ref=\"4\"/>"
                       "<uint32 id=\"10\" fmt=\"1\">1</uint32><uint32 ref=\"5\"/></row>\n"
                       "</node></trace-query-result>\n")
+    texts = info.read_text(), values.read_text()
     got = perf_report.counter_stats(info, values)
     by = {c["name"]: c for c in got["counters"]}
     assert got["samples"] == 4 and not info.exists() and not values.exists(), "both files are read and deleted"
     assert by["ALU Limiter"]["mean"] == 20.0 and by["ALU Limiter"]["max"] == 30.0, by  # 10.0 and a ref to 30.0
     assert by["Cache Limiter"]["mean"] == 30.0 and by["GPU Read Bandwidth"]["unit"] == "GB/s" and by["ALU Limiter"]["unit"] == "%", by
     assert got["top_limiter"] == {"name": "Cache Limiter", "mean": 30.0}, got["top_limiter"]
+
+    info.write_text(texts[0])
+    values.write_text(texts[1])
+    assert perf_report.counter_stats(info, values, until=910_038_000)["samples"] == 3, "the last sample came after"
 
     asked = []
 
@@ -1321,8 +1327,9 @@ def test_tables_file_keeps_the_counter_info_but_not_the_counter_samples(tmp_path
     assert "gpu-counter-info" in stored and "gpu-counter-value" not in stored, stored
 
 
-def _summarize_spans(tmp_path, spans, channel):
-    """Returns the summary of a trace whose launched process (pid 7) has these spans, all on one GPU channel."""
+def _summarize_spans(tmp_path, spans, channel, run="", states=""):
+    """Returns the summary of a trace whose launched process (pid 7) has these spans, all on one GPU channel. `run` is the
+    XML of what the trace says of the recording and `states` the rows of the GPU's clock states."""
     def table(columns, body):
         cols = "".join(f"<col><mnemonic>{c}</mnemonic></col>" for c in columns)
         return f"<trace-query-result><node><schema>{cols}</schema>{body}</node></trace-query-result>"
@@ -1332,9 +1339,9 @@ def _summarize_spans(tmp_path, spans, channel):
                    f'<id>{c}</id><id>{e}</id></row>' for f, s, d, e, c in spans)
     xml = {"metal-gpu-intervals": table(("start", "duration", "channel-name", "frame-number", "process",
                                          "cmdbuffer-id", "encoder-id"), body),
-           "gpu-performance-state-intervals": table(("start",), "")}
+           "gpu-performance-state-intervals": table(("start", "duration", "gpu-performance-state"), states)}
     toc = ET.fromstring('<trace-toc><run><info><target><process type="launched" pid="7" name="x"/></target>'
-                        '</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
+                        f'{run}</info><data><table schema="metal-gpu-intervals"/></data></run></trace-toc>')
 
     def fake(trace, schemas, optional=()):
         files = {}
@@ -1349,6 +1356,30 @@ def _summarize_spans(tmp_path, spans, channel):
         return perf_report.summarize(tmp_path / "x.trace", "x", tmp_path, memory=False)
     finally:
         perf_report.toc_and_tables = saved
+
+
+def test_what_came_after_the_program_was_asked_to_close_is_left_out(tmp_path):
+    """perf_record.sh notes when it asked the program to close: the frames it drew while it closed are in no number and not in
+    the tables file, `duration_s` ends there and the program was stopped at the time limit, however it closed. A moment
+    after the end of the trace, before its start or that is no number changes nothing."""
+    spans = [(i + 1, i * 100_000_000, 4_000_000, f"e{i}", f"c{i}") for i in range(80)]  # 8 s, 10 frames a second
+    run = ("<summary><start-date>2026-12-30T12:00:00.000+00:00</start-date><duration>8.0</duration></summary>")
+    states = "".join(f"<row><start>{a}000000000</start><duration>{b}000000000</duration><state>{name}</state></row>"
+                     for a, b, name in ((0, 4, "Maximum"), (4, 4, "Minimum")))
+    start = perf_report.start_date_ms("2026-12-30T12:00:00.000+00:00")
+    for noted, frames, seconds in ((None, 80, 8.0), (start + 5000, 50, 5.0), (start + 8000, 80, 8.0), (start - 1, 80, 8.0),
+                                   ("soon", 80, 8.0)):
+        folder = tmp_path / str(noted)
+        folder.mkdir()
+        if noted is not None:
+            (folder / "x.closing").write_text(f"{noted}\n")
+        got = _summarize_spans(folder, spans, "Vertex", run, states)
+        assert (got["gpu"]["frames"], got["duration_s"]) == (frames, seconds), (noted, got["gpu"]["frames"], got["duration_s"])
+        assert (got["process"]["termination-reason"] == "stopped at the time limit") == (frames == 50), (noted, got["process"])
+        # the second state outlasts what is measured: only its first second counts
+        assert got["gpu_performance_state_share"]["Maximum"] == (0.8 if frames == 50 else 0.5), (noted, got["gpu_performance_state_share"])
+        with sqlite3.connect(folder / "x.tables.sqlite") as stored:
+            assert stored.execute('SELECT count(*) FROM "metal-gpu-intervals"').fetchone() == (frames,), noted
 
 
 def test_workload_profile_never_changes_unpresented(tmp_path):
