@@ -2838,7 +2838,7 @@ def test_a_launched_program_starts_through_the_shell_not_by_name(tmp_path):
 
 
 @slow
-@macos_only
+@darwin_only
 def test_a_program_is_asked_to_close_before_xctrace_kills_it(tmp_path):
     """xctrace starts a program with SIGTERM ignored and kills it at its time limit, so what it was saving was lost: the
     script asks it to close after `seconds`. One that saves for 1.5 s ends by itself, and one that does nothing about
