@@ -158,12 +158,13 @@ def referenced_ids(path):
     return found
 
 
-def rows(path, sink=None, keep=False):
+def rows(path, sink=None, keep=False, until=None):
     """Yields each row of an exported table as {column mnemonic: element}, with xctrace's id/ref values resolved,
     and deletes the file when done or closed early (not with `keep`). Memory follows the values that rows share, not the
     rows: each row is freed after its turn (its elements are valid until the next one) and only the cells that a later ref
     names are kept, found by a first pass over the file. A `sink` (tabledb.TableSink) gets the columns and each row as
-    it goes by, so the table is stored without a second read."""
+    it goes by, so the table is stored without a second read. With `until`, in ns, the rows that start then or later are left
+    out of both."""
     ids, columns, node, announced = {}, [], None, False
     try:
         referenced = referenced_ids(path)
@@ -183,8 +184,10 @@ def rows(path, sink=None, keep=False):
                     if not announced:
                         sink.columns(columns)
                         announced = True
-                    sink.add(row)
-                yield row
+                    if not _after(row, until):
+                        sink.add(row)
+                if not _after(row, until):
+                    yield row
                 el.clear()  # the row only: a cell in ids stays whole, because later rows refer to it
                 if node is not None:  # xctrace always wraps the rows in a <node>
                     del node[:]
@@ -198,6 +201,15 @@ def rows(path, sink=None, keep=False):
             os.unlink(path)
 
 
+def _after(row, until):
+    """Whether a table's row starts at `until` (ns on the trace's clock, or None) or later."""
+    if until is None:
+        return False
+    cell = next((row[name] for name in ("start", "timestamp", "time") if row.get(name) is not None), None)
+    start = trace_tables.number(cell)
+    return start is not None and start >= until
+
+
 def missing_tables(toc):
     """Returns the optional tables a trace's table of contents lacks; raises ValueError when it lacks the GPU
     intervals every summary needs, as when an Xcode version renames them."""
@@ -208,11 +220,12 @@ def missing_tables(toc):
     return sorted(({"metal-current-allocated-size", "gpu-performance-state-intervals"} | set(OPTIONAL)) - schemas)
 
 
-def counter_stats(info_path, value_path, info_sink=None):
+def counter_stats(info_path, value_path, info_sink=None, until=None):
     """Returns the GPU counters of a recording as {"samples", "counters": [{name, type, unit, mean, p95, max}], "top_limiter"},
     read from the exported gpu-counter-info and gpu-counter-value files, which it deletes. The value table is read line
     by line: it holds millions of rows whose repeated cells are `ref`s to an earlier `id`, so the tree is never built.
-    `top_limiter` is the counter named ... Limiter with the highest mean: the unit the GPU waited on most."""
+    `top_limiter` is the counter named ... Limiter with the highest mean: the unit the GPU waited on most. Samples taken at
+    `until` (ns) or later are left out."""
     info = {}
     for row in rows(info_path, sink=info_sink):
         cid = trace_tables.number(row.get("counter-id"))
@@ -242,17 +255,18 @@ def counter_stats(info_path, value_path, info_sink=None):
                 counter, value = cells[0], cells[1]
                 cid = ints.get(counter[2]) if counter[1] == "ref" else int(counter[3])
                 number_ = int(value[2])
+                stamp = COUNTER_TIME.search(line, start)
+                if stamp and stamp[1] == "id" and (stamp[3] or "").strip().isdigit():
+                    times[stamp[2]] = int(stamp[3])
+                when = times.get(stamp[2]) if stamp else None
+                if until is not None and when is not None and when >= until:
+                    continue
                 per[cid].append(float(value[3]) if value[1] == "id" else decimals[number_])
                 total += 1
-                stamp = COUNTER_TIME.search(line, start)
-                if stamp:
-                    if stamp[1] == "id" and (stamp[3] or "").strip().isdigit():
-                        times[stamp[2]] = int(stamp[3])
-                    when = times.get(stamp[2])
-                    if when is not None and cid in limiters:
-                        slot = bins.setdefault(when // COUNTER_BIN_NS, {}).setdefault(cid, [0.0, 0])
-                        slot[0] += per[cid][-1]
-                        slot[1] += 1
+                if when is not None and cid in limiters:
+                    slot = bins.setdefault(when // COUNTER_BIN_NS, {}).setdefault(cid, [0.0, 0])
+                    slot[0] += per[cid][-1]
+                    slot[1] += 1
     finally:
         os.unlink(value_path)
     counters = []
@@ -467,6 +481,17 @@ def run_facts(toc, label, trace, process):
     }
 
 
+def closing_s(trace, toc, duration):
+    """Returns the second of the trace at which perf_record.sh asked the program to close (its .closing file), or None: what
+    comes after is the program closing, not what was to be measured. One past the end of the trace says nothing."""
+    path, start = trace.with_suffix(".closing"), start_date_ms(toc.findtext(".//summary/start-date"))
+    if start is None or not path.is_file():
+        return None
+    asked = path.read_text(encoding="utf-8", errors="replace").strip()
+    second = (int(asked) - start) / 1000 if asked.isascii() and asked.isdigit() else 0
+    return second if 0 < second < duration else None
+
+
 def launched_ms(trace):
     """Returns when perf_record.sh started xctrace (the trace's .t0 file), in Unix ms, or None."""
     t0_path, launched = trace.with_suffix(".t0"), None
@@ -498,18 +523,21 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
         extra += VM_TABLES
     toc, tables = toc_and_tables(trace, tuple(schemas) + OPTIONAL + extra, optional=OPTIONAL + extra)
     writer = tabledb.Writer(out / f"{label}{tabledb.SUFFIX}") if tables_db else None
-    stored = None
+    stored, until = None, None
 
     def read(schema):
         sink = writer.table(schema) if writer is not None else None
         if not pids or schema not in TARGET_TABLES:
-            return rows(tables[schema], sink=sink)
-        return (row for row in rows(tables[schema], sink=sink and _RowsOf(sink, pid)) if trace_tables.pid_of(row.get("process")) == pid)
+            return rows(tables[schema], sink=sink, until=until)
+        return (row for row in rows(tables[schema], sink=sink and _RowsOf(sink, pid), until=until) if trace_tables.pid_of(row.get("process")) == pid)
 
     try:
         launched, pid, name, arguments = launched_process(toc, tables, pids, arguments)
         summary = run_facts(toc, label, trace.name, {"name": name} | {k: launched.get(k) for k in ("pid", "termination-reason")}
                             | {"arguments": arguments} | ({"recorded": launched["recorded"]} if pids else {}))
+        if (asked := closing_s(trace, toc, summary["duration_s"])) is not None:
+            until, summary["duration_s"] = int(asked * 1e9), asked
+            summary["process"]["termination-reason"] = "stopped at the time limit"  # how it closed is not the recording's
 
         # GPU work of the launched process, per frame and per channel (vertex, fragment, compute)
         work = trace_tables.gpu_work(read("metal-gpu-intervals"), pid)
@@ -593,7 +621,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
                 summary["noisy_basis"]["other_processes"] = perf_report_host.other_processes(work.by_process, work.own_ns)
 
         # the GPU's clock states over the recording, as a share of time
-        summary["gpu_performance_state_share"] = trace_tables.clock_state_share(read("gpu-performance-state-intervals"))
+        summary["gpu_performance_state_share"] = trace_tables.clock_state_share(read("gpu-performance-state-intervals"), until)
 
         # the graphics compiler's activity for the process and the device's thermal state, in ms
         compiler, thermal = [], []
@@ -603,7 +631,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["graphics_compiler"] = trace_tables.compiler_summary(
                 compiler, frame_starts[9] / 1e6 if len(frame_starts) > 9 else None)
         if "device-thermal-state-intervals" in tables:
-            summary["thermal_state_share"], thermal = trace_tables.thermal_states(read("device-thermal-state-intervals"))
+            summary["thermal_state_share"], thermal = trace_tables.thermal_states(read("device-thermal-state-intervals"), until)
         cpu = []
         if "ProcessCPUUsage" in tables:
             cpu = trace_tables.cpu_samples(read("ProcessCPUUsage"), pid)
@@ -618,7 +646,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             summary["missing_tables"] = sorted(summary["missing_tables"] + ["virtual-memory"])
         if "virtual-memory" in tables:
             # read, not stored in the tables file: about 1 000 rows a second, each with the program's stack and addresses
-            summary["memory_faults"], waits = trace_tables.memory_fault_summary(rows(tables["virtual-memory"]), pid)
+            summary["memory_faults"], waits = trace_tables.memory_fault_summary(rows(tables["virtual-memory"], until=until), pid)
         if "graphics-compiler-spill-events" in tables:
             summary["shader_spills"] = trace_tables.spill_summary(read("graphics-compiler-spill-events"), pid)
         if "metal-command-buffer-error" in tables:
@@ -629,7 +657,7 @@ def summarize(trace, label=None, out=None, memory=True, counters=None, tables_db
             # the tables file keeps gpu-counter-info only: the samples are millions of rows (229 MB of a 233 MB file for 6 s,
             # the .trace was 90 MB) and the summary already holds each counter's mean, p95 and max
             found = counter_stats(tables[COUNTER_TABLES[0]], tables[COUNTER_TABLES[1]],
-                                  writer.table(COUNTER_TABLES[0]) if writer is not None else None)
+                                  writer.table(COUNTER_TABLES[0]) if writer is not None else None, until)
             counter_series = found.pop("_series")
             if found["samples"]:
                 summary["gpu_counters"] = found

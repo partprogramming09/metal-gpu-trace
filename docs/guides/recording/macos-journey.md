@@ -134,6 +134,24 @@ the program yourself and use `action=attach`.
   sequence; otherwise it waits up to a second for the script and, every `PROGRESS_TICKS` (5, `config.py::PROGRESS_TICKS`) turns,
   sends "recording and reading back: N s of up to M s".
 
+## How a recording ends
+
+At its time limit `xctrace` kills the program it launched, which it had started with `SIGTERM` ignored, and what the program
+was saving is lost. So for a native program with Instruments `perf_record.sh`:
+
+1. starts it through `zsh`, which puts `SIGTERM` back as the system has it (`/bin/sh` cannot);
+2. gives `xctrace` a limit 5 s longer, and once `seconds` have passed since the recording began notes the moment
+   (`<run>.closing`) and asks the program to close: `SIGTERM`, up to 3 s, then `SIGKILL` (`perf_record.sh`, `close_at_limit`);
+3. lets `xctrace` end the recording when the program exits. `perf_report.py::closing_s` leaves out of the summary and of the
+   tables file what came after that moment. A `.trace` kept with `KEEP_TRACE=1` does hold it.
+
+`process.termination-reason` is then `stopped at the time limit`, however the program closed, a crash included; one that ended
+before the limit keeps its own.
+
+Not covered: `watch` and Wine, which end as before; a `#!` script, whose process has the name of its shell, so `xctrace` kills
+it 5 s later, with the same numbers; and a program started with a `DYLD_` variable, which `zsh` would drop: `SIGTERM` stays
+ignored unless the program handles it.
+
 ## Step 5: when the script returns
 
 | The script ends with | The server does | Line |
@@ -148,7 +166,7 @@ the program yourself and use `action=attach`.
 Cancel and overrun end the same way, in this order (`recording.py::run_recording`):
 
 1. `os.killpg(proc.pid, SIGKILL)`: the script and everything it started (`recording.py::run_recording`). `SIGKILL` cannot be caught, so the script's trap does not run and the server cleans up itself.
-2. Stop the program: `native`, the process group the recording launched, never another copy of the same name (`program_group.py::kill_program`: `SIGTERM`, up to 3 s, then `SIGKILL`; the script ends the program of a finished recording by the same rule, except the one `xctrace` launched, which `xctrace` itself kills at the time limit without a `SIGTERM`); Wine, `wineserver -k` for the prefix (`recording.py::run_recording`); `attach`, nothing: the program was not ours (`recording.py::run_recording`).
+2. Stop the program: `native`, the process group the recording launched, never another copy of the same name (`program_group.py::kill_program`: `SIGTERM`, up to 3 s, then `SIGKILL`; the script ends the program of a finished recording by the same rule: see [how a recording ends](#how-a-recording-ends)); Wine, `wineserver -k` for the prefix (`recording.py::run_recording`); `attach`, nothing: the program was not ours (`recording.py::run_recording`).
 3. `free_lock(proc.pid)`: remove the lock only if it still holds the script's pid (`recording.py::free_lock`).
 4. Delete the files this run created: new `<label>_*` entries and new `instruments*.ktrace` (`recording.py::run_recording`).
 5. Raise `the recording was cancelled; nothing was saved`, or, for an overrun, the message naming the likely cause (a hidden window) (`recording.py::run_recording`).

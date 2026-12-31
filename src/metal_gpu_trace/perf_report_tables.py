@@ -239,11 +239,17 @@ def memory_block(table, pid):
     return block, allocated
 
 
-def clock_state_share(table):
-    """Returns the GPU's clock states over the recording, as a share of time."""
+def _within(row, until):
+    """Returns a state row's duration in ns, counted up to `until` (ns, or None): a state may outlast what is measured."""
+    start, duration = number(row.get("start")), number(row.get("duration"))
+    return min(duration, until - start) if None not in (start, duration, until) else duration
+
+
+def clock_state_share(table, until=None):
+    """Returns the GPU's clock states over the recording (up to `until`, in ns), as a share of time."""
     states = collections.Counter()
     for row in table:
-        state, duration = row.get("gpu-performance-state"), number(row.get("duration"))
+        state, duration = row.get("gpu-performance-state"), _within(row, until)
         if state is not None and duration:
             states[(state.attrib.get("fmt") or state.text or "?").strip()] += duration
     total_state = sum(states.values())
@@ -260,11 +266,11 @@ def compiler_intervals(table, pid):
     return compiler
 
 
-def thermal_states(table):
-    """Returns the share of time in each of the device's thermal states and the (start, end) in ms of those above Nominal."""
+def thermal_states(table, until=None):
+    """Returns the share of time (up to `until`, in ns) in each of the device's thermal states and the (start, end) in ms of those above Nominal."""
     thermal, thermal_time = [], collections.Counter()
     for row in table:
-        start, duration, state = number(row.get("start")), number(row.get("duration")), text(row.get("thermal-state"))
+        start, duration, state = number(row.get("start")), _within(row, until), text(row.get("thermal-state"))
         if start is not None and duration:
             thermal_time[state] += duration
             if state != "Nominal":
