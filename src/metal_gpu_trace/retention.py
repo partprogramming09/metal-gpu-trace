@@ -19,7 +19,11 @@ TABLE_SUFFIXES = (".frames.csv", ".frames.csv.gz", ".metal_memory.csv", ".metal_
 # folder and the files of no run are not here)
 RUN_SUFFIXES = (".json", ".trace", ".chrome-trace", TABLES_DB_SUFFIX, TABLES_DB_SUFFIX + ".part", *TABLE_SUFFIXES,
                 ".rss.csv", ".agx.csv", ".disk.csv", ".pressure.csv", ".window.csv", ".t0", ".presentmon.csv",
-                ".presentmon.err", ".drawstress.log", ".validation.log", ".wine.log", ".modules.txt", ".shots", CAPTURE_SUFFIX)
+                ".presentmon.err", ".reread", ".drawstress.log", ".validation.log", ".wine.log", ".modules.txt", ".shots", CAPTURE_SUFFIX)
+
+# what reading a recording writes, and leaves half done when it does not end
+READ_OUTPUTS = (".json", ".tables.sqlite", ".tables.sqlite.part", ".frames.csv", ".frames.csv.gz", ".metal_memory.csv",
+                ".metal_memory.csv.gz")
 
 
 def is_our_capture(name, present):
@@ -80,8 +84,11 @@ def prune_to_quota(out, max_mb, current):
     result = {"freed_mb": 0.0, "removed": 0, "trace_dropped": False}
     if total <= limit:
         return result
+    names = {name for name, _, _ in entries}
+    # the .trace of a recording still unread is its only copy: perf_runs_delete removes it, the limit never does
+    unread = {n[:-len(".reread")] + ".trace" for n in names if n.endswith(".reread") and n[:-len(".reread")] + ".json" not in names}
     candidates = sorted((kind_of(name, current), mtime, name, size) for name, mtime, size in entries
-                        if kind_of(name, current) is not None)
+                        if kind_of(name, current) is not None and name not in unread)
     freed = 0
     for kind, _, name, size in candidates:
         if total - freed <= limit:

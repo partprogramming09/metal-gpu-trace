@@ -88,12 +88,14 @@ def tool_perf_runs_delete(runs, dry_run=True):
         if not isinstance(run, str) or not paths.name_ok(run):
             raise paths.ToolError(f"{shown(run)}: a run name holds only letters, digits, '.', '_' and '-'; take it from perf_runs")
     for run in dict.fromkeys(runs):
-        if not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):  # a captured frame has no summary
+        # a captured frame and a recording kept unread have no summary
+        kept = run + ".reread" in present and not paths.reserved(run)
+        if not kept and not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):
             try:
                 paths.run_path(run)
             except paths.ToolError as error:
                 raise paths.ToolError(f"{shown(run)}: {error}") from None
-        if run + ".json" not in present and not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):
+        if run + ".json" not in present and not kept and not retention.is_our_capture(run + retention.CAPTURE_SUFFIX, present):
             raise paths.ToolError(f"no run {shown(run)}; perf_runs lists them")
         if run.casefold() in users:
             raise paths.ToolError(f"{run} is part of the reference {users[run.casefold()]}; drop that reference first "

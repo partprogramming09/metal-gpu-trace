@@ -22,6 +22,7 @@ Commands:
   --http [--port N]       serve MCP over Streamable HTTP on 127.0.0.1
   doctor                  say what a recording needs that is missing here
   runs [--limit N]        list the recordings, newest first
+  reread RUN              read again a recording kept because its reading failed, and write its summary
   compare A B             compare two recordings, A the reference and B after the change (--markdown for a table)
   watch-window PROGRAM [--seconds N]
                           say when a running program goes black, magenta, flickers or stops drawing, as it happens (macOS);
@@ -157,6 +158,21 @@ def runs(args):
     return 0
 
 
+def reread_cli(args):
+    """Runs `reread RUN` (the reader lives in reread.py); the runs folder is the project's."""
+    from metal_gpu_trace import reread
+    if len(args) != 1 or args[0].startswith("-"):
+        return _usage_error("usage: metal-gpu-trace reread RUN")
+    project.apply()
+    try:
+        project.check()
+        print(json.dumps(reread.reread(args[0])))
+    except (paths.ToolError, OSError) as error:
+        print(f"metal-gpu-trace: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _print_compare(result):
     """Prints a `perf_compare` result as the headline table, then the first thing to call next when there is one."""
     print(f"{result['a']} (a) vs {result['b']} (b)")
@@ -261,7 +277,7 @@ def main(args, version):
         print(USAGE, end="")
         return 0
     command, rest = (args[0], args[1:]) if args else (None, [])
-    commands = ("check", "doctor", "runs", "compare", "gate", "import-bench", "watch-window")
+    commands = ("check", "doctor", "runs", "compare", "gate", "import-bench", "watch-window", "reread")
     if command in commands and rest[:1] in (["--help"], ["-h"]):
         print(USAGE, end="")
         return 0
@@ -287,6 +303,8 @@ def main(args, version):
         return runs(rest)
     if command == "compare":
         return compare(rest)
+    if command == "reread":
+        return reread_cli(rest)
     if command == "watch-window":
         return watch_window(rest)
     if command == "import-bench":

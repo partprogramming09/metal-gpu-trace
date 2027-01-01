@@ -31,7 +31,7 @@ Figure 1 on [Files on disk](./files-on-disk.md#what-a-recording-leaves-on-disk) 
 
 1. Lists the top level with each entry's modification time and size (a folder counted recursively, a link as a file of its own size, `retention.py::size_of`).
 2. If the total is at most `M` MiB, touches nothing (`retention.py::prune_to_quota`).
-3. Otherwise sorts removable entries by kind, then age, and removes one at a time until it fits (`retention.py::prune_to_quota`). `kind_of` (`retention.py::kind_of`): the current run's `.trace` is `CURRENT_TRACE` and goes last; the current run's `.chrome-trace` and tables are `None` (always stay); any other `.trace`, `.chrome-trace` or table is a candidate; everything else is `None`.
+3. Otherwise sorts removable entries by kind, then age, and removes one at a time until it fits (`retention.py::prune_to_quota`). `kind_of` (`retention.py::kind_of`): the current run's `.trace` is `CURRENT_TRACE` and goes last; the current run's `.chrome-trace` and tables are `None` (always stay), and the `.trace` of a recording still unread (`.reread` and no `.json`) is never a candidate; any other `.trace`, `.chrome-trace` or table is a candidate; everything else is `None`.
 4. Returns `{freed_mb, removed, trace_dropped}`; `trace_dropped` is true only if the current run's own `.trace` went.
 
 ## Predicting what survives (a worked example, not a measured run)

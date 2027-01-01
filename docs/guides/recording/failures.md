@@ -2,8 +2,8 @@
 
 **Reader:** people who debug a refused, stopped or empty recording, and people who change the recorder. Reviewed 2026-11-16. Labels: see [Recording](./index.md#how-to-read-the-labels).
 
-**In short:** whatever goes wrong, a recording either gives a summary or leaves nothing behind: no half-finished files
-and no stuck lock. This page lists, for each failure, the message seen and what is left on disk, then the rules for
+**In short:** a recording gives a summary or leaves no half-finished results and no stuck lock. The one thing kept without
+a summary is a recording that was made and could not be read. This page lists, for each failure, the message seen and what is left on disk, then the rules for
 changing the recorder so the cleanup keeps working. Example: if the client cancels, the answer is
 `the recording was cancelled; nothing was saved` and the runs folder is as it was.
 
@@ -15,6 +15,8 @@ changing the recorder so the cleanup keeps working. Example: if the client cance
 | `memory_pressure` is missing, or does not reach the percentage in 90 s | `memory_pressure is not available`, or `memory_pressure did not reach that free percentage; the Mac may already be below it` | Nothing; the helper is stopped | `recording.py::hold_memory_pressure` |
 | The script itself refuses (label, program header, no process to attach to, disk, lock) | `recording failed (exit N): <the script's last line>`; exit 2 for arguments, 4 for disk, 3 for the lock | Nothing: the script exits before it takes the lock or writes | `perf_record.sh:14-43`, `:64`, `::busy`; `recording.py::run_recording` |
 | Instruments fails or dies at once | `recording failed (exit 1): no recording at <path>` | Nothing: the trap deletes the run's files | `perf_record.sh:348-390`; `test_script_failure_cleanup` |
+| The recording is made and reading it fails (macOS) | `recording failed (exit N): <why>; kept: the recording is <run>.trace in the runs folder; read it again with 'metal-gpu-trace reread <run>', or delete it with perf_runs_delete` | The `.trace`, the once-a-second files and `<run>.reread`; no summary, tables or per-frame files | `perf_record.sh::cleanup`; `test_a_recording_that_cannot_be_read_is_kept` |
+| Reading it takes longer than the deadline (macOS) | `the recording was made, but reading it took over N s and was stopped; it is kept as <run>.trace ...` | The same; `reread` has no time limit, and `METAL_TRACE_MAX_DISK_MB` never removes an unread recording | `recording.py::run_recording`, `retention.py::prune_to_quota` |
 | Instruments dies **part-way** | See [below](#what-happens-if-instruments-dies-part-way) | | |
 | The client cancels | `the recording was cancelled; nothing was saved` | Nothing (the [kill sequence](./macos-journey.md#the-kill-sequence)) | `recording.py::run_recording` |
 | The recording runs past its deadline | `the recording took over N s and was stopped; nothing was saved. The likely cause is a hidden window: ...` | Nothing | `recording.py::run_recording` |
@@ -31,8 +33,8 @@ continues to `kill $sampler` (`:380`) and then:
 - **No** `.trace` folder: exit 1 with `no recording at <path>` (`:390`), and the `EXIT` trap deletes the run's files
   (`::cleanup`). Pinned by `test_script_failure_cleanup`, where a stub `xcrun` exits at once.
 - A `.trace` folder **exists** (partial): the script runs the report on it (`:396`). **Not reproduced**: no real `xctrace`
-  was killed. By the code, either `perf_report.py` exits non-zero (`set -e`, `:6`), the trap deletes the run and the error
-  is `recording failed (exit N): <last line>`, or it writes a summary of what was readable; with no GPU intervals the
+  was killed. By the code, either `perf_report.py` exits non-zero (`set -e`, `:6`), the trap keeps the run to be read again and the
+  error is `recording failed (exit N): <why>; kept: ...`, or it writes a summary of what was readable; with no GPU intervals the
   server turns it into `the program did no GPU work` and deletes the run (`recording.py::run_recording`). Which happens depends
   on `perf_report.py`, the subject of a later guide.
 - **The server** is killed, not Instruments: the script's watcher loop notices (`kill -0 $PERF_PARENT_PID`, `:177`), stops
