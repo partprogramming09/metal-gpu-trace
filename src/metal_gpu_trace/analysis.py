@@ -7,7 +7,7 @@ import math
 import statistics
 import time
 
-from metal_gpu_trace import analysis_advice, analysis_compare, config, diagnosis, metrics, paths, perf_report_frames, tabledb, tables
+from metal_gpu_trace import analysis_advice, analysis_compare, config, diagnosis, metrics, passes, paths, perf_report_frames, tabledb, tables
 
 # comparing summaries lives in analysis_compare and the advice in analysis_advice; these names keep the interface
 UNPRESENTED_NOTE, NOISY_NOTE = analysis_compare.UNPRESENTED_NOTE, analysis_compare.NOISY_NOTE
@@ -122,7 +122,8 @@ def tool_perf_runs(offset=0, limit=50, prefix=None, layer=None, tier=None, min_f
 def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
     """Compares two saved recordings, read-only: `a` is the reference and `b` the run after a change. Headline numbers
     (FPS, GPU ms, frame pacing, memory), then the GPU work: encoders and command buffers per frame, share of short
-    encoders, idle time, and each encoder label's change, largest first. `layer` says whether both ran on the same
+    encoders, idle time, each encoder label's change, largest first, and `passes`: the two runs' passes paired by name
+    or place, from their tables files. `layer` says whether both ran on the same
     translation layer; `measure` marks Windows against Metal (use FPS, lows, stutter, jitter); runs under 100 frames are
     flagged. `screen`, `noisy_environment` flag runs that do not compare; `suggested_actions` says what to call next.
     For three or more runs use perf_matrix."""
@@ -130,6 +131,9 @@ def tool_perf_compare(a, b, short_us=25, markdown=False, skip_s=0):
     sa, sb = (steady_summary(r, skip_s) for r in (a, b))
     result = compare_summaries(sa, sb, a, b, short_us)
     skip = paths.check_skip(skip_s)
+    if "labels" in result:  # both runs are Metal recordings with encoders
+        result["passes"] = ({"not_compared": "the tables files hold the whole run: compare passes with skip_s 0"} if skip
+                            else passes.compare(a, sa, b, sb))
     result["suggested_actions"] = [x for r, s in ((a, sa), (b, sb))
                                    for x in suggested_actions(s, r, skip, lambda r=r: _frames_or_none(r))]
     if result.get("mismatch"):

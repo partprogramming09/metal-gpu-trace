@@ -1,14 +1,10 @@
 """Reading .trace and .gputrace files, and the Apple GPU family facts."""
-import collections
-import contextlib
 import csv
 import json
 import os
-import re
-import sqlite3
 import subprocess
 
-from metal_gpu_trace import analysis, analysis_advice, config, gputrace_read, metrics, paths, perf_report, perf_report_tables, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
+from metal_gpu_trace import analysis, analysis_advice, config, gputrace_read, metrics, passes, paths, perf_report, perf_report_tables, tabledb, tables as table_files  # tool_trace_count has a `tables` argument
 
 
 def tool_perf_export_trace(run):
@@ -58,81 +54,6 @@ def missing(path):
                            "(not with --no-tables); record the run again")
 
 
-@contextlib.contextmanager
-def tables_file(db):
-    """Opens the tables file `db` read-only; its errors (a link, a damaged file) are ToolErrors that never name a path."""
-    try:
-        conn = tabledb.connect(db)
-    except ValueError as error:
-        raise paths.ToolError(str(error)) from None
-    try:
-        yield conn
-    except sqlite3.Error:
-        raise paths.ToolError(f"{db.name} cannot be read; record the run again") from None
-    finally:
-        conn.close()
-
-
-PASS_OWNER = re.compile(r"\s*(\([^()]*\(\d+\)\)\s*)?0x[0-9a-fA-F]+\s*$")  # "   (Game (42)) 0x27a1" after a pass's own name
-
-
-NUMBERED_BUFFER = re.compile(r"Command Buffer \d+")  # the names Instruments gives what the program did not name
-NUMBERED_ENCODER = re.compile(r"(\w+ )+Command \d+")
-STEADY_BUFFER = 0.1  # of the frames: a command buffer seen in fewer is not followed from one frame to the next
-KINDS_MAX = 200  # kinds of command buffer that others are compared with, so a run where every frame differs stays quick
-
-
-def buffer_kinds(frames_of):
-    """Returns {contents: contents it counts as} from {contents: the frames that have it}. A command buffer that gains or
-    loses passes at its end is still the same one: it counts as the most common contents that begin as it does, share more
-    than half of the passes and are not in the same frames, since two in one frame are two buffers."""
-    kinds, kind_of = {}, {}
-    for shape, frames in sorted(frames_of.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-        for kind, taken in kinds.items():
-            short, long = sorted((shape, kind), key=len)
-            if (long[:len(short)] == short and 2 * (len(short) - 1) > len(long) - 1  # the first item is the buffer's name
-                    and len(taken & frames) <= 0.1 * len(frames)):
-                kind_of[shape] = kind
-                taken |= frames
-                break
-        else:
-            kind_of[shape] = shape
-            if len(kinds) < KINDS_MAX:
-                kinds[shape] = set(frames)
-    return kind_of
-
-
-def pass_places(encoders, left_out):
-    """Returns {encoder id: (place, passes in its command buffer)} for the encoders Instruments names by number. The number
-    of a command buffer moves when another one appears before it, so a place is the kind of buffer (`buffer_kinds`), which
-    of that kind in the frame it is, and the encoder's position in it. A kind in fewer than STEADY_BUFFER of the frames is
-    left out."""
-    buffers, seen = {}, set()
-    for frame, buffer, buffer_label, encoder, label in encoders:
-        if all(type(v) is int for v in (frame, buffer, encoder)) and frame not in left_out and encoder not in seen:
-            seen.add(encoder)
-            buffers.setdefault((frame, buffer), []).append((encoder, label or "", buffer_label or ""))
-    shapes, frames_of = {}, collections.defaultdict(set)
-    for (frame, buffer), held in buffers.items():
-        shape = (NUMBERED_BUFFER.sub("Command Buffer", held[0][2]), *(label for _, label, _ in held))
-        shapes[frame, buffer] = shape
-        frames_of[shape].add(frame)
-    kind_of, kind_frames = buffer_kinds(frames_of), collections.defaultdict(set)
-    for shape, frames in frames_of.items():
-        kind_frames[kind_of[shape]] |= frames
-    total, before, places = len({frame for frame, _ in buffers}), collections.Counter(), {}
-    for (frame, buffer), held in buffers.items():  # in the order the program made them
-        kind = kind_of[shapes[frame, buffer]]
-        nth = before[frame, kind]
-        before[frame, kind] += 1
-        if len(kind_frames[kind]) < STEADY_BUFFER * total:
-            continue
-        for position, (encoder, label, buffer_label) in enumerate(held):
-            if NUMBERED_BUFFER.fullmatch(buffer_label) or NUMBERED_ENCODER.fullmatch(label):
-                places[encoder] = (kind, nth, position), len(kind) - 1
-    return places
-
-
 def tool_perf_passes(run, top=10):
     """Returns the `top` (1-100, default 10) passes of a saved macOS recording with the most GPU time, one per pass and
     channel (vertex, fragment, compute): GPU ms per frame, share of the program's GPU time and in how many frames each
@@ -143,40 +64,15 @@ def tool_perf_passes(run, top=10):
         raise paths.ToolError("top is a whole number from 1 to 100")
     run = analysis.resolve_run(run)
     summary = paths.read_object(paths.run_path(run), f"{run}.json")
-    process, gpu = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("process", "gpu"))
-    pid = str(process.get("pid"))
-    db = tabledb.path_for(paths.trace_path(run))
-    if not os.path.lexists(db):
-        raise paths.ToolError(f"{db.name} is not there: passes come from the tables file, which a macOS recording leaves "
-                              "(not a Windows one, one made with --no-tables or one older than that file); record it again")
-    if not (pid.isascii() and pid.isdigit()):
-        raise paths.ToolError(f"{run} does not say which process it recorded; record it again")
-    stalled = gpu.get("unpresented") if isinstance(gpu.get("unpresented"), dict) else {}
-    left_out = {f for f in stalled.get("frames") or () if type(f) is int} if isinstance(stalled.get("frames"), list) else set()
-    found, names, frames = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), set()
-    with tables_file(db) as conn:
-        try:
-            places = pass_places(tabledb.encoders(conn, int(pid)), left_out)
-            for frame, label, channel, ns, encoder in tabledb.gpu_work(conn, int(pid)):
-                if type(frame) is int and type(ns) is int and frame not in left_out:
-                    frames.add(frame)
-                    name = PASS_OWNER.sub("", label or "") or "?"
-                    place = places.get(encoder, (name, None))
-                    names[place][name] += 1
-                    found[place, channel or "?"][frame] += ns
-        except (ValueError, OverflowError) as error:
-            raise paths.ToolError(f"{run}: {error}") from None
+    found, called, frames = passes.of_run(run, summary)
     total = sum(sum(per.values()) for per in found.values())
-    if not total:
-        raise paths.ToolError(f"{run} has no GPU work of its program in {db.name}")
-    called = {place: min(seen, key=lambda name: (-seen[name], name)) for place, seen in names.items()}  # its usual name
     ranked = sorted(found.items(), key=lambda kv: (-sum(kv[1].values()), called[kv[0][0]], kv[0][1]))
     listed = [{"pass": called[place], **({"buffer_passes": place[1]} if place[1] else {}), "channel": channel,
-               "ms_per_frame": round(sum(per.values()) / len(frames) / 1e6, 3),
+               "ms_per_frame": round(sum(per.values()) / frames / 1e6, 3),
                "share_pct": round(100 * sum(per.values()) / total, 1), "p95_ms": metrics.stats([ns / 1e6 for ns in per.values()])["p95"],
-               "frames_pct": round(100 * len(per) / len(frames), 1)} for (place, channel), per in ranked[:top]]
+               "frames_pct": round(100 * len(per) / frames, 1)} for (place, channel), per in ranked[:top]]
     unowned = None if analysis_advice.stuck_submission(summary) else analysis_advice.unowned_work(summary)
-    return {"run": run, "frames": len(frames), "gpu_ms_per_frame": round(total / len(frames) / 1e6, 3), "passes_total": len(ranked),
+    return {"run": run, "frames": frames, "gpu_ms_per_frame": round(total / frames / 1e6, 3), "passes_total": len(ranked),
             "listed_share_pct": round(100 * sum(sum(per.values()) for _, per in ranked[:top]) / total, 1), "passes": listed,
             **({"unowned": {**unowned, "note": analysis_advice.unowned_advice(unowned)}} if unowned else {}),
             "how_to_read": ("ms_per_frame is over every frame, p95_ms over the frames that run the pass. Vertex and fragment work "
@@ -197,7 +93,7 @@ def tool_trace_tables(trace):
     them."""
     path, db = source_of(trace)
     if db is not None:
-        with tables_file(db) as conn:
+        with passes.tables_file(db) as conn:
             return {"tables": tabledb.tables(conn)}
     try:
         toc = perf_report.toc_of(path)
@@ -298,7 +194,7 @@ def tool_trace_query(trace, schema, offset=0, limit=50, pid=None, window_ms=None
 
 def query_tables_file(db, schema, window, pid, offset, limit, declarative):
     """trace_query over the tables file `db`: the same rows and windows as the export gives, plus the declarative filters."""
-    with tables_file(db) as conn:
+    with passes.tables_file(db) as conn:
         if schema not in tabledb.tables(conn):
             raise paths.ToolError(f"{schema} is not in {db.name}; trace_query (action=tables) lists the tables it holds")
         try:
@@ -331,7 +227,7 @@ def tool_trace_count(trace, tables=None):
     path, db = source_of(trace)
     out = {}
     if db is not None:
-        with tables_file(db) as conn:
+        with passes.tables_file(db) as conn:
             known = set(tabledb.tables(conn))
             for schema in tables:
                 if schema not in known:

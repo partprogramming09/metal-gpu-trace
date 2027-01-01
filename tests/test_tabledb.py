@@ -7,7 +7,7 @@ import time
 
 from support import PKG  # noqa: F401  (puts src/ on sys.path)
 
-from metal_gpu_trace import config, paths, perf_report, tabledb, traces
+from metal_gpu_trace import config, passes, paths, perf_report, tabledb, traces
 
 GPU = ("start", "duration", "channel-name", "process")
 
@@ -424,5 +424,43 @@ def test_perf_passes_refuses_a_run_it_cannot_read(tmp_path):
         summary("old", {"process": {"pid": "7"}})
         refused(lambda: traces.tool_perf_passes("old"), "no GPU intervals with a frame")
         refused(lambda: traces.tool_perf_passes("../r"), "")
+    finally:
+        config.OUT = saved
+
+
+def saved_passes(folder, name, work):
+    """Writes run `name` (summary and tables file) whose `work` is {pass name: fragment ns}, each in every one of 4 frames."""
+    rows = [pass_cells(frame, label, ns) for frame in range(1, 5) for label, ns in work.items()]
+    store(folder, {"metal-gpu-intervals": (PASS_COLUMNS, rows)}, label=name)
+    (folder / f"{name}.json").write_text(json.dumps({"process": {"pid": "7"}}))
+
+
+def test_compare_pairs_passes_by_name_and_lists_what_has_no_pair(tmp_path):
+    """The largest change comes first; a pass only one run has is listed apart, unless it is under 1 % of its run."""
+    saved_passes(tmp_path, "a", {"Shadow": 1_000_000, "Scene": 4_000_000, "Old": 500_000, "Tiny": 10_000})
+    saved_passes(tmp_path, "b", {"Shadow": 1_100_000, "Scene": 6_000_000, "New": 700_000})
+    saved = use(tmp_path)
+    try:
+        got = passes.compare("a", {"process": {"pid": "7"}}, "b", {"process": {"pid": "7"}})
+    finally:
+        config.OUT = saved
+    assert [(p["pass"], p["ms_per_frame_a"], p["ms_per_frame_b"], p["ms_per_frame_change"]) for p in got["paired"]] == [
+        ("Scene", 4.0, 6.0, 2.0), ("Shadow", 1.0, 1.1, 0.1)], got
+    assert [(p["pass"], p["ms_per_frame"]) for p in got["only_a"]] == [("Old", 0.5)], got
+    assert [(p["pass"], p["ms_per_frame"]) for p in got["only_b"]] == [("New", 0.7)], got
+    assert got["paired_share_pct"] == 90.9 and "note" not in got, got
+
+
+def test_compare_says_when_passes_do_not_match_or_cannot_be_read(tmp_path):
+    saved_passes(tmp_path, "a", {"Shadow": 1_000_000})
+    saved_passes(tmp_path, "b", {"Sombra": 1_000_000})
+    (tmp_path / "bare.json").write_text("{}")
+    summary = {"process": {"pid": "7"}}
+    saved = use(tmp_path)
+    try:
+        apart = passes.compare("a", summary, "b", summary)
+        assert apart["paired"] == [] and apart["paired_share_pct"] == 0.0 and "no pair" in apart["note"], apart
+        bare = passes.compare("a", summary, "bare", summary)
+        assert list(bare) == ["not_compared"] and "bare.tables.sqlite is not there" in bare["not_compared"], bare
     finally:
         config.OUT = saved

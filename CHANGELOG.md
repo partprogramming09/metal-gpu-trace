@@ -5,6 +5,7 @@ and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
 ## Unreleased
 
+- 🔍 `perf_compare` compares the two runs' passes: `passes` pairs them by name, or by place for a pass the program did not name, lists the largest changes in GPU ms per frame and the passes only one run has.
 - ✨ `perf_record` with `action=attach` takes `tier`. `quick` (macOS 27) measures a program that is already running without Instruments, and never stops it; `light`, `standard` and `deep` are what they are at launch. The summary of an attached run now says its `tier` (`standard` when none is asked).
 
 ## 0.43.16 — 2027-01-01

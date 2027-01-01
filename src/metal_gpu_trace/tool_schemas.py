@@ -27,6 +27,7 @@ OUTPUTS = {
         "a": N, "b": N, "layer": OBJ, "context": OBJ, "metrics": OBJ, "too_short": STRINGS, "time_apart": OBJ,
         "unpresented": UNPRESENTED, "noisy_environment": OBJ, "screen": OBJ, "power": OBJ, "tier": OBJ, "gpu_state": OBJ,
         "memory_pressure": OBJ, "mismatch": {"type": "array", "items": OBJ}, "measure": OBJ, "encoders": OBJ, "labels": {"type": "array", "items": OBJ},
+        "passes": OBJ,
         "suggested_actions": ACTIONS, "skipped_s": NUM, "suggested_skip_s": OBJ, "markdown": N}),
     "perf_diagnose": output({
         "run": N, "too_many_short_encoders": B, "thresholds": OBJ, "encoders_per_frame_p50": NUM_OR_NULL,
