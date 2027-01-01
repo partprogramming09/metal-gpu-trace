@@ -1139,6 +1139,16 @@ def test_reread_writes_the_summary_of_a_kept_recording(tmp_path):
             except paths.ToolError as error:
                 assert "not as a recording writes it" in str(error), error
         assert not (tmp_path / "c.json").exists() and (tmp_path / "c.trace").is_dir()
+        # a summary already there is not this reading's to overwrite or delete
+        (tmp_path / "c.reread").write_text("native\0-\x000\0\0\0")
+        (tmp_path / "c.json").write_text("good")
+        (tmp_path / "perf_report.py").write_text("raise SystemExit('unreadable')\n")
+        try:
+            reread.reread("c")
+            raise AssertionError("reread took a run that has a summary")
+        except paths.ToolError as error:
+            assert "c.json" in str(error), error
+        assert (tmp_path / "c.json").read_text() == "good" and (tmp_path / "c.trace").is_dir()
         for bad in ("a", "missing", "../a"):
             try:
                 reread.reread(bad)

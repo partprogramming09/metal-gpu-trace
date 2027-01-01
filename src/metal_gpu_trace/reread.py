@@ -30,6 +30,8 @@ def reread(run):
     trace, note = config.OUT / f"{run}.trace", config.OUT / f"{run}.reread"
     if not trace.is_dir() or trace.is_symlink() or not note.is_file() or note.is_symlink():
         raise paths.ToolError(f"no kept recording {run}: reread takes one whose reading failed")
+    if (config.OUT / f"{run}.json").exists():  # a failed reading would delete it
+        raise paths.ToolError(f"{run}.json is already there; move it away to read {run}.trace again")
     run_delete.take_lock("read this one", "nothing was read")  # neither a recording nor perf_runs_delete meanwhile
     try:
         keep, env, options = what_to_read(run, note)
