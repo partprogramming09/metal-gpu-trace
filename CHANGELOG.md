@@ -3,6 +3,10 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## Unreleased
+
+- ✨ `perf_record` with `action=attach` takes `tier`. `quick` (macOS 27) measures a program that is already running without Instruments, and never stops it; `light`, `standard` and `deep` are what they are at launch. The summary of an attached run now says its `tier` (`standard` when none is asked).
+
 ## 0.43.16 — 2027-01-01
 
 (A recording that cannot be read is kept, and two more things no longer get lost or go unsaid. Proof: [docs/evidence/v0.43.16.md](docs/evidence/v0.43.16.md).)

@@ -39,8 +39,6 @@ def check_quick(wine, memory, counters, memory_faults, watch, env):
     """Refuses a quick recording that cannot be made, or asked for something only Instruments records."""
     if sys.platform != "darwin" or not pathlib.Path(quick_report.TOOL).exists():
         raise paths.ToolError("tier quick needs macOS 27 or newer, which brings metalperftrace; use tier light")
-    if wine == "attach":
-        raise paths.ToolError("tier quick records a program it starts, not a running one; use tier light")
     asked = [name for name, on in (("memory", memory), ("counters", counters), ("memory_faults", memory_faults), ("watch", watch),
                                    ("Metal validation", any(re.match("(MTL_SHADER_VALIDATION|MTL_DEBUG_LAYER)=[^0]", pair) for pair in env.split()))) if on]
     if asked:
@@ -186,11 +184,16 @@ def wait_for_process(process, wait_s):
         time.sleep(min(1.0, left))
 
 
-def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
+def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False, tier="standard"):
     """Records a program that is already running, by pid or by a name in its command line, for `seconds`, and returns
     perf_record's summary; the program keeps running. For games from Steam, CrossOver or any launcher: start the game
-    first, or give `wait_s`. `memory_faults` adds Virtual Memory Trace, as in perf_record."""
+    first, or give `wait_s`. `memory_faults` adds Virtual Memory Trace and `tier` means what it does in perf_record."""
     check_memory_faults(memory_faults)
+    memory, counters, keep_trace = resolve_tier(tier, None, None)
+    if tier == "deep" and sys.platform == "win32":
+        raise paths.ToolError("deep needs Metal GPU counters: macOS only")
+    if tier == "quick":  # no env: nothing can turn on validation in a program that already runs
+        check_quick("attach", memory, counters, memory_faults, False, "")
     # an empty name is found in every command line: perf_record.sh would attach to the newest process of the Mac
     if not isinstance(process, (str, int)) or isinstance(process, bool) or not str(process).strip():
         raise paths.ToolError("process is a pid or a name in the program's command line, such as Game.exe")
@@ -198,7 +201,8 @@ def tool_perf_attach(label, process, seconds=20, wait_s=0, memory_faults=False):
         raise paths.ToolError("wait_s is 0 to 120, the seconds to wait for the program to start")
     if wait_s:
         wait_for_process(process, wait_s)
-    return record(label, seconds, "attach", "-", "-", [str(process)], memory_faults=memory_faults)
+    return record(label, seconds, "attach", "-", "-", [str(process)], memory=memory, counters=counters, keep_trace=keep_trace,
+                  tier=tier, memory_faults=memory_faults)
 
 
 def cooldown(seconds):
@@ -481,7 +485,7 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
         left = limit - (time.monotonic() - started)
         if left <= 0 or call_context.cancelled():
             # read while the script still holds its lock: once it is dead, another recording may take the lock
-            group = launched_group(proc.pid) if wine == "native" or tier == "quick" else None
+            group = launched_group(proc.pid) if wine == "native" or (tier == "quick" and wine != "attach") else None
             leads = None if tier == "quick" else pathlib.Path(command[0]).name if command else ""  # None: the script made the group
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()

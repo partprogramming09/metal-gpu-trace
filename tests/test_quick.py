@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from support import PKG, darwin_only, pids_named, slow, stubborn_program  # also puts src/ on sys.path
+from support import PKG, darwin_only, pids_named, slow, stubborn_program, wait_until  # also puts src/ on sys.path
 
 from metal_gpu_trace import analysis, config, experiments, paths, perf_report, preflight, quick_report, recording
 
@@ -125,13 +125,34 @@ def test_quick_refuses_what_only_instruments_records(tmp_path):
         here.touch()
         recording.check_quick(**asked)
         recording.check_quick(**{**asked, "wine": "/w"})
-        for change, word in (({"wine": "attach"}, "not a running one"), ({"memory": True}, "memory"), ({"counters": True}, "counters"),
+        recording.check_quick(**{**asked, "wine": "attach"})
+        for change, word in (({"memory": True}, "memory"), ({"counters": True}, "counters"),
                              ({"memory_faults": True}, "memory_faults"), ({"watch": True}, "watch"),
                              ({"env": "A=1 MTL_DEBUG_LAYER=1"}, "Metal validation")):
             assert word in refusal(lambda change=change: recording.check_quick(**{**asked, **change})), change
         recording.check_quick(**{**asked, "env": "MTL_DEBUG_LAYER=0 MTL_SHADER_VALIDATION=0"})  # 0 turns it off
     with mock.patch.object(recording.sys, "platform", "win32"):
         assert "macOS 27" in refusal(lambda: recording.check_quick(**asked))
+
+
+def test_attach_takes_a_tier(tmp_path):
+    """perf_attach records at the tier asked, standard by default; what a tier cannot do is refused before anything runs."""
+    here = tmp_path / "metalperftrace"
+    here.touch()
+    seen = []
+    with mock.patch.object(recording.sys, "platform", "darwin"), mock.patch.object(quick_report, "TOOL", str(here)), \
+         mock.patch.object(recording, "record", lambda *a, **k: seen.append(k)):
+        for tier, memory, counters, keep in ((None, True, False, False), ("quick", False, False, False), ("light", False, False, False),
+                                             ("deep", True, True, True)):
+            recording.tool_perf_attach("x", "Game.exe", **({"tier": tier} if tier else {}))
+            got = seen.pop()
+            assert (got["tier"], got["memory"], got["counters"], got["keep_trace"]) == (tier or "standard", memory, counters, keep), got
+        for bad, word in (({"tier": "fast"}, "tier is one of"), ({"tier": "quick", "memory_faults": True}, "memory_faults")):
+            assert word in refusal(lambda bad=bad: recording.tool_perf_attach("x", "Game.exe", **bad)), bad
+    with mock.patch.object(recording.sys, "platform", "win32"), mock.patch.object(recording, "record", lambda *a, **k: seen.append(k)):
+        for tier, word in (("deep", "macOS only"), ("quick", "macOS 27")):
+            assert word in refusal(lambda tier=tier: recording.tool_perf_attach("x", "Game.exe", tier=tier)), tier
+    assert seen == []
 
 
 def test_quick_needs_no_xctrace_and_little_disk():
@@ -285,3 +306,34 @@ def test_a_wine_recording_ends_with_its_server(tmp_path):
     finally:
         subprocess.run(["pkill", "-KILL", "-x", program.name], capture_output=True)
     assert time.monotonic() - started < 20 and done.returncode == 143 and left == [] and files == [], (done, left, files)
+
+
+@slow
+@darwin_only
+def test_the_script_only_watches_an_attached_quick_program(tmp_path):
+    """A quick attach never signals the program: not at the time limit, nor when the server that asked for it dies. One
+    that draws nothing leaves an error, no file and no lock."""
+    needs_metalperftrace()
+    program = stubborn_program(tmp_path / f"aquick-{os.getpid()}")
+    running = subprocess.Popen([str(program)], start_new_session=True)
+    server = subprocess.Popen(["sleep", "3"])
+    threading.Thread(target=server.wait, daemon=True).start()
+    try:
+        wait_until(lambda: pids_named(program.name) == [running.pid])
+        asked, out = time.monotonic(), tmp_path / "runs"
+        measuring = []  # the program may end at any moment: measuring starts at once, not after a wait for Wine's programs
+        def note():
+            wait_until(lambda: list(out.glob("*.t0")))
+            measuring.append(time.monotonic() - asked)
+        watcher = threading.Thread(target=note, daemon=True)
+        watcher.start()
+        done, files = script(tmp_path, running.pid, "6", wine=("attach", "-"))
+        watcher.join(1)
+        assert measuring and measuring[0] < 4, measuring
+        assert done.returncode == 1 and "still running" in done.stderr.splitlines()[-1] and files == [], (done, files)
+        assert running.poll() is None, "the attached program must keep running"
+        done, files = script(tmp_path, running.pid, "40", wine=("attach", "-"), PERF_PARENT_PID=str(server.pid))
+        assert done.returncode == 143 and files == [] and running.poll() is None, (done, files)
+    finally:
+        running.kill()
+        running.wait()

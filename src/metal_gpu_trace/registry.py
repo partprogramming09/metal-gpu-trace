@@ -83,7 +83,8 @@ BRANCHES = {
          "process": {**ts.S, "description": "pid, or a name in the program's command line such as Game.exe"},
          "seconds": ts.RECORD_PROPS["seconds"],
          "wait_s": {"type": "number", "description": "0-120, default 0: seconds to wait for it to start"},
-         "memory_faults": ts.MEMORY_FAULTS},
+         "memory_faults": ts.MEMORY_FAULTS,
+         "tier": ts.RECORD_PROPS["tier"]},
         ["label", "process"]), ts.hints("Record a running program", destructive=False)),
     "perf_capture": (frame_capture.tool_perf_capture, ts.schema(
         {**{k: ts.RECORD_PROPS[k] for k in ("label", "program", "wine", "prefix", "workdir", "args", "workload", "api", "dim",
@@ -255,7 +256,7 @@ MERGED = {
             "then stops every program of its Wine prefix, or the native "
             "program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The "
             ".trace is kept only with tier deep or KEEP_TRACE=1. "
-            "action=attach: records an already-running process without stopping it; no matching process is an error. "
+            "action=attach: records an already-running process without stopping it; no match is an error. "
             "action=capture (macOS 27): launches and stops it the same way, but saves two frames as "
             "<label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the "
             "summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the "

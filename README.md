@@ -240,7 +240,7 @@ How much to measure is the `tier` of `perf_record`. Compare only recordings of t
 | `standard` (default) | Also the graphics memory | The same, and more time to read back |
 | `deep` | Also the GPU's hardware counters, and keeps the `.trace` | The same, and about 40 s of reading per recorded second |
 
-`quick` does not attach to a program that is already running. How close its numbers are, and what was not measured: [A quick recording](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/quick.md). By hand, from a clone:
+`quick` also attaches to a program that is already running, and leaves it running. How close its numbers are, and what was not measured: [A quick recording](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/quick.md). By hand, from a clone:
 
 ```sh
 PERF_OUT=~/perf-runs zsh src/metal_gpu_trace/perf_record.sh game-d3d12 30 /path/to/wine ~/.wine /path/to/game game.exe
