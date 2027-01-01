@@ -122,7 +122,8 @@ def of_run(run, summary, by_name=False, shared=None):
                 if type(frame) is int and type(ns) is int and frame not in left_out:
                     frames.add(frame)
                     name = PASS_OWNER.sub("", label or "") or "?"
-                    if by_name:
+                    # an unnamed pass keeps its buffer's number: without it two of them read the same
+                    if by_name and not NUMBERED_ENCODER.fullmatch(NUMBERED_PREFIX.sub("", name)):
                         name = NUMBERED_PREFIX.sub("", name)
                     place = places.get(encoder, (name, None))
                     names[place][name] += 1

@@ -498,6 +498,7 @@ def test_compare_pairs_equal_programs_whose_usual_buffer_differs(tmp_path):
     two, three = (frame_of(*(f"Render Command {i}" for i in range(n))) for n in (2, 3))
     got = compared(tmp_path, [two] * 3 + [three] * 2, [two] * 2 + [three] * 3)
     assert got["paired_share_pct"] == 100.0, got
+    assert "Command Buffer 0:Render Command 0" in [p["pass"] for p in got["paired"]], got
 
 
 def test_compare_does_not_guess_when_the_program_changed_its_unnamed_passes(tmp_path):
