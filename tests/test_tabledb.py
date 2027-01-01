@@ -7,7 +7,7 @@ import time
 
 from support import PKG  # noqa: F401  (puts src/ on sys.path)
 
-from metal_gpu_trace import config, passes, paths, perf_report, tabledb, traces
+from metal_gpu_trace import config, analysis_compare, passes, paths, perf_report, tabledb, traces
 
 GPU = ("start", "duration", "channel-name", "process")
 
@@ -329,18 +329,23 @@ def test_perf_passes_ranks_the_programs_passes(tmp_path):
 ENCODER_COLUMNS = ("start", "process", "frame-number", "cmdbuffer-label", "encoder-label", "cmdbuffer-id", "encoder-id")
 
 
-def passes_of(tmp_path, frames, encoders=True, summary=None):
-    """Returns perf_passes of a run whose `frames` are lists of command buffers, (label, [(pass, fragment ns)]) each."""
+def save_frames(folder, name, frames, encoders=True, summary=None):
+    """Writes run `name` whose `frames` are lists of command buffers, (label, [(pass, fragment ns)]) each."""
     work, made = [], []
     for frame, buffers in enumerate(frames, 1):
         for b, (buffer, held) in enumerate(buffers):
-            for e, (name, ns) in enumerate(held):
+            for e, (label, ns) in enumerate(held):
                 ids = 1000 * frame + 100 * b, 1000 * frame + 100 * b + e + 1
-                work.append(pass_cells(frame, f"{buffer}:{name}", ns) + [f"<n>{ids[1]}</n>"])
-                made.append([gpu_cells(ids[1], 1)[i] for i in (0, 3)] + [f"<n>{v}</n>" for v in (frame, buffer, name, *ids)])
-    store(tmp_path, {"metal-gpu-intervals": ((*PASS_COLUMNS, "encoder-id"), work),
-                     **({"metal-application-encoders-list": (ENCODER_COLUMNS, made[::-1])} if encoders else {})})
-    (tmp_path / "r.json").write_text(json.dumps({"process": {"pid": "7"}, **(summary or {})}))
+                work.append(pass_cells(frame, f"{buffer}:{label}", ns) + [f"<n>{ids[1]}</n>"])
+                made.append([gpu_cells(ids[1], 1)[i] for i in (0, 3)] + [f"<n>{v}</n>" for v in (frame, buffer, label, *ids)])
+    store(folder, {"metal-gpu-intervals": ((*PASS_COLUMNS, "encoder-id"), work),
+                   **({"metal-application-encoders-list": (ENCODER_COLUMNS, made[::-1])} if encoders else {})}, label=name)
+    (folder / f"{name}.json").write_text(json.dumps({"process": {"pid": "7"}, **(summary or {})}))
+
+
+def passes_of(tmp_path, frames, encoders=True, summary=None):
+    """Returns perf_passes of a run with those `frames` (`save_frames`)."""
+    save_frames(tmp_path, "r", frames, encoders, summary)
     saved = use(tmp_path)
     try:
         return traces.tool_perf_passes("r")
@@ -464,3 +469,49 @@ def test_compare_says_when_passes_do_not_match_or_cannot_be_read(tmp_path):
         assert list(bare) == ["not_compared"] and "bare.tables.sqlite is not there" in bare["not_compared"], bare
     finally:
         config.OUT = saved
+
+
+def compared(tmp_path, a, b, encoders=True):
+    """Returns the comparison of two runs with those frames (`save_frames`)."""
+    save_frames(tmp_path, "a", a, encoders)
+    save_frames(tmp_path, "b", b, encoders)
+    saved = use(tmp_path)
+    try:
+        return passes.compare("a", {"process": {"pid": "7"}}, "b", {"process": {"pid": "7"}})
+    finally:
+        config.OUT = saved
+
+
+def frame_of(*names):
+    """One frame with one command buffer the program did not name."""
+    return [("Command Buffer 0", [(name, 1_000_000) for name in names])]
+
+
+def test_compare_pairs_a_named_pass_of_an_unnamed_buffer_when_one_is_added(tmp_path):
+    got = compared(tmp_path, [frame_of("Shadow", "Lighting")] * 4, [frame_of("Shadow", "SSAO", "Lighting")] * 4)
+    assert sorted(p["pass"] for p in got["paired"]) == ["Lighting", "Shadow"], got
+    assert [p["pass"] for p in got["only_b"]] == ["SSAO"] and got["only_a"] == [], got
+
+
+def test_compare_pairs_equal_programs_whose_usual_buffer_differs(tmp_path):
+    """Both runs vary between two and three passes; which one is the usual differs."""
+    two, three = (frame_of(*(f"Render Command {i}" for i in range(n))) for n in (2, 3))
+    got = compared(tmp_path, [two] * 3 + [three] * 2, [two] * 2 + [three] * 3)
+    assert got["paired_share_pct"] == 100.0, got
+
+
+def test_compare_does_not_guess_when_the_program_changed_its_unnamed_passes(tmp_path):
+    three, four = (frame_of(*(f"Render Command {i}" for i in range(n))) for n in (3, 4))
+    got = compared(tmp_path, [three] * 4, [four] * 4)
+    assert got["paired"] == [] and "added or removed" in got["note"], got
+
+
+def test_compare_never_pairs_a_numbered_pass_it_cannot_place(tmp_path):
+    got = compared(tmp_path, [frame_of("Render Command 0")] * 4, [frame_of("Render Command 0")] * 4, encoders=False)
+    assert got["paired"] == [], got
+
+
+def test_compare_markdown_shows_the_passes(tmp_path):
+    got = compared(tmp_path, [frame_of("Shadow")] * 4, [frame_of("Shadow", "SSAO")] * 4)
+    text = analysis_compare.markdown_report({"a": "a", "b": "b", "metrics": {}, "too_short": [], "passes": got})
+    assert "Passes only in b: SSAO." in text, text

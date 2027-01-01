@@ -352,7 +352,7 @@ MERGED = {
             "Says how much two or more saved runs differ, read-only and recording nothing. "
             "For a pass/fail verdict against a reference or limits use perf_check, and for why one run "
             "is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of "
-            "GPU ms, FPS, stutter and memory, encoders, passes (short_us, default 25) and suggested_actions; "
+            "GPU ms, FPS, stutter and memory, encoders (short_us, default 25), passes and suggested_actions; "
             "markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs "
             "side by side against reference (default the first); a repeated name is an error. Runs under 100 frames "
             "or of different tiers compare poorly. Returns the deltas, notes and suggested_actions."

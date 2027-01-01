@@ -34,7 +34,8 @@ Everything below is **confirmed** by the lines named. The files it leaves are in
 5. Without `wine`, `METAL_TRACE_WINE` is used; on macOS with neither, the call is refused (`recording.py::tool_perf_record`). The program must
    exist (`recording.py::tool_perf_record`); the error names the file, not the path.
 6. `perf_attach` skips most of that: `record(label, seconds, "attach", "-", "-", [process])` (`recording.py::tool_perf_attach`). It
-   has no tier, so the summary has no `tier` key (`recording.py::finish`), and the program keeps running afterwards.
+   takes the same `tier` as `perf_record`; with `quick` the script only watches the process, and Instruments is not run.
+   The program keeps running afterwards.
 
 ## Step 2: the wrapper
 

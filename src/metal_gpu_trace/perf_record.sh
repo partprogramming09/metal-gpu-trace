@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Records a Wine or macOS program with Metal System Trace into $PERF_OUT, keeping the newest KEEP_RUNS runs.
 # Usage: [PERF_OUT=dir] [KEEP_TRACE=1] [KEEP_RUNS=N] [PERF_MEMORY=0 skips the Metal memory table] [PERF_TABLES=0 skips the .tables.sqlite] perf_record.sh <label> <seconds> <wine dir|native> <prefix> <working dir> <program> [args...]
-#    PERF_QUICK=1, for a program it starts, records without Instruments: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
+#    PERF_QUICK=1 records without Instruments, a program it starts or one it attaches to: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
 #    or: perf_record.sh <label> <seconds> attach - - <pid|name>   (records a running program, left running afterwards)
 set -euo pipefail
 

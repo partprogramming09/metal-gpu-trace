@@ -34,7 +34,7 @@ def unpresented(**summaries):
 
 def markdown_report(result):
     """Returns a perf_compare result as Markdown for a PR comment: one table of the headline and encoder numbers
-    (a, b, change, change in %), and the five labels whose GPU ms per frame changed most."""
+    (a, b, change, change in %), the five labels whose GPU ms per frame changed most and the five passes that did."""
     rows = [(name, c) for group in (result["metrics"], {k: v for k, v in result.get("encoders", {}).items()
                                                         if isinstance(v, dict) and "a" in v}) for name, c in group.items()]
     cell = lambda v: "-" if v is None else str(v)
@@ -45,6 +45,18 @@ def markdown_report(result):
         lines += ["", "| label | ms/frame a | ms/frame b | change |", "|---|---|---|---|"]
         lines += [f"| {l['label']} | {cell(l['ms_per_frame_a'])} | {cell(l['ms_per_frame_b'])} | "
                   f"{l['ms_per_frame_change']} |" for l in labels]
+    passes = result.get("passes") or {}
+    paired = [p for p in passes.get("paired", []) if p["ms_per_frame_change"]][:5]
+    if paired:
+        lines += ["", "| pass | channel | ms/frame a | ms/frame b | change |", "|---|---|---|---|---|"]
+        lines += [f"| {p['pass']} | {p['channel']} | {p['ms_per_frame_a']} | {p['ms_per_frame_b']} | "
+                  f"{p['ms_per_frame_change']} |" for p in paired]
+    for key, run in (("only_a", "a"), ("only_b", "b")):
+        if passes.get(key):
+            lines += ["", f"Passes only in {run}: {', '.join(p['pass'] for p in passes[key])}."]
+    for said in (passes.get("note"), passes.get("not_compared")):
+        if said:
+            lines += ["", f"Passes: {said}."]
     if result.get("measure"):
         lines += ["", f"Not comparable between a Windows and a Metal run: {', '.join(result['measure']['not_comparable'])}."]
     if result["too_short"]:

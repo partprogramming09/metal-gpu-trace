@@ -27,6 +27,7 @@ PASS_OWNER = re.compile(r"\s*(\([^()]*\(\d+\)\)\s*)?0x[0-9a-fA-F]+\s*$")  # "   
 
 
 NUMBERED_BUFFER = re.compile(r"Command Buffer \d+")  # the names Instruments gives what the program did not name
+NUMBERED_PREFIX = re.compile(r"^Command Buffer \d+:")
 NUMBERED_ENCODER = re.compile(r"(\w+ )+Command \d+")
 STEADY_BUFFER = 0.1  # of the frames: a command buffer seen in fewer is not followed from one frame to the next
 KINDS_MAX = 200  # kinds of command buffer that others are compared with, so a run where every frame differs stays quick
@@ -52,11 +53,8 @@ def buffer_kinds(frames_of):
     return kind_of
 
 
-def pass_places(encoders, left_out):
-    """Returns {encoder id: (place, passes in its command buffer)} for the encoders Instruments names by number. The number
-    of a command buffer moves when another one appears before it, so a place is the kind of buffer (`buffer_kinds`), which
-    of that kind in the frame it is, and the encoder's position in it. A kind in fewer than STEADY_BUFFER of the frames is
-    left out."""
+def buffer_shapes(encoders, left_out):
+    """Returns ({(frame, buffer): [(encoder id, label, buffer label)]}, the same keys' contents, {contents: frames})."""
     buffers, seen = {}, set()
     for frame, buffer, buffer_label, encoder, label in encoders:
         if all(type(v) is int for v in (frame, buffer, encoder)) and frame not in left_out and encoder not in seen:
@@ -67,8 +65,20 @@ def pass_places(encoders, left_out):
         shape = (NUMBERED_BUFFER.sub("Command Buffer", held[0][2]), *(label for _, label, _ in held))
         shapes[frame, buffer] = shape
         frames_of[shape].add(frame)
+    return buffers, shapes, frames_of
+
+
+def pass_places(encoders, left_out, shared=None, by_name=False):
+    """Returns {encoder id: (place, passes in its command buffer)} for the encoders Instruments names by number. The number
+    of a command buffer moves when another one appears before it, so a place is the kind of buffer (`buffer_kinds`), which
+    of that kind in the frame it is, and the encoder's position in it. A kind in fewer than STEADY_BUFFER of the frames is
+    left out. Comparing two runs, `shared` gives the kinds decided for both, and `by_name` gives no place to a pass the
+    program named: its name says which it is even when passes are added around it."""
+    buffers, shapes, frames_of = buffer_shapes(encoders, left_out)
     kind_of, kind_frames = buffer_kinds(frames_of), collections.defaultdict(set)
     for shape, frames in frames_of.items():
+        if shared:
+            kind_of[shape] = shared.get(shape) or shared.get(kind_of[shape], kind_of[shape])
         kind_frames[kind_of[shape]] |= frames
     total, before, places = len({frame for frame, _ in buffers}), collections.Counter(), {}
     for (frame, buffer), held in buffers.items():  # in the order the program made them
@@ -78,14 +88,14 @@ def pass_places(encoders, left_out):
         if len(kind_frames[kind]) < STEADY_BUFFER * total:
             continue
         for position, (encoder, label, buffer_label) in enumerate(held):
-            if NUMBERED_BUFFER.fullmatch(buffer_label) or NUMBERED_ENCODER.fullmatch(label):
+            numbered = NUMBERED_ENCODER.fullmatch(label)
+            if numbered or not by_name and NUMBERED_BUFFER.fullmatch(buffer_label):
                 places[encoder] = (kind, nth, position), len(kind) - 1
     return places
 
 
-def of_run(run, summary):
-    """Returns ({(place, channel): {frame: GPU ns}}, {place: its usual name}, frames with work) of the program of the saved
-    macOS recording `run`. A place is (name, None) for a pass the program named, else what `pass_places` says."""
+def saved_tables(run, summary):
+    """Returns (tables file, process id, frames left out) of the saved macOS recording `run`."""
     process, gpu = (summary.get(k) if isinstance(summary.get(k), dict) else {} for k in ("process", "gpu"))
     pid = str(process.get("pid"))
     db = tabledb.path_for(paths.trace_path(run))
@@ -96,14 +106,24 @@ def of_run(run, summary):
         raise paths.ToolError(f"{run} does not say which process it recorded; record it again")
     stalled = gpu.get("unpresented") if isinstance(gpu.get("unpresented"), dict) else {}
     left_out = {f for f in stalled.get("frames") or () if type(f) is int} if isinstance(stalled.get("frames"), list) else set()
+    return db, int(pid), left_out
+
+
+def of_run(run, summary, by_name=False, shared=None):
+    """Returns ({(place, channel): {frame: GPU ns}}, {place: its usual name}, frames with work) of the program of the saved
+    macOS recording `run`. A place is (name, None) for a pass without one from `pass_places`. `by_name` and `shared` are
+    for a comparison: a name then loses the number of its unnamed command buffer."""
+    db, pid, left_out = saved_tables(run, summary)
     found, names, frames = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), set()
     with tables_file(db) as conn:
         try:
-            places = pass_places(tabledb.encoders(conn, int(pid)), left_out)
-            for frame, label, channel, ns, encoder in tabledb.gpu_work(conn, int(pid)):
+            places = pass_places(tabledb.encoders(conn, pid), left_out, shared, by_name)
+            for frame, label, channel, ns, encoder in tabledb.gpu_work(conn, pid):
                 if type(frame) is int and type(ns) is int and frame not in left_out:
                     frames.add(frame)
                     name = PASS_OWNER.sub("", label or "") or "?"
+                    if by_name:
+                        name = NUMBERED_PREFIX.sub("", name)
                     place = places.get(encoder, (name, None))
                     names[place][name] += 1
                     found[place, channel or "?"][frame] += ns
@@ -113,6 +133,18 @@ def of_run(run, summary):
         raise paths.ToolError(f"{run} has no GPU work of its program in {db.name}")
     called = {place: min(seen, key=lambda name: (-seen[name], name)) for place, seen in names.items()}
     return found, called, len(frames)
+
+
+def shared_kinds(runs):
+    """Returns `buffer_kinds` over the contents that both runs have, so that a program whose usual buffer differs from one
+    recording to the next still counts the same kinds. Contents only one run has stay that run's: the program changed."""
+    seen = []
+    for run, summary in runs:
+        db, pid, left_out = saved_tables(run, summary)
+        with tables_file(db) as conn:
+            seen.append(buffer_shapes(tabledb.encoders(conn, pid), left_out)[2])
+    a, b = seen
+    return buffer_kinds({shape: {(0, f) for f in a[shape]} | {(1, f) for f in b[shape]} for shape in a.keys() & b.keys()})
 
 
 ROWS = 10  # paired passes listed, the largest changes first
@@ -126,7 +158,8 @@ def compare(a, sa, b, sb):
     its place (`pass_places`). What has no pair is listed apart, never guessed. `not_compared` says why when a run cannot
     be read."""
     try:
-        runs = [of_run(run, summary) for run, summary in ((a, sa), (b, sb))]
+        shared = shared_kinds(((a, sa), (b, sb)))
+        runs = [of_run(run, summary, True, shared) for run, summary in ((a, sa), (b, sb))]
     except paths.ToolError as error:
         return {"not_compared": str(error)}
     (found_a, called_a, frames_a), (found_b, called_b, frames_b) = runs
@@ -135,7 +168,8 @@ def compare(a, sa, b, sb):
         return {key: sum(per.values()) / frames / 1e6 for key, per in found.items()}
 
     ms_a, ms_b = per_frame(found_a, frames_a), per_frame(found_b, frames_b)
-    both = ms_a.keys() & ms_b.keys()
+    # a numbered name with no place says nothing about which pass it is
+    both = {k for k in ms_a.keys() & ms_b.keys() if k[0][1] or not NUMBERED_ENCODER.fullmatch(k[0][0].rsplit(":", 1)[-1])}
 
     def row(key, called, **numbers):
         place, channel = key
@@ -151,5 +185,5 @@ def compare(a, sa, b, sb):
         out[name] = [row(k, called, ms_per_frame=round(ms[k], 3)) for k in alone[:UNPAIRED_ROWS]]
     if out["paired_share_pct"] < NAMES_DIFFER:
         out["note"] = ("most of the GPU time has no pair: the two runs name or arrange their passes differently (another "
-                       "API, layer or program), so compare their totals")
+                       "API, layer or program, or passes added or removed), so compare their totals")
     return out
