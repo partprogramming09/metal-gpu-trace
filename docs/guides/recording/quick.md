@@ -78,3 +78,10 @@ saving after 6 minutes, on a Mac short of memory. Not checked yet: a recording w
 `perf_record.sh` with `PERF_QUICK=1` takes the same lock and starts the same sampler; `quick_report.py` runs `metalperftrace collect`
 from the recording's start, keeps the layer of the program with the most frames and writes the summary. The collected file
 names every program that drew, so it stays in a temporary folder and is deleted.
+
+## A program that is already running
+
+`perf_record` with `action=attach` and `tier=quick` only watches: it starts nothing and stops nothing, not at the time limit,
+nor when the recording is cancelled or the server dies. It reads the frames from the moment you ask until `seconds` pass or the
+program ends, and `process.termination-reason` says which of the two happened. It measures the one process it found, so under
+Wine give the game's pid or a word that only its command line has. `process.arguments` is empty: the command line is not copied.

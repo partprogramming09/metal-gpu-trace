@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Records a Wine or macOS program with Metal System Trace into $PERF_OUT, keeping the newest KEEP_RUNS runs.
 # Usage: [PERF_OUT=dir] [KEEP_TRACE=1] [KEEP_RUNS=N] [PERF_MEMORY=0 skips the Metal memory table] [PERF_TABLES=0 skips the .tables.sqlite] perf_record.sh <label> <seconds> <wine dir|native> <prefix> <working dir> <program> [args...]
-#    PERF_QUICK=1, for a program it starts, records without Instruments: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
+#    PERF_QUICK=1 records without Instruments, a program it starts or one it attaches to: FPS and GPU ms as macOS 27 keeps them (quick_report.py)
 #    or: perf_record.sh <label> <seconds> attach - - <pid|name>   (records a running program, left running afterwards)
 set -euo pipefail
 
@@ -50,7 +50,6 @@ mkdir -p $out
 tmp=${TMPDIR:-/tmp}
 quick=
 [[ ${PERF_QUICK:-0} != 1 ]] || quick=1
-[[ -z $quick || $wine != attach ]] || { echo "PERF_QUICK records a program it starts, not a running one" >&2; exit 2; }
 [[ -z $quick || -x /usr/bin/metalperftrace ]] || { echo "PERF_QUICK needs macOS 27 or newer (metalperftrace)" >&2; exit 2; }
 
 # Instruments' temporary files peak at about 0.8 GB per recorded second (48 GB measured for 60 s of Wine D3D12); a
@@ -183,7 +182,7 @@ zmodload zsh/datetime zsh/mathfunc  # EPOCHREALTIME and int(): .t0 stamps the wa
 # the program's memory, disk reads and window, the GPU driver's counters and the memory pressure, once a second
 # under Wine a quick run also needs the pids of the prefix's programs: a launcher ends, and the game it starts is in no group of ours
 wine_pids=()
-[[ -z $quick || $wine == native ]] || wine_pids=(wine $prefix $lock/wine)
+[[ -z $quick || $wine == (native|attach) ]] || wine_pids=(wine $prefix $lock/wine)
 "$py" -I $here/sampler.py $out/$name $seconds $exe ${pid:-} $wine_pids &
 sampler=$!
 # PERF_ENV="NAME=VALUE ..." sets the program's variables (MULLION_DIAG=profile labels Mullion's encoders)
@@ -344,10 +343,26 @@ record_quick() {
     stop_program  # children that outlived it
   fi
 }
+# a program perf_attach found is only watched: nothing here starts, signals or stops it
+watch_quick() {
+  local start=$EPOCHREALTIME left
+  called=(--name "$(ps -c -o comm= -p $pid || echo $exe)")  # the executable's name, never its path or arguments
+  members=($pid)
+  while kill -0 $pid 2>/dev/null; do
+    left=$(( start + seconds - EPOCHREALTIME ))
+    (( left > 0 )) || break
+    sleep $(( left < 1 ? left : 1 ))
+  done
+  took=$(( EPOCHREALTIME - start ))
+  ended="still running when the recording ended"
+  kill -0 $pid 2>/dev/null || ended="ended during the recording"
+}
 # the sampler creates its list once it knows what already runs: a program started before that would pass for an old one
 if (( $#wine_pids )); then for _ in {1..50}; do [[ ! -e $lock/wine ]] || break; sleep 0.1; done; fi
 print $(( int(EPOCHREALTIME * 1000) )) > $out/$name.t0
-if [[ -n $quick ]]; then
+if [[ -n $quick && $wine == attach ]]; then
+  watch_quick
+elif [[ -n $quick ]]; then
   if [[ $wine == native ]]; then
     program=(${=PERF_ENV:-} --)
   else
@@ -405,8 +420,9 @@ else
 fi
 kill $sampler ${finder:-} 2>/dev/null || true
 if [[ -n $quick ]]; then
-  called=(--name $exe "--arguments=${*:2}")
-  [[ $wine == native ]] || called=(--name wine "--arguments=$*")  # as an Instruments run names it
+  if [[ $wine == native ]]; then called=(--name $exe "--arguments=${*:2}")
+  elif [[ $wine != attach ]]; then called=(--name wine "--arguments=$*")  # as an Instruments run names it
+  fi
   # what macOS hands over names every program that drew: inside the lock it goes with it, also when this is killed
   TMPDIR=$lock PERF_WINE_DIR=$wine PERF_WINE_PREFIX=$prefix "$py" -I $here/quick_report.py $out/$name --pids ${(j:,:)${(u)members}} $called --duration $took "--ended=$ended"
   rm -f $out/$name.wine.log $out/$name.modules.txt

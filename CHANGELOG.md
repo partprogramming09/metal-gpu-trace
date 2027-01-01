@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org); each one is a `vX.Y.Z` tag. `metal-gpu-trace --version`
 and the MCP `initialize` answer (`serverInfo.version`) print the installed one.
 
+## 0.44.0 — 2027-01-01
+
+(A program that is already running can be measured without Instruments, and two recordings can be compared pass by pass. Proof: [docs/evidence/v0.44.0.md](docs/evidence/v0.44.0.md).)
+
+### Added
+
+- ✨ `perf_record` with `action=attach` takes `tier`. `quick` (macOS 27) measures a program that is already running without Instruments, and never stops it; `light`, `standard` and `deep` are what they are at launch. The summary of an attached run now says its `tier` (`standard` when none is asked). [proof](docs/evidence/v0.44.0.md#a-running-program-measured-without-instruments)
+- 🔍 `perf_compare` compares the two runs' passes: `passes` pairs them by name, or by place for a pass the program did not name, lists the largest changes in GPU ms per frame and the passes only one run has, and the Markdown table shows them too. [proof](docs/evidence/v0.44.0.md#two-recordings-compared-pass-by-pass)
+
 ## 0.43.16 — 2027-01-01
 
 (A recording that cannot be read is kept, and two more things no longer get lost or go unsaid. Proof: [docs/evidence/v0.43.16.md](docs/evidence/v0.43.16.md).)

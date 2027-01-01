@@ -1,5 +1,6 @@
 """The summary of a quick recording (`tier` quick): the frame rate and GPU time macOS 27 keeps of every Metal layer, read with
-its own metalperftrace once the program has ended. No Instruments: nothing records beside the program but sampler.py.
+its own metalperftrace once the program has ended
+(or, for perf_attach, while it goes on running). No Instruments: nothing records beside the program but sampler.py.
 perf_record.sh runs it as `python -I quick_report.py <runs folder>/<run> --pids 1,2 --name <program>`."""
 import argparse
 import csv

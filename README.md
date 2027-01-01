@@ -96,7 +96,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.16
+ok       version 0.44.0
 ok: a recording can start
 ```
 
@@ -203,13 +203,12 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.16:
+Version 0.44.0:
 
-- 🐛 **A recording that cannot be read is no longer lost.** It is kept, and `metal-gpu-trace reread RUN` reads it later. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-recording-that-cannot-be-read-is-kept)
-- 🐛 **A program recorded with Instruments has time to save as it closes.** It gets up to 3 s when the recording ends (native programs, macOS). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-program-recorded-with-instruments-has-time-to-save)
-- 🐛 **A refusal for a full disk says what to do.** How many seconds would fit, and the ways round it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-full-disk-refusal-says-what-to-do)
+- ✨ **Measure a game that is already open, without Instruments.** `perf_record` with `action=attach` and `tier=quick` gives FPS and GPU time and leaves the program running (macOS 27). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.44.0.md#a-running-program-measured-without-instruments)
+- 🔍 **See which pass got slower.** `perf_compare` pairs the passes of two recordings and lists the ones only one of them has. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.44.0.md#two-recordings-compared-pass-by-pass)
 
-Earlier versions, such as 0.43.15, which gave that time to recordings without Instruments: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.16, which keeps a recording that cannot be read: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -240,7 +239,7 @@ How much to measure is the `tier` of `perf_record`. Compare only recordings of t
 | `standard` (default) | Also the graphics memory | The same, and more time to read back |
 | `deep` | Also the GPU's hardware counters, and keeps the `.trace` | The same, and about 40 s of reading per recorded second |
 
-`quick` does not attach to a program that is already running. How close its numbers are, and what was not measured: [A quick recording](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/quick.md). By hand, from a clone:
+`quick` also attaches to a program that is already running, and leaves it running. How close its numbers are, and what was not measured: [A quick recording](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/recording/quick.md). By hand, from a clone:
 
 ```sh
 PERF_OUT=~/perf-runs zsh src/metal_gpu_trace/perf_record.sh game-d3d12 30 /path/to/wine ~/.wine /path/to/game game.exe
@@ -266,7 +265,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.16`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.44.0`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 

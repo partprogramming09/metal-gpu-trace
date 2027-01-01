@@ -52,7 +52,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no matching process is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no match is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -165,7 +165,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
+        "description": "(not capture) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "quick",
          "light",
@@ -779,7 +779,7 @@
       "readOnlyHint": true,
       "title": "Compare two or more recordings"
      },
-     "description": "Says how much two or more saved runs differ, read-only and recording nothing. Use it for what changed between runs; for a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, the encoder breakdown (short_us, default 25) and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
+     "description": "Says how much two or more saved runs differ, read-only and recording nothing. For a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, encoders (short_us, default 25), passes and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -882,6 +882,9 @@
           "type": "array"
          },
          "noisy_environment": {
+          "type": "object"
+         },
+         "passes": {
           "type": "object"
          },
          "power": {
@@ -2081,7 +2084,7 @@
       "readOnlyHint": false,
       "title": "Record a program"
      },
-     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no matching process is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
+     "description": "Records one run of a program's GPU frames and writes its summary as <label>_YYYYMMDD-HHMMSS.json in the runs folder (METAL_TRACE_OUT; never overwrites). Use it to measure one setting once; for equal runs kept as a reference perf_baseline (action=record), to vary one setting perf_experiment, to find past runs perf_runs. One recording runs at a time. action=launch (default): starts program (or a test workload) for seconds (1-3600), then stops every program of its Wine prefix, or the native program it launched; refused before it starts when the Wine, disk, lock or screen is not ready. The .trace is kept only with tier deep or KEEP_TRACE=1. action=attach: records an already-running process without stopping it; no match is an error. action=capture (macOS 27): launches and stops it the same way, but saves two frames as <label>_<time>.gputrace (can take GBs) for capture_read and times nothing. Returns the summary (GPU ms per frame, frame intervals, FPS, Metal and resident memory) and run name, or the capture's name.",
      "inputSchema": {
       "properties": {
        "action": {
@@ -2194,7 +2197,7 @@
         "type": "string"
        },
        "tier": {
-        "description": "(launch) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
+        "description": "(not capture) default standard. quick: FPS, GPU ms, no Instruments (macOS 27); light: no memory/counters; standard: memory; deep: counters + kept .trace (macOS). memory/counters override. Compare same tier",
         "enum": [
          "quick",
          "light",
@@ -2808,7 +2811,7 @@
       "readOnlyHint": true,
       "title": "Compare two or more recordings"
      },
-     "description": "Says how much two or more saved runs differ, read-only and recording nothing. Use it for what changed between runs; for a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, the encoder breakdown (short_us, default 25) and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
+     "description": "Says how much two or more saved runs differ, read-only and recording nothing. For a pass/fail verdict against a reference or limits use perf_check, and for why one run is slow use perf_diagnose. action=pair (default): a against b (names, or latest and prev) with ratios of GPU ms, FPS, stutter and memory, encoders (short_us, default 25), passes and suggested_actions; markdown=true adds a table; skip_s (0-600) leaves out each run's start-up. action=matrix: 3 to 8 runs side by side against reference (default the first); a repeated name is an error. Runs under 100 frames or of different tiers compare poorly. Returns the deltas, notes and suggested_actions.",
      "inputSchema": {
       "properties": {
        "a": {
@@ -2911,6 +2914,9 @@
           "type": "array"
          },
          "noisy_environment": {
+          "type": "object"
+         },
+         "passes": {
           "type": "object"
          },
          "power": {

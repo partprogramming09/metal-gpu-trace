@@ -1052,20 +1052,23 @@ def test_recording_end_stops_only_the_launched_program(tmp_path):
 def test_cancelled_attach_leaves_the_program_running(tmp_path):
     """Cancelling perf_attach stops the recording only: the program it attached to keeps running."""
     import threading
-    from metal_gpu_trace import call_context, config, paths, recording
+    from metal_gpu_trace import call_context, config, paths, quick_report, recording
     stubs, out, _ = hang_stubs(tmp_path)
     program, running = stubborn_pair(tmp_path)
-    cancel = threading.Event()
     saved = config.OUT, config.PROGRESS_TICKS, os.environ["PATH"]
     config.OUT, config.PROGRESS_TICKS = out, 1
     os.environ["PATH"] = f"{stubs}:{saved[2]}"
-    call_context.RUN.cancel, call_context.RUN.progress = cancel, lambda done, *a: done > 0 and cancel.set()
     try:
-        recording.tool_perf_attach("attach", running.pid, seconds=20)
-        raise AssertionError("a cancelled recording must fail")
-    except paths.ToolError as error:
-        assert "cancelled" in str(error), error
-        assert running.poll() is None, "the attached program must keep running"
+        for tier in ("standard", "quick") if pathlib.Path(quick_report.TOOL).exists() else ("standard",):
+            cancel = threading.Event()
+            call_context.RUN.cancel = cancel
+            call_context.RUN.progress = lambda done, *a, cancel=cancel: done > 0 and cancel.set()
+            try:
+                recording.tool_perf_attach("attach", running.pid, seconds=20, tier=tier)
+                raise AssertionError("a cancelled recording must fail")
+            except paths.ToolError as error:
+                assert "cancelled" in str(error), error
+                assert running.poll() is None, "the attached program must keep running"
     finally:
         config.OUT, config.PROGRESS_TICKS, os.environ["PATH"] = saved
         call_context.RUN.cancel = call_context.RUN.progress = None
