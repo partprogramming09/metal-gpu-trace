@@ -59,9 +59,17 @@ kept=$seconds
 [[ -n ${PERF_WATCH:-} && ${PERF_WATCH_S:-} == <1-> ]] && (( PERF_WATCH_S < seconds )) && kept=$PERF_WATCH_S
 need=$(( ${PERF_MIN_FREE_GB:-2 + (kept * 8 + 9) / 10} ))
 [[ -z $quick ]] || need=${PERF_MIN_FREE_GB:-1}  # no Instruments, no temporary files
-for dir in $tmp $out; do
+for dir where in $tmp "the temporary folder (TMPDIR)" $out "the runs folder"; do
   free=$(( $(df -k $dir | awk 'NR == 2 {print $4}') / 1048576 ))
-  (( free >= need )) || { echo "not enough free disk on $dir: $free GB free, $need GB needed (PERF_MIN_FREE_GB overrides)" >&2; exit 4; }
+  (( free >= need )) && continue
+  ways=()  # preflight.disk_hint says the same
+  if [[ -z $quick && -z ${PERF_MIN_FREE_GB:-} ]]; then
+    (( (free - 2) * 10 / 8 >= 1 )) && ways+=("a recording of up to $(( (free - 2) * 10 / 8 )) s fits")
+    ways+=("tier=quick (macOS 27) needs 1 GB")
+  fi
+  ways+=("METAL_TRACE_MAX_DISK_MB keeps the runs folder under a size" "PERF_MIN_FREE_GB overrides")
+  echo "not enough free disk on $where: $free GB free, $need GB needed (${(j:; :)ways})" >&2
+  exit 4
 done
 
 # one recording at a time, whatever folder each goes to: two programs sharing the GPU spoil both measurements. The lock
@@ -116,8 +124,12 @@ cleanup() {
   fi
   rm -rf $lock ${pipe:-}
   for k in ${tmp%/}/instruments*.ktrace(N); do (( ${before[(Ie)$k]} )) || rm -rf $k; done
-  # a failed recording leaves no partial files behind
-  if (( rc )); then rm -rf $out/$name.*(N); fi
+  # a failed recording leaves no partial files behind. One that was made and could not be read (.reread is there)
+  # keeps its .trace and what reading it again needs, and loses only the half-written results
+  if (( rc )) && [[ -f $out/$name.reread && -d $out/$name.trace ]]; then
+    rm -f $out/$name.(json|tables.sqlite|tables.sqlite.part|frames.csv|frames.csv.gz|metal_memory.csv|metal_memory.csv.gz)(N)
+    echo "kept: the recording is $name.trace in the runs folder; read it again with 'metal-gpu-trace reread $name', or delete it with perf_runs_delete" >&2
+  elif (( rc )); then rm -rf $out/$name.*(N); fi
 }
 trap cleanup EXIT
 # zsh skips the EXIT trap when a signal's trap exits from inside a function, as the waits below are
@@ -407,8 +419,14 @@ report=(--label $name --out $out)
 [[ ${PERF_MEMORY:-1} == 0 ]] && report+=(--no-memory)
 [[ ${PERF_TABLES:-1} == 0 ]] && report+=(--no-tables)
 (( $#program )) && report+=(--pids=${(j:,:)${(u)members}} "--arguments=$*")
+# what `metal-gpu-trace reread` needs if this does not end: there is nothing to read of a program that never started
+if (( ! $#program || $#members )); then
+  keep=0; [[ ${KEEP_TRACE:-0} != 1 ]] || keep=1
+  dlls=; for pair in ${=PERF_ENV:-}; do [[ $pair != WINEDLLPATH=* ]] || dlls=${pair#*=}; done
+  print -rNC1 -- $wine $prefix $keep "${PERF_INSTRUMENTS:-}" "$dlls" ${report[5,-1]} > $out/$name.reread
+fi
 PERF_WINE_DIR=$wine PERF_WINE_PREFIX=$prefix "$py" -I $here/perf_report.py $out/$name.trace $report
-rm -f $out/$name.validation.log $out/$name.wine.log $out/$name.modules.txt $out/$name.closing
+rm -f $out/$name.reread $out/$name.validation.log $out/$name.wine.log $out/$name.modules.txt $out/$name.closing
 # the .trace goes once its numbers are in the .json and its tables in the .tables.sqlite (perf_report writes both above);
 # KEEP_TRACE=1 keeps it for Instruments and for trace_tables, trace_count and trace_query on the raw export
 [[ ${KEEP_TRACE:-0} == 1 ]] || rm -rf $out/$name.trace

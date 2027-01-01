@@ -3,10 +3,12 @@ import collections
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 
-import support  # noqa: F401  (puts src/ on sys.path)
+import support
+from support import PKG, macos_only  # also puts src/ on sys.path
 from metal_gpu_trace import call_context, config, paths, perf_record_windows, perf_report_host, preflight, recording
 
 Usage = collections.namedtuple("Usage", "total used free")
@@ -197,6 +199,31 @@ def test_not_enough_disk_names_the_override(tmp_path):
         preflight.check(**kw)
         kw["environ"]["PERF_MIN_FREE_GB"] = "nonsense"  # not a number: the formula applies
         refused(["26 GB needed"], **kw)
+
+
+def test_the_disk_refusal_says_what_fits(tmp_path):
+    """The seconds it offers are the most the free space allows (disk_needed turned round); none are offered when none
+    fit, without Instruments or when PERF_MIN_FREE_GB sets the need."""
+    for free in (3, 4, 10, 24, 65):
+        fits = int(preflight.disk_hint(free, {}).split("up to ")[1].split(" s")[0])
+        assert preflight.disk_needed(fits, {}) <= free < preflight.disk_needed(fits + 1, {}), (free, fits)
+        assert "tier=quick (macOS 27) needs 1 GB" in preflight.disk_hint(free, {})
+    assert "up to" not in preflight.disk_hint(2, {}) and "tier=quick" in preflight.disk_hint(2, {})
+    for text in (preflight.disk_hint(0, {}, True), preflight.disk_hint(24, {"PERF_MIN_FREE_GB": "99"})):
+        assert "up to" not in text and "quick" not in text and "METAL_TRACE_MAX_DISK_MB" in text, text
+
+
+@macos_only
+def test_the_script_refuses_the_disk_as_preflight_does(tmp_path):
+    """perf_record.sh, run by hand, offers the same ways out and names no path."""
+    (tmp_path / "df").write_text("#!/bin/sh\necho h\necho 'd 1 1 25165824 1% /'\n")  # 24 GB free
+    (tmp_path / "df").chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k != "PERF_MIN_FREE_GB"}
+    env.update(PERF_OUT=str(tmp_path), PERF_LOCK=str(tmp_path / ".recording"), METAL_TRACE_PYTHON=sys.executable,
+               PATH=f"{tmp_path}:{os.environ['PATH']}")
+    done = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "g", "30", "native", "-", "-", sys.executable],
+                          env=env, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 4 and preflight.disk_hint(24, {}) in done.stderr and str(tmp_path) not in done.stderr, done
 
 
 def test_unreadable_disk_is_an_entry_of_the_environment_report(tmp_path):

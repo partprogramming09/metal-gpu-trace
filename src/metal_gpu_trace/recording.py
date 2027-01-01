@@ -495,10 +495,20 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
             # the partial .trace and CSVs of this run
             # SIGKILL leaves the XML that perf_report.export was writing, and the disk limit would count it forever
             orphans = set((config.OUT / ".tmp").glob("*.xml"))
-            for path in (set(config.OUT.glob(f"{label}_*")) - before) | (set(tmp.glob("instruments*.ktrace")) - ktraces) | orphans:
+            made = set(config.OUT.glob(f"{label}_*")) - before
+            # a recording that was made and ran out of time while being read is kept, as perf_record.sh does when the
+            # reading fails; one that was cancelled is not
+            kept = sorted(p.stem for p in made if p.suffix == ".reread" and left <= 0 and (p.with_suffix(".trace")).is_dir())
+            for path in made | (set(tmp.glob("instruments*.ktrace")) - ktraces) | orphans:
+                if path in made and path.name.startswith(tuple(f"{run}." for run in kept)) and not path.name.endswith(retention.READ_OUTPUTS):
+                    continue
                 shutil.rmtree(path) if path.is_dir() else path.unlink()
             if left > 0:
                 raise paths.ToolError(f"the recording was cancelled; nothing was saved{unsure}")
+            if kept:
+                raise paths.ToolError(f"the recording was made, but reading it took over {limit} s and was stopped; it is "
+                                      f"kept as {kept[0]}.trace in the runs folder: read it again with 'metal-gpu-trace "
+                                      f"reread {kept[0]}', which has no time limit, or delete it with perf_runs_delete{unsure}")
             # a .trace cut by SIGKILL has no template and Instruments cannot export it, so no partial summary exists
             recorded = int(time.monotonic() - started)
             raise paths.ToolError(f"the recording took over {limit} s and was stopped after {recorded} s; nothing was "
@@ -517,7 +527,10 @@ def run_recording(label, seconds, wine, prefix, workdir, command, program_env=""
                 call_context.progress(done, limit, f"recording and reading back: {int(done)} s of up to {limit} s")
     new = sorted(set(config.OUT.glob(f"{label}_*.json")) - before)
     if proc.returncode or not new:
-        reason = (stderr.strip().splitlines() or ["no summary was written"])[-1]
+        lines = stderr.strip().splitlines() or ["no summary was written"]
+        reason = lines[-1]
+        if reason.startswith("kept: ") and len(lines) > 1:  # why it failed is the line before
+            reason = f"{lines[-2]}; {reason}"
         raise paths.ToolError(f"recording failed (exit {proc.returncode}): {reason}")
     summary = json.loads(new[-1].read_text(encoding="utf-8"))
     unsure = program_group.UNSURE.format(pathlib.Path(command[0]).name) if command else None

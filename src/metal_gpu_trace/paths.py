@@ -45,12 +45,17 @@ def name_ok(name, limit=120):
             and name.replace("-", "").replace("_", "").replace(".", "").isalnum())
 
 
+def reserved(run):
+    """Returns True when `run`.json would be a file of the runs folder that is not a recording (the baselines, the layout)."""
+    return f"{run}.json".casefold() in (config.BASELINES.name.casefold(), LAYOUT_FILE)
+
+
 def run_path(run):
     """Returns the summary path of a recording named as perf_runs lists it."""
     if not name_ok(run):
         raise ToolError("a run name holds only letters, digits, '.', '_' and '-'; take it from perf_runs")
     path = config.OUT / f"{run}.json"
-    if path.name.casefold() in (config.BASELINES.name.casefold(), LAYOUT_FILE) or path.is_symlink() or not path.exists():
+    if reserved(run) or path.is_symlink() or not path.exists():
         raise ToolError(f"no run {run}; perf_runs lists them")
     return path
 

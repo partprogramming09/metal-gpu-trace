@@ -32,6 +32,7 @@ The two defaults for the runs folder differ: a server recording and a hand recor
 | `<run>.pressure.csv` | The whole Mac's memory pressure level, once a second (from 0.42.0) | sampler `sampler.py` | not measured here | `perf_report.py::summarize` folds it into `system_memory_pressure` and each hitch's `system_pressure` |
 | `<run>.window.csv` | The program's window state, once a second (from 0.42.0) | sampler `sampler.py` | not measured here | `perf_report.py::summarize` folds it into `window_visibility` and each hitch's `window` |
 | `<run>.trace/` | The Instruments bundle (a folder) | `xctrace`, `perf_record.sh:348-379` | 259 MiB | `trace_query`, `trace_tables`, Instruments |
+| `<run>.reread` | What reading the recording again needs: Wine build, prefix and the report's options (macOS, from 0.43.16). It stays only while a recording could not be read | `perf_record.sh`, before the report | not measured here | `reread.py::reread` |
 | `<run>.tables.sqlite` | The tables the summary read ([the tables file](../reading-traces/tables-file.md)) | `perf_report.py::summarize` | not measured here | `trace_query` when there is no `.trace` |
 | `<run>.chrome-trace` | Frames as a Chrome trace, only when the export tool is called | `traces.py::tool_perf_export_trace` | not measured here | a browser's trace viewer |
 | `<run>.presentmon.csv` | PresentMon rows (Windows only) | `perf_record_windows.py::record_windows` | not measured here | `perf_record_windows.py` |

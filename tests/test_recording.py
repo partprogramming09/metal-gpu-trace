@@ -1071,6 +1071,118 @@ def test_cancelled_attach_leaves_the_program_running(tmp_path):
         call_context.RUN.cancel = call_context.RUN.progress = None
         stop_all(program, running)
 
+@darwin_only
+def test_a_recording_that_cannot_be_read_is_kept(tmp_path):
+    """When the recording is made and reading it fails, perf_record.sh keeps the .trace and what reading it again
+    needs, names how to do it in its last line, and deletes the half-written results. `metal-gpu-trace reread` that
+    fails leaves the recording there."""
+    stubs, out = tmp_path / "stubs", tmp_path / "runs"
+    stubs.mkdir()
+    out.mkdir()
+    xcrun = stubs / "xcrun"  # records an empty .trace, then fails every export
+    xcrun.write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                     "[[ $2 == export ]] && { echo 'Document Missing Template Error' >&2; exit 1 }\n"
+                     "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n")
+    xcrun.chmod(0o755)
+    env = dict(os.environ, PERF_OUT=str(out), PERF_LOCK=str(out / ".recording"), PERF_MIN_FREE_GB="0",
+               METAL_TRACE_PYTHON=sys.executable, PATH=f"{stubs}:{os.environ['PATH']}")
+    env.pop("KEEP_TRACE", None)
+    failed = subprocess.run(["zsh", str(PKG / "perf_record.sh"), "k", "2", "native", "-", str(tmp_path),
+                             str(unique_program(tmp_path))], capture_output=True, text=True, env=env, timeout=60)
+    assert failed.returncode == 1, failed
+    trace, = out.glob("k_*.trace")
+    run, last = trace.stem, failed.stderr.strip().splitlines()[-1]
+    assert f"metal-gpu-trace reread {run}" in last and str(tmp_path) not in last, last
+    assert "Document Missing Template Error" in failed.stderr, failed
+    names = {p.name for p in out.iterdir()}
+    assert f"{run}.reread" in names, names
+    assert not {f"{run}{s}" for s in (".json", ".tables.sqlite", ".tables.sqlite.part", ".frames.csv.gz")} & names, names
+    again = subprocess.run([sys.executable, "-I", str(PKG / "metal_trace_mcp.py"), "reread", run], capture_output=True,
+                           text=True, env=dict(env, METAL_TRACE_OUT=str(out), METAL_TRACE_LOCK=str(out / ".recording")),
+                           cwd=tmp_path, timeout=60)
+    assert again.returncode == 2 and "Document Missing Template Error" in again.stderr, again
+    assert trace.is_dir() and (out / f"{run}.reread").is_file(), list(out.iterdir())
+    from metal_gpu_trace import config, run_delete
+    saved = config.OUT, config.LOCK
+    config.OUT, config.LOCK = out, out / ".recording"
+    try:
+        gone = run_delete.tool_perf_runs_delete([run], dry_run=False)
+    finally:
+        config.OUT, config.LOCK = saved
+    assert gone["deleted"] == [run] and [p.name for p in out.iterdir()] in ([], [".tmp"]), (gone, list(out.iterdir()))
+
+
+@darwin_only
+def test_reread_writes_the_summary_of_a_kept_recording(tmp_path):
+    """`reread` hands perf_report.py the options of the recording, and when it ends the .reread goes, and the .trace
+    too unless KEEP_TRACE=1 was set when it was recorded."""
+    from metal_gpu_trace import config, paths, reread
+    saved = config.OUT, config.LOCK, config.PACKAGE_DIR
+    (tmp_path / "perf_report.py").write_text(
+        "import os, sys, pathlib\npathlib.Path(sys.argv[5], sys.argv[3] + '.json').write_text("
+        "' '.join(sys.argv[6:]) + ' ' + os.environ['PERF_WINE_DIR'])\n")
+    config.OUT, config.LOCK, config.PACKAGE_DIR = tmp_path, tmp_path / ".recording", tmp_path
+    try:
+        for run, keep in (("a", "0"), ("b", "1")):
+            (tmp_path / f"{run}.trace").mkdir()
+            (tmp_path / f"{run}.reread").write_text(f"native\0-\0{keep}\0\0\0--no-memory\0--pids=7\0")
+            assert reread.reread(run) == {"run": run, "summary": f"{run}.json"}
+            assert (tmp_path / f"{run}.json").read_text() == "--no-memory --pids=7 native"
+            assert not (tmp_path / f"{run}.reread").exists() and (tmp_path / f"{run}.trace").exists() == (keep == "1")
+        (tmp_path / "c.trace").mkdir()
+        for text in ("", "native\0-\0", "native\0-\x000\0\0\0--out=/tmp\0", "native\0-\x000\0\0\0--pids=x\0",
+                     "native\0-\x000\0\0\0--pids=\u0662\0"):
+            (tmp_path / "c.reread").write_text(text)
+            try:
+                reread.reread("c")
+                raise AssertionError(f"reread took {text!r}")
+            except paths.ToolError as error:
+                assert "not as a recording writes it" in str(error), error
+        assert not (tmp_path / "c.json").exists() and (tmp_path / "c.trace").is_dir()
+        # a summary already there is not this reading's to overwrite or delete
+        (tmp_path / "c.reread").write_text("native\0-\x000\0\0\0")
+        (tmp_path / "c.json").write_text("good")
+        (tmp_path / "perf_report.py").write_text("raise SystemExit('unreadable')\n")
+        try:
+            reread.reread("c")
+            raise AssertionError("reread took a run that has a summary")
+        except paths.ToolError as error:
+            assert "c.json" in str(error), error
+        assert (tmp_path / "c.json").read_text() == "good" and (tmp_path / "c.trace").is_dir()
+        for bad in ("a", "missing", "../a"):
+            try:
+                reread.reread(bad)
+                raise AssertionError(f"reread took {bad}")
+            except paths.ToolError:
+                pass
+    finally:
+        config.OUT, config.LOCK, config.PACKAGE_DIR = saved
+
+
+@slow
+@macos_only
+def test_overrun_while_reading_keeps_the_recording(tmp_path):
+    """A recording that was made and overruns while it is read keeps its .trace, and the error says how to read it."""
+    from metal_gpu_trace import config, paths, recording
+    stubs, out, program = hang_stubs(tmp_path)
+    (stubs / "xcrun").write_text("#!/bin/zsh\n[[ $1 == --find ]] && { echo $0; exit 0 }\n"
+                                 "if [[ $2 == export ]]; then\n" + HANG + "fi\n"
+                                 "while [[ $1 != --output ]]; do shift; done\nmkdir -p $2\n")
+    saved = config.OUT, recording.deadline, os.environ["PATH"], config.LOCK
+    config.OUT, recording.deadline, config.LOCK = out, lambda seconds: 8, tmp_path / "cache" / "recording.lock"
+    os.environ["PATH"] = f"{stubs}:{saved[2]}"
+    try:
+        recording.tool_perf_record("slow.v2", str(program), seconds=1, wine="native")
+        raise AssertionError("an overrunning read must fail")
+    except paths.ToolError as error:
+        message = str(error)
+    finally:
+        config.OUT, recording.deadline, os.environ["PATH"], config.LOCK = saved
+    trace, = out.glob("slow.v2_*.trace")
+    assert f"reread {trace.stem}" in message and str(tmp_path) not in message, message
+    assert (out / f"{trace.stem}.reread").is_file() and not list(out.glob("slow.v2_*.json")), list(out.iterdir())
+
+
 def test_script_failure_cleanup(tmp_path):
     """perf_record.sh frees its lock and deletes its partial files when a recording fails, and refuses a program that
     is not an executable file before it starts Instruments."""
@@ -3198,3 +3310,64 @@ def _stop_by_hand(tmp_path, sent, code):
     assert not [line for line in left if str(tmp_path / "stubs" / "xcrun") in line or line.split()[0] == child[1]]
     assert "wineserver -k" in log.read_text() and "report" not in log.read_text()
     assert not (tmp_path / "lock").exists() and not (files := list((tmp_path / "out").iterdir())), files
+
+
+def test_reread_asks_for_what_the_recording_asked_for(tmp_path):
+    """The Instruments added to a recording and its WINEDLLPATH reach the reading again, its leftover logs go once it is
+    read, and a reading that fails leaves no half-written result behind."""
+    from metal_gpu_trace import config, paths, reread
+    saved = config.OUT, config.LOCK, config.PACKAGE_DIR
+    (tmp_path / "perf_report.py").write_text(
+        "import os, sys, pathlib\nout = pathlib.Path(sys.argv[5], sys.argv[3] + '.json')\n"
+        "out.write_text(os.environ.get('PERF_INSTRUMENTS', '') + '|' + os.environ.get('WINEDLLPATH', '') + '|'\n"
+        "               + str(pathlib.Path(sys.argv[5], '.recording', 'pid').is_file()))\n"
+        "sys.exit('broken' if sys.argv[3] == 'broken' else 0)\n")
+    config.OUT, config.LOCK, config.PACKAGE_DIR = tmp_path, tmp_path / ".recording", tmp_path
+    leftovers = (".validation.log", ".wine.log", ".modules.txt", ".closing")
+    try:
+        for run in ("a", "broken"):
+            (tmp_path / f"{run}.trace").mkdir()
+            (tmp_path / f"{run}.reread").write_text("native\0-\x000\0Metal GPU Counters\0/dlls\0")
+            for suffix in leftovers:
+                (tmp_path / f"{run}{suffix}").write_text("x")
+        reread.reread("a")
+        assert (tmp_path / "a.json").read_text() == "Metal GPU Counters|/dlls|True"  # read while holding the lock
+        assert not [s for s in leftovers if (tmp_path / f"a{s}").exists()] and not config.LOCK.exists()
+        try:
+            reread.reread("broken")
+            raise AssertionError("a failed reading was taken as good")
+        except paths.ToolError as error:
+            assert "could not be read and stays: broken" in str(error), error
+        assert not (tmp_path / "broken.json").exists() and not config.LOCK.exists()
+        assert all((tmp_path / f"broken{s}").exists() for s in (*leftovers, ".reread", ".trace"))
+    finally:
+        config.OUT, config.LOCK, config.PACKAGE_DIR = saved
+
+
+def test_a_kept_recording_is_not_mistaken_for_another_file(tmp_path):
+    """A runs folder from elsewhere cannot use a .reread to overwrite or delete baselines.json or panel.json, and the
+    disk limit removes older traces but never the only copy of a recording that is still unread."""
+    from metal_gpu_trace import config, paths, reread, retention, run_delete
+    saved = config.OUT, config.LOCK
+    config.OUT, config.LOCK = tmp_path, tmp_path / ".recording"
+    try:
+        for name in ("baselines", "panel"):
+            (tmp_path / f"{name}.json").write_text("{}")
+            (tmp_path / f"{name}.reread").write_text("native\0-\x000\0\0\0")
+            (tmp_path / f"{name}.trace").mkdir()
+            for call in (lambda n=name: reread.reread(n), lambda n=name: run_delete.tool_perf_runs_delete([n], dry_run=False)):
+                try:
+                    call()
+                    raise AssertionError(f"{name} was taken as a run")
+                except paths.ToolError:
+                    assert (tmp_path / f"{name}.json").read_text() == "{}"
+    finally:
+        config.OUT, config.LOCK = saved
+    out = tmp_path / "quota"
+    for run in ("unread_1", "read_1"):
+        (out / f"{run}.trace").mkdir(parents=True)
+        (out / f"{run}.trace" / "data").write_bytes(b"x" * 2**20)
+    (out / "unread_1.reread").write_text("")
+    (out / "read_1.json").write_text("{}")
+    retention.prune_to_quota(out, 0, "current")
+    assert (out / "unread_1.trace").is_dir() and not (out / "read_1.trace").exists()

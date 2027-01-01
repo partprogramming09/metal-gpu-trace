@@ -95,6 +95,21 @@ def disk_needed(seconds, environ, no_instruments=False):
     return 1 if no_instruments else 2 + (int(seconds) * 8 + 9) // 10
 
 
+def disk_hint(free, environ, no_instruments=False):
+    """Returns what a caller refused for `free` GB can do, as perf_record.sh also says it: record for the seconds that
+    do fit (disk_needed, turned round) or with tier quick, limit the runs folder, or override the check."""
+    ways = []
+    given = (environ.get("PERF_MIN_FREE_GB") or "").strip()
+    if not no_instruments and not (given.isascii() and given.isdigit()):
+        fits = (free - 2) * 10 // 8
+        if fits >= 1:
+            ways.append(f"a recording of up to {fits} s fits")
+        ways.append("tier=quick (macOS 27) needs 1 GB")
+    ways.append("METAL_TRACE_MAX_DISK_MB keeps the runs folder under a size")
+    ways.append("PERF_MIN_FREE_GB overrides")
+    return "; ".join(ways)
+
+
 def executable(path):
     """Returns True when `path` is a file the user may run (a name with a null byte is not one)."""
     try:
@@ -205,7 +220,7 @@ def environment_report(*, wine=None, seconds=None, environ=None, read=perf_repor
                 continue
             add(name, "ok" if free >= need else "missing", True,
                 None if free >= need else f"not enough free disk on {where}: {free} GB free, {need} GB needed "
-                                           "(PERF_MIN_FREE_GB overrides)")
+                                           f"({disk_hint(free, environ, windows or quick)})")
         if not windows:
             locked = environ.get("METAL_TRACE_ALLOW_LOCKED") != "1" and perf_report_host.screen_locked(read) is True
             add("screen", "missing" if locked else "ok", True, SCREEN_LOCKED if locked else None)

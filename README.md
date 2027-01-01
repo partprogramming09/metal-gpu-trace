@@ -96,7 +96,7 @@ ok       disk (runs folder)
 ok       screen
 ok       gpu
 ok       lock
-ok       version 0.43.15
+ok       version 0.43.16
 ok: a recording can start
 ```
 
@@ -203,11 +203,13 @@ The agent's reply is written for this example; the calls and numbers are the too
 
 ## What's new
 
-Version 0.43.15:
+Version 0.43.16:
 
-- 🐛 **A program recorded without Instruments has time to save as it closes.** With `tier=quick` it gets up to 3 s, where it was killed after 1 s. With Instruments, Apple's tool still kills it at the time limit. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.15.md#a-program-has-time-to-save-as-it-closes)
+- 🐛 **A recording that cannot be read is no longer lost.** It is kept, and `metal-gpu-trace reread RUN` reads it later. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-recording-that-cannot-be-read-is-kept)
+- 🐛 **A program recorded with Instruments has time to save as it closes.** It gets up to 3 s when the recording ends (native programs, macOS). [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-program-recorded-with-instruments-has-time-to-save)
+- 🐛 **A refusal for a full disk says what to do.** How many seconds would fit, and the ways round it. [Proof](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/evidence/v0.43.16.md#a-full-disk-refusal-says-what-to-do)
 
-Earlier versions, such as 0.43.14, whose server brings the agent's skill: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
+Earlier versions, such as 0.43.15, which gave that time to recordings without Instruments: [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md).
 
 ## For developers
 
@@ -250,7 +252,7 @@ Arguments: label, seconds, a Wine directory holding `bin/wine` (or `native`), th
 
 ## Disk use
 
-With Instruments, each recording keeps a JSON summary, its tables and small once-a-second CSVs: some MB, most of it `<run>.tables.sqlite` (8.5 MB in one measured run) and the Metal memory samples. A `quick` one keeps the summary and the small CSVs: 11 KB for 40 s of a real game. The `.trace` is deleted unless `KEEP_TRACE=1`. `PERF_MEMORY=0` skips the Metal memory table, the slowest to read (41 % faster to summarize a 626 MB trace); the summary then has no `metal_memory_mib`. The MCP tools `perf_record` and `perf_baseline` (`action=record`) offer the same as `memory=false`. What each setting deletes: [Retention](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/data-and-lifecycle/retention.md).
+With Instruments, each recording keeps a JSON summary, its tables and small once-a-second CSVs: some MB, most of it `<run>.tables.sqlite` (8.5 MB in one measured run) and the Metal memory samples. A `quick` one keeps the summary and the small CSVs: 11 KB for 40 s of a real game. The `.trace` is deleted unless `KEEP_TRACE=1`. When a recording is made but reading it fails, it is kept and the error names the run: `metal-gpu-trace reread RUN` reads it again. The disk limit never removes a recording that is still unread; `perf_runs_delete` does. `PERF_MEMORY=0` skips the Metal memory table, the slowest to read (41 % faster to summarize a 626 MB trace); the summary then has no `metal_memory_mib`. The MCP tools `perf_record` and `perf_baseline` (`action=record`) offer the same as `memory=false`. What each setting deletes: [Retention](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/data-and-lifecycle/retention.md).
 
 ## MCP server
 
@@ -264,7 +266,7 @@ uvx metal-gpu-trace
 
 This is the command each client below runs. Desktop apps do not see Homebrew's `PATH`: give them the full path that `which uvx` prints (`/opt/homebrew/bin/uvx` on Apple silicon). Unpinned, `uvx` keeps the version it first downloaded, and a `--refresh` (or a cache clean) moves you to the latest without warning.
 
-Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.15`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
+Pin the version you have tested: `uvx metal-gpu-trace@X.Y.Z` (for example `uvx metal-gpu-trace@0.43.16`), in the command each client runs and in a CI job. The project is still 0.x and ships often: an incompatible change is listed under `### Removed (incompatible)` in the [changelog](https://github.com/partprogramming09/metal-gpu-trace/blob/main/CHANGELOG.md), and a recording's summary keeps its old keys, so older `.json` files stay readable. What counts as the public surface, and when 1.0 comes, is a proposal: [ADR-0010](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/adr/0010-stability-policy-and-the-road-to-1-0.md).
 
 Environment variables and project files: [Configuration](https://github.com/partprogramming09/metal-gpu-trace/blob/main/docs/guides/server-and-transport/configuration.md).
 
